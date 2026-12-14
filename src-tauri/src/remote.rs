@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use hive_core::error::AppResult;
 use hive_core::hive::Hive;
 use hive_core::settings::REMOTE_ACCESS_SETTING;
-use hive_server::{DEFAULT_PORT, ServerHandle, remote_token, tailscale_ipv4};
+use hive_server::{DEFAULT_PORT, HEARTBEAT, ServerHandle, remote_token, tailscale_ipv4};
 use serde::Serialize;
 use tauri::State;
 
@@ -37,7 +37,7 @@ fn is_enabled(hive: &Hive) -> AppResult<bool> {
 
 fn launched(hive: &Hive) -> io::Result<ServerHandle> {
     let address = SocketAddr::new(IpAddr::V4(tailscale_ipv4()?), DEFAULT_PORT);
-    hive_server::start(hive.clone(), address)
+    hive_server::start(hive.clone(), address, HEARTBEAT)
 }
 
 impl RemoteAccess {

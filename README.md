@@ -33,7 +33,7 @@ systemctl --user enable --now onyxhive
 sudo loginctl enable-linger "$USER"
 ```
 
-Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every paired phone. `serve` takes `--bind ADDR` and `--port N` (default 7878).
+Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every paired phone within 30 seconds, even while `serve` is running. `serve` takes `--bind ADDR` and `--port N` (default 7878).
 
 ## Phone app
 

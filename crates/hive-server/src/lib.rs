@@ -20,6 +20,7 @@ pub use connection::{NOT_ALLOWED_REMOTELY, REMOTE_COMMANDS, UNAUTHORIZED_CLOSE_C
 pub use host::{DEFAULT_PORT, tailscale_ipv4};
 pub use token::{TOKEN_FILE, remote_token, rotate_remote_token, token_path};
 
+pub const HEARTBEAT: Duration = Duration::from_secs(30);
 const SOCKET_ROUTE: &str = "/ws";
 const EVENT_BACKLOG: usize = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
@@ -64,15 +65,15 @@ impl Drop for ServerHandle {
     }
 }
 
-pub fn start(hive: Hive, addr: SocketAddr) -> io::Result<ServerHandle> {
+pub fn start(hive: Hive, addr: SocketAddr, heartbeat: Duration) -> io::Result<ServerHandle> {
     remote_token(hive.data_dir())?;
     let listener = TcpListener::bind(addr)?;
     listener.set_nonblocking(true)?;
     let address = listener.local_addr()?;
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build()?;
     let (events, _) = broadcast::channel(EVENT_BACKLOG);
     let data_dir = hive.data_dir().to_path_buf();
-    let state = ServerState { hive: hive.clone(), data_dir, hello: hello_message(), events: events.clone() };
+    let state = ServerState { hive: hive.clone(), data_dir, hello: hello_message(), events: events.clone(), heartbeat };
     let (shutdown, stopped) = oneshot::channel();
     let thread = thread::Builder::new().name(THREAD_NAME.into()).spawn(move || {
         runtime.block_on(serve(listener, state, stopped));

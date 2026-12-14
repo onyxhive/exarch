@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use hive_core::Hive;
-use hive_server::{ServerHandle, UNAUTHORIZED_CLOSE_CODE, remote_token};
+use hive_server::{HEARTBEAT, ServerHandle, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -16,19 +16,20 @@ type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const WAIT: Duration = Duration::from_secs(10);
 const LOOPBACK: &str = "127.0.0.1:0";
+const QUICK_HEARTBEAT: Duration = Duration::from_millis(200);
 
-fn scratch_dir() -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("hive-server-it-{}", std::process::id()));
+fn scratch_dir(label: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("hive-server-it-{label}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     folder
 }
 
-fn started_server() -> (Hive, ServerHandle, String) {
-    let folder = scratch_dir();
+fn started_server(label: &str, heartbeat: Duration) -> (Hive, ServerHandle, String) {
+    let folder = scratch_dir(label);
     let hive = Hive::open(&folder).unwrap();
     let token = remote_token(&folder).unwrap();
     let address: SocketAddr = LOOPBACK.parse().unwrap();
-    let server = hive_server::start(hive.clone(), address).unwrap();
+    let server = hive_server::start(hive.clone(), address, heartbeat).unwrap();
     (hive, server, token)
 }
 
@@ -48,6 +49,31 @@ async fn next_json(client: &mut Client) -> Value {
     serde_json::from_str(text.as_str()).unwrap()
 }
 
+async fn next_close_code(client: &mut Client) -> CloseCode {
+    let closed = async {
+        loop {
+            match client.next().await.expect("socket ended").unwrap() {
+                Message::Close(Some(frame)) => return frame.code,
+                Message::Ping(_) => continue,
+                other => panic!("expected a close frame, got {other:?}"),
+            }
+        }
+    };
+    tokio::time::timeout(WAIT, closed).await.expect("server never closed the socket")
+}
+
+async fn has_ended(client: &mut Client) -> bool {
+    let drained = async {
+        while let Some(Ok(message)) = client.next().await {
+            if !matches!(message, Message::Ping(_)) {
+                return false;
+            }
+        }
+        true
+    };
+    tokio::time::timeout(WAIT, drained).await.expect("server kept the phone connected")
+}
+
 async fn call(client: &mut Client, id: &str, cmd: &str, args: Value) -> Value {
     let request = json!({"type": "call", "id": id, "cmd": cmd, "args": args});
     client.send(Message::text(request.to_string())).await.unwrap();
@@ -56,7 +82,7 @@ async fn call(client: &mut Client, id: &str, cmd: &str, args: Value) -> Value {
 
 #[tokio::test]
 async fn serves_allowed_commands_and_events_to_a_paired_phone_only() {
-    let (hive, server, token) = started_server();
+    let (hive, server, token) = started_server("serve", HEARTBEAT);
 
     let mut client = connect(&server, &token).await;
     let hello = next_json(&mut client).await;
@@ -89,12 +115,42 @@ async fn serves_allowed_commands_and_events_to_a_paired_phone_only() {
     assert_eq!(event, json!({"type": "event", "name": "chat-updated", "payload": {"id": "c1", "title": "Hello"}}));
 
     let mut intruder = connect(&server, &"0".repeat(64)).await;
-    let Message::Close(Some(frame)) = next_message(&mut intruder).await else { panic!("expected a close frame") };
-    assert_eq!(frame.code, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+    assert_eq!(next_close_code(&mut intruder).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
 
     let (mut anonymous, _) = tokio_tungstenite::connect_async(server.socket_url()).await.unwrap();
-    let Message::Close(Some(frame)) = next_message(&mut anonymous).await else { panic!("expected a close frame") };
-    assert_eq!(frame.code, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+    assert_eq!(next_close_code(&mut anonymous).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
+async fn rotating_the_token_file_signs_out_every_phone() {
+    let (hive, server, token) = started_server("rotate", QUICK_HEARTBEAT);
+    let mut phone = connect(&server, &token).await;
+    assert_eq!(next_json(&mut phone).await["type"], "hello");
+
+    let rotated = rotate_remote_token(hive.data_dir()).unwrap();
+
+    let mut stale = connect(&server, &token).await;
+    assert_eq!(next_close_code(&mut stale).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+    let mut fresh = connect(&server, &rotated).await;
+    assert_eq!(next_json(&mut fresh).await["type"], "hello");
+    assert_eq!(next_close_code(&mut phone).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+    assert!(matches!(next_message(&mut fresh).await, Message::Ping(_)));
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
+async fn drops_a_phone_that_stops_answering_pings() {
+    let (hive, server, token) = started_server("idle", QUICK_HEARTBEAT);
+    let mut phone = connect(&server, &token).await;
+    assert_eq!(next_json(&mut phone).await["type"], "hello");
+
+    tokio::time::sleep(QUICK_HEARTBEAT * 6).await;
+    assert!(has_ended(&mut phone).await);
 
     server.stop();
     hive.shutdown();

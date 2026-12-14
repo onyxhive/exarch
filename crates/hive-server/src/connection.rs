@@ -1,5 +1,7 @@
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
@@ -8,6 +10,7 @@ use axum::response::Response;
 use hive_core::Hive;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
+use tokio::time::{self, Instant};
 
 use crate::token::{stored_token, tokens_match};
 
@@ -36,6 +39,7 @@ const REPLY_BACKLOG: usize = 64;
 const RESYNC_CLOSE_CODE: u16 = 1013;
 const UNAUTHORIZED_REASON: &str = "unauthorized";
 const RESYNC_REASON: &str = "fell behind, reconnect";
+const HEARTBEATS_BEFORE_IDLE: u32 = 3;
 
 #[derive(Clone)]
 pub(crate) struct ServerState {
@@ -43,6 +47,13 @@ pub(crate) struct ServerState {
     pub data_dir: PathBuf,
     pub hello: Utf8Bytes,
     pub events: broadcast::Sender<Utf8Bytes>,
+    pub heartbeat: Duration,
+}
+
+enum Pulse {
+    Alive,
+    Silent,
+    Revoked,
 }
 
 struct Call {
@@ -52,12 +63,12 @@ struct Call {
 }
 
 pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let is_authorized = presented_token(&headers).is_some_and(|token| is_current_token(&state.data_dir, token));
+    let token = presented_token(&headers).filter(|token| is_current_token(&state.data_dir, token)).map(str::to_string);
     ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
-        if !is_authorized {
+        let Some(token) = token else {
             return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await;
-        }
-        serve_client(socket, state).await
+        };
+        serve_client(socket, state, token).await
     })
 }
 
@@ -69,34 +80,54 @@ fn is_current_token(data_dir: &Path, presented: &str) -> bool {
     stored_token(data_dir).is_some_and(|stored| tokens_match(presented, &stored))
 }
 
+fn pulse(state: &ServerState, token: &str, last_heard: Instant) -> Pulse {
+    if !is_current_token(&state.data_dir, token) {
+        return Pulse::Revoked;
+    }
+    if last_heard.elapsed() >= state.heartbeat * HEARTBEATS_BEFORE_IDLE {
+        return Pulse::Silent;
+    }
+    Pulse::Alive
+}
+
 async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {
     let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
-async fn serve_client(mut socket: WebSocket, state: ServerState) {
+async fn serve_client(mut socket: WebSocket, state: ServerState, token: String) {
     let mut events = state.events.subscribe();
     let (replier, mut replies) = mpsc::channel::<Utf8Bytes>(REPLY_BACKLOG);
+    let mut heartbeat = time::interval_at(Instant::now() + state.heartbeat, state.heartbeat);
+    let mut last_heard = Instant::now();
     if socket.send(Message::Text(state.hello.clone())).await.is_err() {
         return;
     }
     loop {
         let outgoing = tokio::select! {
-            incoming = socket.recv() => match incoming {
-                Some(Ok(Message::Text(text))) => {
-                    answer(&state.hive, text.as_str(), &replier);
-                    continue;
+            incoming = socket.recv() => {
+                last_heard = Instant::now();
+                match incoming {
+                    Some(Ok(Message::Text(text))) => {
+                        answer(&state.hive, text.as_str(), &replier);
+                        continue;
+                    }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                    Some(Ok(_)) => continue,
                 }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
-                Some(Ok(_)) => continue,
             },
-            Some(reply) = replies.recv() => reply,
+            Some(reply) = replies.recv() => Message::Text(reply),
             event = events.recv() => match event {
-                Ok(event) => event,
+                Ok(event) => Message::Text(event),
                 Err(_) => return close(socket, RESYNC_CLOSE_CODE, RESYNC_REASON).await,
             },
+            _ = heartbeat.tick() => match pulse(&state, &token, last_heard) {
+                Pulse::Alive => Message::Ping(Bytes::new()),
+                Pulse::Silent => return,
+                Pulse::Revoked => return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await,
+            },
         };
-        if socket.send(Message::Text(outgoing)).await.is_err() {
+        if socket.send(outgoing).await.is_err() {
             return;
         }
     }

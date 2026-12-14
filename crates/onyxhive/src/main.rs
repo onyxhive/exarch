@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hive_core::Hive;
-use hive_server::{DEFAULT_PORT, remote_token, rotate_remote_token, tailscale_ipv4, token_path};
+use hive_server::{DEFAULT_PORT, HEARTBEAT, remote_token, rotate_remote_token, tailscale_ipv4, token_path};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -76,7 +76,7 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     };
     let hive = Hive::open(data_dir)?;
     hive.start_reaper();
-    let server = hive_server::start(hive, SocketAddr::new(ip, options.port))?;
+    let server = hive_server::start(hive, SocketAddr::new(ip, options.port), HEARTBEAT)?;
     println!("Onyx Hive is listening on {}", server.socket_url());
     println!("Pair the phone app with that address and the token in {}", token_path(data_dir).display());
     println!("Print the token with: onyxhive token");
