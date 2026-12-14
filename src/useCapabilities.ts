@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { Capabilities } from "./agentEvents";
-import { CODEX_COMMAND, DEFAULT_MODEL } from "./agentOptions";
+import { CODEX_COMMAND } from "./agentOptions";
 import { api } from "./api";
+import { CapabilityCache, loginProblemOf } from "./capabilityCache";
 import type { Suggestion } from "./types";
 import { FOLDER_SUFFIX, type SuggestionSources } from "./components/composerTrigger";
 
@@ -11,26 +12,9 @@ interface CapabilityState {
 }
 
 const EMPTY_STATE: CapabilityState = { capabilities: null, problem: null };
-const cache = new Map<string, Promise<Capabilities>>();
-
-function discover(command: string, projectId: string, model?: string): Promise<Capabilities> {
-  const key = `${command}\u0000${projectId}\u0000${model ?? DEFAULT_MODEL}`;
-  const cached = cache.get(key);
-  if (cached) return cached;
-  const pending = api.discoverCapabilities(command, projectId, model);
-  cache.set(key, pending);
-  pending.then(
-    (capabilities) => {
-      if (!isLoggedIn(capabilities)) cache.delete(key);
-    },
-    () => cache.delete(key),
-  );
-  return pending;
-}
-
-function isLoggedIn(capabilities: Capabilities): boolean {
-  return Boolean(capabilities.account.subscriptionType || capabilities.account.email);
-}
+const cache = new CapabilityCache(({ command, projectId, model }) =>
+  api.discoverCapabilities(command, projectId, model),
+);
 
 export function useCapabilities(command: string, projectId: string | undefined): CapabilityState {
   const [state, setState] = useState<CapabilityState>(EMPTY_STATE);
@@ -39,12 +23,8 @@ export function useCapabilities(command: string, projectId: string | undefined):
     setState(EMPTY_STATE);
     if (!projectId || command === CODEX_COMMAND) return;
     let isCurrent = true;
-    discover(command, projectId).then(
-      (capabilities) => {
-        if (!isCurrent) return;
-        const problem = isLoggedIn(capabilities) ? null : `Run \`${command} auth login\` in a terminal first`;
-        setState({ capabilities, problem });
-      },
+    cache.discover({ command, projectId }).then(
+      (capabilities) => isCurrent && setState({ capabilities, problem: loginProblemOf(command, capabilities) }),
       (error) => isCurrent && setState({ capabilities: null, problem: String(error) }),
     );
     return () => {
@@ -62,7 +42,7 @@ export function useUltracodeAvailability(command: string, projectId: string | un
     setIsAvailable(false);
     if (!projectId || command === CODEX_COMMAND) return;
     let isCurrent = true;
-    discover(command, projectId, model).then(
+    cache.discover({ command, projectId, model }).then(
       (capabilities) => isCurrent && setIsAvailable(capabilities.ultracodeAvailable),
       () => isCurrent && setIsAvailable(false),
     );
