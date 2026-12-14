@@ -176,7 +176,7 @@ fn print_token(options: &Options, data_dir: &Path) -> Outcome {
 }
 
 fn list_workspaces(data_dir: &Path) -> Outcome {
-    for workspace in Hive::open(data_dir)?.list_workspaces()? {
+    for workspace in Hive::open_shared(data_dir)?.list_workspaces()? {
         println!("{}  {}", workspace.id, workspace.name);
         for project in workspace.projects {
             println!("    {}  {}", project.id, project.path);
@@ -186,7 +186,7 @@ fn list_workspaces(data_dir: &Path) -> Outcome {
 }
 
 fn add_workspace(data_dir: &Path, name: &str) -> Outcome {
-    let workspace = Hive::open(data_dir)?.create_workspace(name)?;
+    let workspace = Hive::open_shared(data_dir)?.create_workspace(name)?;
     println!("{}  {}", workspace.id, workspace.name);
     Ok(())
 }
@@ -198,7 +198,7 @@ fn workspace_id(hive: &Hive, wanted: &str) -> Result<String, Box<dyn Error>> {
 }
 
 fn add_project(data_dir: &Path, workspace: &str, folder: &str) -> Outcome {
-    let hive = Hive::open(data_dir)?;
+    let hive = Hive::open_shared(data_dir)?;
     let folder = std::fs::canonicalize(folder).map_err(|error| format!("{folder}: {error}"))?;
     let project = hive.add_project(&workspace_id(&hive, workspace)?, &folder)?;
     println!("{}  {}", project.id, project.path);
@@ -206,7 +206,7 @@ fn add_project(data_dir: &Path, workspace: &str, folder: &str) -> Outcome {
 }
 
 fn rename_workspace(data_dir: &Path, workspace: &str, name: &str) -> Outcome {
-    let hive = Hive::open(data_dir)?;
+    let hive = Hive::open_shared(data_dir)?;
     hive.rename_workspace(&workspace_id(&hive, workspace)?, name)?;
     Ok(())
 }
@@ -227,7 +227,7 @@ fn project_id(hive: &Hive, wanted: &str) -> Result<String, Box<dyn Error>> {
 }
 
 fn remove_project(data_dir: &Path, project: &str) -> Outcome {
-    let hive = Hive::open(data_dir)?;
+    let hive = Hive::open_shared(data_dir)?;
     hive.remove_project(&project_id(&hive, project)?)?;
     Ok(())
 }

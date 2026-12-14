@@ -38,10 +38,15 @@ pub struct Hive {
 
 impl Hive {
     pub fn open(data_dir: &Path) -> AppResult<Hive> {
+        let hive = Hive::open_shared(data_dir)?;
+        chats::settle_orphaned_turns(&hive.db().connection())?;
+        Ok(hive)
+    }
+
+    pub fn open_shared(data_dir: &Path) -> AppResult<Hive> {
         std::fs::create_dir_all(data_dir)?;
         let db = Db::open(&data_dir.join(DATABASE_FILE))?;
         workspaces::ensure_default_workspace(&db.connection())?;
-        chats::settle_orphaned_turns(&db.connection())?;
         Ok(Hive::with(db, data_dir))
     }
 
@@ -116,5 +121,42 @@ impl Hive {
         self.runtime().shutdown();
         self.script_runs().stop_all();
         self.terminals().close_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::chats::ChatState;
+    use crate::db::new_id;
+
+    fn running_chat(hive: &Hive) {
+        hive.db()
+            .connection()
+            .execute_batch(
+                "INSERT INTO projects (id, workspace_id, path, name) SELECT 'p', id, '/p', 'p' FROM workspaces; \
+                 INSERT INTO chats (id, workspace_id, project_id, provider, command, model, effort, session_id, \
+                 title, state, created_at, updated_at) SELECT 'c', workspace_id, id, 'Claude Code', 'claude', \
+                 'default', '', 's', 't', 'running', 1, 1 FROM projects WHERE id = 'p';",
+            )
+            .unwrap();
+    }
+
+    fn state_of_chat(hive: &Hive) -> ChatState {
+        chats::chat(&hive.db().connection(), "c").unwrap().state
+    }
+
+    #[test]
+    fn only_the_owner_settles_turns_left_running_while_one_shot_commands_leave_them_live() {
+        let folder = std::env::temp_dir().join(format!("onyx-hive-open-{}", new_id()));
+        let owner = Hive::open(&folder).unwrap();
+        running_chat(&owner);
+        let one_shot = Hive::open_shared(&folder).unwrap();
+        assert_eq!(state_of_chat(&one_shot), ChatState::Running);
+        drop(one_shot);
+        assert_eq!(state_of_chat(&owner), ChatState::Running);
+        let restarted_owner = Hive::open(&folder).unwrap();
+        assert_eq!(state_of_chat(&restarted_owner), ChatState::Review);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
