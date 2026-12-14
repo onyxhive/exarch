@@ -3,7 +3,6 @@ import {
   CHAT_EVENT,
   CHAT_OPTION_REJECTED,
   CHAT_UPDATED,
-  type AgentEvent,
   type ChatEventPayload,
   type OptionRejectedPayload,
 } from "@desktop/agentEvents";
@@ -21,7 +20,7 @@ import {
 import type { Chat, PermissionDecision, RuleScope } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
-import { LoadBuffer } from "./loadBuffer";
+import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
 
 function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
   const current = chats ?? [];
@@ -41,19 +40,24 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   const status = useHiveStatus(client);
   const [feed, setFeed] = useState<ChatFeed>(EMPTY_FEED);
   const [error, setError] = useState<string | null>(null);
-  const [liveDuringLoad] = useState(() => new LoadBuffer<AgentEvent>());
+  const [liveDuringLoad] = useState(() => new LoadBuffer<LineEvent>());
+  const [loadedHistory] = useState(() => new LoadedHistory());
 
   useEffect(() => {
     if (status !== "online") return;
     let isCurrent = true;
     liveDuringLoad.begin();
     const settleLoad = (base: (current: ChatFeed) => ChatFeed) => {
-      const live = liveDuringLoad.heldItems();
+      const live = liveDuringLoad.heldItems().filter((event) => !loadedHistory.contains(event));
       liveDuringLoad.end();
       setFeed((current) => live.reduce(reduceLiveFeed, base(current)));
     };
-    client.call<AgentEvent[]>("load_chat_history", { chatId }).then(
-      (events) => isCurrent && settleLoad(() => feedFromHistory(events)),
+    client.call<LineEvent[]>("load_chat_history", { chatId }).then(
+      (events) => {
+        if (!isCurrent) return;
+        loadedHistory.record(events);
+        settleLoad(() => feedFromHistory(events));
+      },
       (failure) => {
         if (!isCurrent) return;
         settleLoad((current) => current);
@@ -64,11 +68,12 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       isCurrent = false;
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, liveDuringLoad]);
+  }, [client, chatId, status, liveDuringLoad, loadedHistory]);
 
   useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
     if (payload.chatId !== chatId) return;
     if (liveDuringLoad.isHolding()) return liveDuringLoad.hold(payload.event);
+    if (loadedHistory.contains(payload.event)) return;
     setFeed((current) => reduceLiveFeed(current, payload.event));
   });
   useHiveEvent<OptionRejectedPayload>(client, CHAT_OPTION_REJECTED, (payload) => {
