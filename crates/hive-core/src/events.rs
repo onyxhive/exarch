@@ -39,6 +39,10 @@ impl EventBus {
         id
     }
 
+    pub fn unsubscribe(&self, id: SubscriptionId) {
+        locked(&self.subscribers).remove(&id);
+    }
+
     pub fn publish(&self, name: &'static str, payload: &impl Serialize) {
         let Ok(event) = HiveEvent::new(name, payload) else { return };
         let subscribers: Vec<Subscriber> = locked(&self.subscribers).values().cloned().collect();
@@ -60,11 +64,11 @@ mod tests {
         apple: Option<u8>,
     }
 
-    fn recorder(bus: &EventBus) -> Arc<Mutex<Vec<String>>> {
+    fn recorder(bus: &EventBus) -> (SubscriptionId, Arc<Mutex<Vec<String>>>) {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let sink = seen.clone();
-        bus.subscribe(move |event| locked(&sink).push(format!("{}={}", event.name, event.payload.get())));
-        seen
+        let id = bus.subscribe(move |event| locked(&sink).push(format!("{}={}", event.name, event.payload.get())));
+        (id, seen)
     }
 
     #[test]
@@ -80,12 +84,14 @@ mod tests {
     }
 
     #[test]
-    fn delivers_each_event_to_every_subscriber() {
+    fn delivers_each_event_to_every_subscriber_until_it_unsubscribes() {
         let bus = EventBus::default();
-        let first_seen = recorder(&bus);
-        let second_seen = recorder(&bus);
+        let (first, first_seen) = recorder(&bus);
+        let (_, second_seen) = recorder(&bus);
         bus.publish("usage-updated", &1);
+        bus.unsubscribe(first);
+        bus.publish("usage-updated", &2);
         assert_eq!(*locked(&first_seen), vec!["usage-updated=1"]);
-        assert_eq!(*locked(&second_seen), vec!["usage-updated=1"]);
+        assert_eq!(*locked(&second_seen), vec!["usage-updated=1", "usage-updated=2"]);
     }
 }

@@ -1,26 +1,26 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use hive_core::attachments::Attachment;
+use hive_core::chats::{AgentCommand, Chat, ChatOptions, ChatState, ListedChat, NewChat};
+use hive_core::error::{AppError, AppResult};
+use hive_core::explorer::{DirEntry, FileContent};
+use hive_core::git::{Branches, CommitResult, Diff, GitStatus, GitTarget, NewBranch};
+use hive_core::hive::Hive;
+use hive_core::protocol::{AgentEvent, Capabilities, RuleScope};
+use hive_core::prs::{MergeMethod, PrAuthorFilter, PrCheck, PrState, PullRequest, PullRequestDetail, PullRequestDraft};
+use hive_core::runtime::{PermissionAnswer, PermissionDecision};
+use hive_core::scripts::ProjectScript;
+use hive_core::session_worktrees::SessionWorktree;
+use hive_core::subagents::Subagent;
+use hive_core::tags::{ColorTone, Tag};
+use hive_core::usage::UsageReport;
+use hive_core::workspaces::{Project, Workspace, WorkspaceLogo};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
-use crate::attachments::Attachment;
 use crate::background::on_hive;
-use crate::chats::{AgentCommand, Chat, ChatOptions, ChatState, ListedChat, NewChat};
-use crate::error::{AppError, AppResult};
-use crate::explorer::{DirEntry, FileContent};
-use crate::git::{Branches, CommitResult, Diff, GitStatus, GitTarget, NewBranch};
-use crate::hive::Hive;
-use crate::protocol::{AgentEvent, Capabilities, RuleScope};
-use crate::prs::{MergeMethod, PrAuthorFilter, PrCheck, PrState, PullRequest, PullRequestDetail, PullRequestDraft};
-use crate::runtime::{PermissionAnswer, PermissionDecision};
-use crate::scripts::ProjectScript;
-use crate::session_worktrees::SessionWorktree;
-use crate::subagents::Subagent;
-use crate::tags::{ColorTone, Tag};
 use crate::theme;
-use crate::usage::UsageReport;
-use crate::workspaces::{Project, Workspace, WorkspaceLogo};
 
 #[tauri::command]
 pub fn list_workspaces(hive: State<'_, Hive>) -> AppResult<Vec<Workspace>> {

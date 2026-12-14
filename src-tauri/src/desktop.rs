@@ -1,13 +1,13 @@
 use std::process::Command;
 use std::time::Duration;
 
+use hive_core::error::{AppError, AppResult};
+use hive_core::git::{GitTarget, workdir};
+use hive_core::hive::Hive;
+use hive_core::subprocess::{self, Limits};
 use tauri::State;
 
 use crate::background::in_background;
-use crate::error::{AppError, AppResult};
-use crate::git::{GitTarget, workdir};
-use crate::hive::Hive;
-use crate::subprocess::{self, Limits};
 
 const QUICK_LIMITS: Limits = Limits { timeout: Duration::from_secs(5), max_output: 4096, label: "system command" };
 const SCUTIL: &str = "/usr/sbin/scutil";

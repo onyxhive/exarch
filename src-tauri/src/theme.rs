@@ -1,8 +1,7 @@
+use hive_core::error::AppResult;
+use hive_core::hive::Hive;
+use hive_core::settings::COLOR_SCHEME_SETTING;
 use tauri::{AppHandle, Theme};
-
-use crate::error::AppResult;
-use crate::hive::Hive;
-use crate::settings::COLOR_SCHEME_SETTING;
 
 fn theme_of(scheme: Option<&str>) -> Option<Theme> {
     match scheme {

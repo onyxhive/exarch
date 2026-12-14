@@ -1,37 +1,11 @@
-mod attachments;
 mod background;
-mod chats;
 mod commands;
-mod db;
 mod desktop;
 mod editors;
-mod error;
-mod events;
-mod explorer;
-mod git;
-mod hive;
-mod process;
-mod project_files;
-mod project_rules;
-mod protocol;
-mod prs;
-mod runtime;
-mod scripts;
-mod session_worktrees;
-mod settings;
-mod subagents;
-mod subprocess;
-mod tags;
-mod terminals;
 mod theme;
-mod transcripts;
-mod usage;
-mod workspaces;
-mod worktrees;
 
+use hive_core::hive::Hive;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
-
-use crate::hive::Hive;
 
 fn open_hive(app: &tauri::App) -> Result<Hive, Box<dyn std::error::Error>> {
     let hive = Hive::open(&app.path().app_data_dir()?)?;

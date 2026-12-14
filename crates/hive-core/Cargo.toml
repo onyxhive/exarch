@@ -1,0 +1,15 @@
+[package]
+name = "hive-core"
+version = "0.10.0"
+description = "Onyx Hive agent runtime, storage and project logic without any desktop shell"
+edition = "2024"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+uuid = { version = "1.29.1", features = ["v4"] }
+dirs = "7.0.0"
+portable-pty = "0.9"
+base64 = "0.23"
+time = { version = "0.3.55", features = ["parsing"] }

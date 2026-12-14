@@ -41,6 +41,13 @@ impl Hive {
         Ok(Hive::with(db, data_dir))
     }
 
+    #[cfg(test)]
+    pub fn in_memory(data_dir: &Path) -> AppResult<Hive> {
+        let db = Db::open_in_memory()?;
+        workspaces::ensure_default_workspace(&db.connection())?;
+        Ok(Hive::with(db, data_dir))
+    }
+
     fn with(db: Db, data_dir: &Path) -> Hive {
         let shared = Shared {
             db,

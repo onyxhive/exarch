@@ -1,14 +1,14 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
+use hive_core::error::{AppError, AppResult};
+use hive_core::git::{GitTarget, workdir};
+use hive_core::hive::Hive;
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
 use crate::background::in_background;
 use crate::desktop::open_with;
-use crate::error::{AppError, AppResult};
-use crate::git::{GitTarget, workdir};
-use crate::hive::Hive;
 
 pub const PREFERRED_EDITOR_SETTING: &str = "preferredEditor";
 const SYSTEM_FOLDERS: &[&str] = &["/Applications", "/Applications/Utilities", "/System/Applications/Utilities"];
