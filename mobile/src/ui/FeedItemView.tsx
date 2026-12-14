@@ -6,6 +6,7 @@ import { Button } from "./Button";
 import { Dot } from "./Dot";
 import { Icon } from "./Icon";
 import { TextField } from "./TextField";
+import { UserImages } from "./UserImages";
 import { colors, fonts, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "./theme";
 
 type ItemOf<K extends FeedItem["kind"]> = Extract<FeedItem, { kind: K }>;
@@ -254,10 +255,15 @@ export const FeedItemView = memo(function FeedItemView({ item, isStreaming, onDe
   switch (item.kind) {
     case "user":
       return (
-        <View style={styles.userBubble}>
-          <Text style={styles.reading} selectable>
-            {item.text}
-          </Text>
+        <View style={styles.userTurn}>
+          <UserImages images={item.images ?? []} />
+          {item.text ? (
+            <View style={styles.userBubble}>
+              <Text style={styles.reading} selectable>
+                {item.text}
+              </Text>
+            </View>
+          ) : null}
         </View>
       );
     case "agent":
@@ -287,6 +293,7 @@ const styles = StyleSheet.create({
   muted: { ...type.label, color: colors.mutedForeground },
   note: { ...type.label, color: colors.secondaryLabel, textAlign: "center" },
   failed: { color: colors.failed },
+  userTurn: { gap: space.xs },
   userBubble: {
     alignSelf: "flex-end",
     maxWidth: "88%",

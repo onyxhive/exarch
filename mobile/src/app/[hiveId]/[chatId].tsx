@@ -34,6 +34,7 @@ import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
+import { ChatImageSourceContext } from "@/ui/UserImages";
 import { MicButton, RecordingBar } from "@/ui/VoiceControls";
 
 const NEAR_BOTTOM_PX = 80;
@@ -120,6 +121,7 @@ function Conversation({ client }: HiveConnection) {
   const isKeyboardVisible = useKeyboardVisible();
   const list = useRef<FlatList<FeedItem>>(null);
   const newestFirst = useMemo(() => [...feed.items].reverse(), [feed.items]);
+  const imageSource = useMemo(() => ({ client, chatId }), [client, chatId]);
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
@@ -210,44 +212,46 @@ function Conversation({ client }: HiveConnection) {
         onDismiss={dismissErrors}
         isShowingSaved={isShowingSaved}
       />
-      <View style={styles.screen}>
-        <FlatList
-          ref={list}
-          inverted
-          data={newestFirst}
-          keyExtractor={feedItemKey}
-          renderItem={renderFeedItem}
-          contentContainerStyle={styles.feed}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="interactive"
-          scrollEventThrottle={SCROLL_THROTTLE_MS}
-          maintainVisibleContentPosition={isFollowingLatest ? undefined : KEEP_READING_POSITION}
-          onScrollBeginDrag={startUserScroll}
-          onScrollEndDrag={endUserScroll}
-          onMomentumScrollBegin={startUserScroll}
-          onMomentumScrollEnd={endUserScroll}
-          onScroll={trackScroll}
-          onEndReached={loadOlder}
-          onEndReachedThreshold={OLDER_PAGE_THRESHOLD_SCREENS}
-          ListHeaderComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
-          ListFooterComponent={
-            isLoadingOlder ? (
-              <ActivityIndicator color={colors.secondaryLabel} accessibilityLabel="Loading earlier messages" />
-            ) : undefined
-          }
-        />
-        {!isFollowingLatest && (
-          <Pressable
-            style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
-            onPress={jumpToLatest}
-            accessibilityRole="button"
-            accessibilityLabel="Jump to latest"
-          >
-            <Icon name="chevronDown" size={SMALL_ICON_SIZE} />
-            <Text style={styles.latestLabel}>Latest</Text>
-          </Pressable>
-        )}
-      </View>
+      <ChatImageSourceContext value={imageSource}>
+        <View style={styles.screen}>
+          <FlatList
+            ref={list}
+            inverted
+            data={newestFirst}
+            keyExtractor={feedItemKey}
+            renderItem={renderFeedItem}
+            contentContainerStyle={styles.feed}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
+            scrollEventThrottle={SCROLL_THROTTLE_MS}
+            maintainVisibleContentPosition={isFollowingLatest ? undefined : KEEP_READING_POSITION}
+            onScrollBeginDrag={startUserScroll}
+            onScrollEndDrag={endUserScroll}
+            onMomentumScrollBegin={startUserScroll}
+            onMomentumScrollEnd={endUserScroll}
+            onScroll={trackScroll}
+            onEndReached={loadOlder}
+            onEndReachedThreshold={OLDER_PAGE_THRESHOLD_SCREENS}
+            ListHeaderComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
+            ListFooterComponent={
+              isLoadingOlder ? (
+                <ActivityIndicator color={colors.secondaryLabel} accessibilityLabel="Loading earlier messages" />
+              ) : undefined
+            }
+          />
+          {!isFollowingLatest && (
+            <Pressable
+              style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
+              onPress={jumpToLatest}
+              accessibilityRole="button"
+              accessibilityLabel="Jump to latest"
+            >
+              <Icon name="chevronDown" size={SMALL_ICON_SIZE} />
+              <Text style={styles.latestLabel}>Latest</Text>
+            </Pressable>
+          )}
+        </View>
+      </ChatImageSourceContext>
       <View style={[styles.dock, { paddingBottom: isKeyboardVisible ? space.sm : Math.max(insets.bottom, space.sm) }]}>
         {chat && (
           <ScrollView

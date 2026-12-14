@@ -8,6 +8,8 @@ import {
   type SocketHandlers,
 } from "./client.ts";
 
+const SESSION_SETUP_COMMANDS = ["watch_chats", "prefer_image_refs"];
+
 interface FakeSocket {
   url: string;
   token: string;
@@ -68,7 +70,7 @@ test("calls resolve and reject by matching result id", async () => {
 
   const chats = hive.client.call<string[]>("list_chats");
   const history = hive.client.call("load_chat_history", { chatId: "c1" });
-  const [first, second] = hive.latest().sent.filter((message) => message.cmd !== "watch_chats");
+  const [first, second] = hive.latest().sent.filter((message) => !SESSION_SETUP_COMMANDS.includes(String(message.cmd)));
   assert.deepEqual(second, { type: "call", id: second.id, cmd: "load_chat_history", args: { chatId: "c1" } });
   assert.notEqual(first.id, second.id);
 
@@ -243,10 +245,12 @@ test("a hive without watch support still works because the refusal is ignored", 
   hive.client.watchChat("c1");
   hive.client.start();
   hive.greet();
-  const [watch] = hive.latest().sent;
-  hive.push({ type: "result", id: watch.id, ok: false, error: "not allowed remotely" });
+  hive.latest().sent.forEach((setup) => {
+    hive.push({ type: "result", id: setup.id, ok: false, error: "not allowed remotely" });
+  });
   const chats = hive.client.call<string[]>("list_chats");
-  const listCall = hive.latest().sent[1];
+  const listCall = hive.latest().sent.at(-1);
+  assert.ok(listCall);
   hive.push({ type: "result", id: listCall.id, ok: true, data: [] });
   assert.deepEqual(await chats, []);
 });
@@ -281,4 +285,20 @@ test("suspend and resume leave a stopped client stopped", () => {
   hive.client.resume();
   assert.equal(hive.sockets.length, 0);
   assert.equal(hive.client.currentStatus(), "offline");
+});
+
+test("asks every hive it greets for image references instead of inline image bytes", () => {
+  const hive = fakeHive();
+  hive.client.start();
+  hive.greet();
+  hive.latest().handlers.onClose(1006);
+  hive.client.resume();
+  hive.greet();
+  const preferences = hive.sockets.map((socket) =>
+    socket.sent.filter((message) => message.cmd === "prefer_image_refs"),
+  );
+  assert.deepEqual(
+    preferences.map((sent) => sent.length),
+    [1, 1],
+  );
 });

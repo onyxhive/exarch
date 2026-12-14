@@ -47,6 +47,7 @@ export const DEFAULT_PORT = 7878;
 export const UNAUTHORIZED_CLOSE_CODE = 4401;
 const SOCKET_PATH = "/ws";
 const WATCH_CHATS_COMMAND = "watch_chats";
+const PREFER_IMAGE_REFS_COMMAND = "prefer_image_refs";
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
 const MAX_JITTER_SHARE = 0.5;
 const OFFLINE_MESSAGE = "The hive is not connected";
@@ -193,6 +194,11 @@ export class HiveClient {
     if (this.status === "online") this.announceWatchedChats();
   }
 
+  private preferImageRefs(): void {
+    if (!this.socket) return;
+    this.request(this.socket, PREFER_IMAGE_REFS_COMMAND, {}).catch(() => undefined);
+  }
+
   private announceWatchedChats(): void {
     if (!this.socket) return;
     const chatIds = [...this.watchedChats.keys()];
@@ -251,6 +257,7 @@ export class HiveClient {
   private greet(identity: HiveIdentity): void {
     this.identity = identity;
     this.attempt = 0;
+    this.preferImageRefs();
     this.announceWatchedChats();
     this.setStatus("online");
   }
