@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["src-tauri", "crates/hive-core"]
+members = ["src-tauri", "crates/hive-core", "crates/hive-server"]
 
 [profile.release]
 codegen-units = 1

@@ -1,0 +1,129 @@
+use axum::extract::State;
+use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
+use axum::http::HeaderMap;
+use axum::http::header::AUTHORIZATION;
+use axum::response::Response;
+use hive_core::Hive;
+use serde_json::{Value, json};
+use tokio::sync::{broadcast, mpsc};
+
+use crate::token::tokens_match;
+
+pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
+pub const REMOTE_COMMANDS: [&str; 14] = [
+    "list_chats",
+    "list_workspaces",
+    "list_tags",
+    "create_chat",
+    "set_chat_state",
+    "send_message",
+    "load_chat_history",
+    "interrupt_chat",
+    "answer_permission",
+    "answer_question",
+    "update_chat_options",
+    "list_subagents",
+    "plan_usage",
+    "discover_capabilities",
+];
+pub const NOT_ALLOWED_REMOTELY: &str = "not allowed remotely";
+const MALFORMED_CALL: &str = "malformed call";
+const BEARER_PREFIX: &str = "Bearer ";
+const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
+const REPLY_BACKLOG: usize = 64;
+
+#[derive(Clone)]
+pub(crate) struct ServerState {
+    pub hive: Hive,
+    pub token: String,
+    pub hello: Utf8Bytes,
+    pub events: broadcast::Sender<Utf8Bytes>,
+}
+
+struct Call {
+    id: String,
+    command: Option<String>,
+    args: Value,
+}
+
+pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
+    let is_authorized = presented_token(&headers).is_some_and(|token| tokens_match(token, &state.token));
+    ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
+        if !is_authorized {
+            return refuse(socket).await;
+        }
+        serve_client(socket, state).await
+    })
+}
+
+fn presented_token(headers: &HeaderMap) -> Option<&str> {
+    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix(BEARER_PREFIX)
+}
+
+async fn refuse(mut socket: WebSocket) {
+    let frame = CloseFrame { code: UNAUTHORIZED_CLOSE_CODE, reason: Utf8Bytes::from_static("unauthorized") };
+    let _ = socket.send(Message::Close(Some(frame))).await;
+}
+
+async fn serve_client(mut socket: WebSocket, state: ServerState) {
+    let mut events = state.events.subscribe();
+    let (replier, mut replies) = mpsc::channel::<Utf8Bytes>(REPLY_BACKLOG);
+    if socket.send(Message::Text(state.hello.clone())).await.is_err() {
+        return;
+    }
+    loop {
+        let outgoing = tokio::select! {
+            incoming = socket.recv() => match incoming {
+                Some(Ok(Message::Text(text))) => {
+                    answer(&state.hive, text.as_str(), &replier);
+                    continue;
+                }
+                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
+                Some(Ok(_)) => continue,
+            },
+            Some(reply) = replies.recv() => reply,
+            event = events.recv() => match event {
+                Ok(event) => event,
+                Err(_) => return,
+            },
+        };
+        if socket.send(Message::Text(outgoing)).await.is_err() {
+            return;
+        }
+    }
+}
+
+fn parse_call(text: &str) -> Option<Call> {
+    let message: Value = serde_json::from_str(text).ok()?;
+    let id = message.get("id")?.as_str()?.to_string();
+    let is_call = message.get("type").and_then(Value::as_str) == Some("call");
+    let command = message.get("cmd").and_then(Value::as_str).filter(|_| is_call).map(str::to_string);
+    let args = message.get("args").cloned().unwrap_or_else(|| json!({}));
+    Some(Call { id, command, args })
+}
+
+fn answer(hive: &Hive, text: &str, replier: &mpsc::Sender<Utf8Bytes>) {
+    let Some(call) = parse_call(text) else { return };
+    let hive = hive.clone();
+    let replier = replier.clone();
+    tokio::spawn(async move {
+        let outcome = run_call(hive, call.command, call.args).await;
+        let _ = replier.send(result_message(&call.id, outcome)).await;
+    });
+}
+
+async fn run_call(hive: Hive, command: Option<String>, args: Value) -> Result<Value, String> {
+    let command = command.ok_or(MALFORMED_CALL)?;
+    if !REMOTE_COMMANDS.contains(&command.as_str()) {
+        return Err(NOT_ALLOWED_REMOTELY.to_string());
+    }
+    tokio::task::spawn_blocking(move || hive.dispatch(&command, &args)).await.map_err(|error| error.to_string())?
+}
+
+fn result_message(id: &str, outcome: Result<Value, String>) -> Utf8Bytes {
+    let message = match outcome {
+        Ok(data) => json!({"type": "result", "id": id, "ok": true, "data": data}),
+        Err(error) => json!({"type": "result", "id": id, "ok": false, "error": error}),
+    };
+    message.to_string().into()
+}
