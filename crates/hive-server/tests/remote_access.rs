@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use hive_core::Hive;
-use hive_server::{HEARTBEAT, ServerHandle, ServerOptions, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token};
+use hive_server::{
+    HEARTBEAT, REMOTE_COMMANDS, ServerHandle, ServerOptions, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token,
+};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -148,6 +150,64 @@ async fn pages_sessions_remotely_and_pushes_workspace_changes() {
     hive.rename_workspace(&workspace_id, "Renamed on the Mac").unwrap();
     let event = next_json(&mut client).await;
     assert_eq!(event, json!({"type": "event", "name": "workspaces-updated", "payload": null}));
+
+    server.stop();
+    hive.shutdown();
+}
+
+const WORKSPACE_MANAGEMENT: [&str; 11] = [
+    "create_workspace",
+    "rename_workspace",
+    "set_workspace_logo",
+    "reorder_workspaces",
+    "add_project_path",
+    "remove_project",
+    "list_folders",
+    "create_tag",
+    "set_tag_color",
+    "attach_tag",
+    "detach_tag",
+];
+
+async fn sent(client: &mut Client, id: &str, cmd: &str, args: Value) -> (Value, Value) {
+    let request = json!({"type": "call", "id": id, "cmd": cmd, "args": args});
+    client.send(Message::text(request.to_string())).await.unwrap();
+    let first = next_json(client).await;
+    let second = next_json(client).await;
+    if first["type"] == "result" { (first, second) } else { (second, first) }
+}
+
+#[tokio::test]
+async fn lets_a_phone_manage_workspaces_and_projects_and_announces_each_change() {
+    assert!(WORKSPACE_MANAGEMENT.iter().all(|command| REMOTE_COMMANDS.contains(command)));
+    let (hive, server, token) = started_server("manage", HEARTBEAT);
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+    let changed = json!({"type": "event", "name": "workspaces-updated", "payload": null});
+
+    let (created, event) = sent(&mut client, "1", "create_workspace", json!({"name": " Ops "})).await;
+    assert_eq!(created["data"]["name"], "Ops");
+    assert_eq!(event, changed);
+
+    let folder = scratch_dir("manage-project");
+    std::fs::create_dir_all(folder.join("api")).unwrap();
+    let listing = call(&mut client, "2", "list_folders", json!({"path": folder})).await;
+    assert_eq!(listing["data"]["folders"][0]["name"], "api");
+    let project_path = listing["data"]["folders"][0]["path"].clone();
+
+    let args = json!({"workspaceId": created["data"]["id"], "path": project_path});
+    let (added, event) = sent(&mut client, "3", "add_project_path", args).await;
+    assert_eq!(added["data"]["name"], "api");
+    assert_eq!(event, changed);
+
+    let blank =
+        call(&mut client, "4", "rename_workspace", json!({"workspaceId": created["data"]["id"], "name": "  "})).await;
+    assert_eq!(blank["ok"], false);
+
+    let (removed, event) = sent(&mut client, "5", "remove_project", json!({"projectId": added["data"]["id"]})).await;
+    assert_eq!(removed["ok"], true);
+    assert_eq!(event, changed);
+    assert!(hive.list_workspaces().unwrap()[1].projects.is_empty());
 
     server.stop();
     hive.shutdown();
