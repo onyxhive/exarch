@@ -2,14 +2,28 @@ import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } fro
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EMPTY_FEED } from "@desktop/feed";
-import { STATUS_LABEL, statusSectionsOf, taskLabel } from "@desktop/status";
+import { useEffect } from "react";
+import { STATUS_GROUPS, STATUS_LABEL, taskLabel } from "@desktop/status";
 import { toTask } from "@desktop/tasks";
 import type { Task, Workspace } from "@desktop/types";
-import { useChats } from "@/hive/chats";
-import { useHiveQuery, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import {
+  ACTIVE_SECTION_IDS,
+  FINISHED_SECTION_IDS,
+  hasMorePages,
+  scopeKey,
+  scopeWithin,
+  sectionCount,
+  SECTION_IDS,
+  type Board,
+  type Scope,
+  type SectionId,
+} from "@/hive/board";
+import { useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useSessionBoard, useWorkspaces } from "@/hive/sessionBoard";
 import { Banner } from "@/ui/Banner";
 import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
+import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { colors, radii, SMALL_ICON_SIZE, space, STATUS_COLOR, STATUS_TEXT_COLOR, type } from "@/ui/theme";
@@ -67,6 +81,31 @@ function SessionCard({ task, projectName, onOpen }: SessionCardProps) {
   );
 }
 
+interface BoardSection {
+  id: SectionId;
+  title: string;
+  count: number;
+  isCollapsible: boolean;
+  isExpanded: boolean;
+  hasMore: boolean;
+  isFetching: boolean;
+  data: Task[];
+}
+
+interface SectionHeaderProps {
+  section: BoardSection;
+  onToggle: () => void;
+}
+
+interface ScopePickerProps {
+  workspaces: Workspace[];
+  scope: Scope;
+  onChange: (scope: Scope) => void;
+}
+
+const ALL = "";
+const END_REACHED_THRESHOLD = 0.5;
+
 function projectNamesOf(workspaces: Workspace[] | null): Map<string, string> {
   const projects = (workspaces ?? []).flatMap((workspace) => workspace.projects);
   return new Map(projects.map((project) => [project.id, project.name]));
@@ -76,21 +115,121 @@ function openNewSession(hiveId: string) {
   router.push({ pathname: "/[hiveId]/new", params: { hiveId } });
 }
 
+function titleOf(id: SectionId): string {
+  return STATUS_GROUPS.find((group) => group.id === id)?.title ?? id;
+}
+
+function isShown(section: BoardSection): boolean {
+  return section.data.length > 0 || (section.isCollapsible && section.count > 0);
+}
+
+function boardSectionsOf(board: Board, fetching: ReadonlySet<SectionId>, now: number): BoardSection[] {
+  return SECTION_IDS.map((id) => {
+    const section = board.sections[id];
+    const isCollapsible = FINISHED_SECTION_IDS.includes(id);
+    const tasks = section.chats.map((chat) => toTask(chat, EMPTY_FEED, now));
+    return {
+      id,
+      title: titleOf(id),
+      count: isCollapsible ? sectionCount(board, id) : tasks.length,
+      isCollapsible,
+      isExpanded: section.isExpanded,
+      hasMore: hasMorePages(section),
+      isFetching: fetching.has(id),
+      data: section.isExpanded ? tasks : [],
+    };
+  }).filter(isShown);
+}
+
+function SectionHeader({ section, onToggle }: SectionHeaderProps) {
+  const heading = (
+    <>
+      <Text style={styles.sectionTitle}>{section.title}</Text>
+      <Text style={styles.sectionCount}>{section.count}</Text>
+    </>
+  );
+  if (!section.isCollapsible) {
+    return (
+      <View style={styles.sectionHeader} accessibilityRole="header">
+        {heading}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.sectionHeader, pressed && styles.headerPressed]}
+      onPress={onToggle}
+      accessibilityRole="button"
+      accessibilityLabel={`${section.title}, ${section.count}`}
+      accessibilityState={{ expanded: section.isExpanded }}
+    >
+      {heading}
+      <View style={styles.chevron}>
+        <Icon
+          name={section.isExpanded ? "chevronDown" : "chevronRight"}
+          size={SMALL_ICON_SIZE}
+          color={colors.mutedForeground}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+function ScopePicker({ workspaces, scope, onChange }: ScopePickerProps) {
+  if (workspaces.length === 0) return null;
+  const workspace = workspaces.find((candidate) => candidate.id === scope.workspaceId);
+  const workspaceOptions = [
+    { value: ALL, label: "All" },
+    ...workspaces.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+  ];
+  const projectOptions = [
+    { value: ALL, label: "All" },
+    ...(workspace?.projects ?? []).map((project) => ({ value: project.id, label: project.name })),
+  ];
+  return (
+    <View style={styles.scopeRow}>
+      <Dropdown
+        look="chip"
+        label="Workspace"
+        value={scope.workspaceId ?? ALL}
+        options={workspaceOptions}
+        onChange={(id) => onChange({ workspaceId: id === ALL ? null : id, projectId: null })}
+      />
+      {workspace && workspace.projects.length > 0 ? (
+        <Dropdown
+          look="chip"
+          label="Project"
+          value={scope.projectId ?? ALL}
+          options={projectOptions}
+          onChange={(id) => onChange({ workspaceId: workspace.id, projectId: id === ALL ? null : id })}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 function Sessions({ hive, client }: HiveConnection) {
   const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
-  const { chats, isLoaded, error } = useChats(client);
-  const workspaces = useHiveQuery<Workspace[]>(client, "list_workspaces");
-  const projectNames = projectNamesOf(workspaces.data);
-  const now = Date.now();
-  const sections = statusSectionsOf(chats.map((chat) => toTask(chat, EMPTY_FEED, now))).map(({ group, tasks }) => ({
-    title: group.title,
-    data: tasks,
-  }));
+  const { board, fetchingSections, error, changeScope, toggleSection, loadMore } = useSessionBoard(hive.id, client);
+  const workspaces = useWorkspaces(hive.id, client);
+  const projectNames = projectNamesOf(workspaces.workspaces);
+  const sections = boardSectionsOf(board, fetchingSections, Date.now());
+  const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
+  const currentScopeKey = scopeKey(board.scope);
+
+  useEffect(() => {
+    if (workspaces.workspaces) changeScope(scopeWithin(board.scope, workspaces.workspaces));
+  }, [workspaces.workspaces, currentScopeKey, changeScope]);
+
+  function loadMoreAtTheEnd() {
+    const last = sections.filter((section) => section.isExpanded && section.hasMore).at(-1);
+    if (last) loadMore(last.id);
+  }
 
   const emptyState = isLoaded ? (
     <View style={styles.empty}>
-      <Text style={styles.emptyTitle}>No sessions yet</Text>
+      <Text style={styles.emptyTitle}>{board.scope.workspaceId ? "No sessions here" : "No sessions yet"}</Text>
       <Text style={styles.emptyBody}>Start one here and it shows up on the Mac too.</Text>
       <Button label="New session" tone="primary" style={styles.emptyAction} onPress={() => openNewSession(hive.id)} />
     </View>
@@ -118,12 +257,19 @@ function Sessions({ hive, client }: HiveConnection) {
         keyExtractor={(task) => task.id}
         contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xl }]}
         stickySectionHeadersEnabled={false}
+        ListHeaderComponent={
+          <ScopePicker workspaces={workspaces.workspaces ?? []} scope={board.scope} onChange={changeScope} />
+        }
         renderSectionHeader={({ section }) => (
-          <View style={styles.sectionHeader} accessibilityRole="header">
-            <Text style={styles.sectionTitle}>{section.title}</Text>
-            <Text style={styles.sectionCount}>{section.data.length}</Text>
-          </View>
+          <SectionHeader section={section} onToggle={() => toggleSection(section.id)} />
         )}
+        renderSectionFooter={({ section }) =>
+          section.isFetching ? (
+            <ActivityIndicator style={styles.footer} color={colors.mutedForeground} accessibilityLabel="Loading more" />
+          ) : section.isExpanded && section.hasMore ? (
+            <Button label="Show more" style={styles.footer} onPress={() => loadMore(section.id)} />
+          ) : null
+        }
         renderItem={({ item }) => (
           <SessionCard
             task={item}
@@ -131,6 +277,8 @@ function Sessions({ hive, client }: HiveConnection) {
             onOpen={() => router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId: item.id } })}
           />
         )}
+        onEndReached={loadMoreAtTheEnd}
+        onEndReachedThreshold={END_REACHED_THRESHOLD}
         ListEmptyComponent={emptyState}
       />
     </>
@@ -146,6 +294,10 @@ const styles = StyleSheet.create({
   sectionHeader: { flexDirection: "row", alignItems: "baseline", gap: space.sm, paddingTop: space.lg, paddingBottom: space.xs },
   sectionTitle: { ...type.body, color: colors.foreground, fontWeight: "600" },
   sectionCount: { ...type.label, color: colors.mutedForeground, fontVariant: ["tabular-nums"] },
+  headerPressed: { opacity: 0.6 },
+  chevron: { marginLeft: "auto", alignSelf: "center" },
+  scopeRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingTop: space.sm },
+  footer: { marginTop: space.xs },
   card: {
     gap: space.sm,
     padding: space.md,
