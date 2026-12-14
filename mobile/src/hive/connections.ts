@@ -1,0 +1,85 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { HiveClient, type HiveStatus } from "./client";
+import { useSavedHives, type SavedHive } from "./savedHives";
+
+interface Connection {
+  key: string;
+  client: HiveClient;
+}
+
+export interface HiveConnection {
+  hive: SavedHive;
+  client: HiveClient;
+}
+
+const connections = new Map<string, Connection>();
+
+function connectionKey(hive: SavedHive): string {
+  return `${hive.address}\n${hive.token}`;
+}
+
+export function clientFor(hive: SavedHive): HiveClient {
+  const key = connectionKey(hive);
+  const existing = connections.get(hive.id);
+  if (existing?.key === key) return existing.client;
+  existing?.client.stop();
+  const client = new HiveClient({ address: hive.address, token: hive.token });
+  connections.set(hive.id, { key, client });
+  client.start();
+  return client;
+}
+
+export function disconnect(hiveId: string): void {
+  connections.get(hiveId)?.client.stop();
+  connections.delete(hiveId);
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function useHive(hiveId: string): HiveConnection | null {
+  const hive = useSavedHives().find((saved) => saved.id === hiveId);
+  return hive ? { hive, client: clientFor(hive) } : null;
+}
+
+export function useHiveStatus(client: HiveClient): HiveStatus {
+  return useSyncExternalStore(client.onStatusChange, client.currentStatus);
+}
+
+export function useHiveEvent<T>(client: HiveClient, name: string, listener: (payload: T) => void): void {
+  const latest = useRef(listener);
+  latest.current = listener;
+  useEffect(() => client.on(name, (payload) => latest.current(payload as T)), [client, name]);
+}
+
+export interface HiveQuery<T> {
+  data: T | null;
+  error: string | null;
+  setData: (update: (current: T | null) => T | null) => void;
+}
+
+export function useHiveQuery<T>(client: HiveClient, cmd: string, args: Record<string, unknown> = {}): HiveQuery<T> {
+  const status = useHiveStatus(client);
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const argsKey = JSON.stringify(args);
+
+  useEffect(() => {
+    if (status !== "online") return;
+    let isCurrent = true;
+    client.call<T>(cmd, JSON.parse(argsKey)).then(
+      (result) => {
+        if (!isCurrent) return;
+        setData(result);
+        setError(null);
+      },
+      (failure) => isCurrent && setError(errorMessage(failure)),
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, cmd, argsKey, status]);
+
+  return { data, error, setData };
+}

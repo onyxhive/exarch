@@ -1,0 +1,16 @@
+import type { ReactNode } from "react";
+import { StyleSheet, Text } from "react-native";
+import { useLocalSearchParams } from "expo-router";
+import { useHive, type HiveConnection } from "@/hive/connections";
+import { colors } from "./theme";
+
+export function HiveGate({ render }: { render: (connection: HiveConnection) => ReactNode }) {
+  const { hiveId } = useLocalSearchParams<{ hiveId: string }>();
+  const connection = useHive(hiveId);
+  if (!connection) return <Text style={styles.missing}>This hive was removed.</Text>;
+  return render(connection);
+}
+
+const styles = StyleSheet.create({
+  missing: { padding: 24, color: colors.mutedForeground, fontSize: 15, textAlign: "center" },
+});
