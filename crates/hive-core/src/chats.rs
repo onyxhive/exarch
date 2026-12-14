@@ -160,6 +160,7 @@ pub struct Chat {
     pub is_fast_mode: bool,
     #[serde(rename = "ultracode")]
     pub is_ultracode: bool,
+    pub agent: String,
     pub session_id: String,
     pub title: String,
     pub state: ChatState,
@@ -207,6 +208,8 @@ pub struct NewChat {
     pub is_fast_mode: bool,
     #[serde(default, rename = "ultracode")]
     pub is_ultracode: bool,
+    #[serde(default)]
+    pub agent: String,
     pub title: String,
 }
 
@@ -221,10 +224,12 @@ pub struct ChatOptions {
     pub is_fast_mode: bool,
     #[serde(rename = "ultracode")]
     pub is_ultracode: bool,
+    #[serde(default)]
+    pub agent: String,
 }
 
 pub(crate) const CHAT_COLUMNS: &str = "id, workspace_id, project_id, provider, command, model, effort, session_id, title, \
-    state, created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at";
+    state, created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at, agent";
 
 pub(crate) fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
     let worktree_path: Option<String> = row.get(13)?;
@@ -248,7 +253,20 @@ pub(crate) fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
         permission_mode: PermissionMode::parse(&row.get::<_, String>(14)?),
         is_fast_mode: row.get(15)?,
         is_ultracode: row.get(16)?,
+        agent: row.get(18)?,
     })
+}
+
+fn is_agent_name(value: &str) -> bool {
+    value.len() <= MAX_OPTION_LENGTH
+        && value.chars().all(|character| character.is_ascii_alphanumeric() || "-_.:".contains(character))
+}
+
+fn validated_agent(agent: &str) -> AppResult<()> {
+    if !is_agent_name(agent) {
+        return Err(AppError::Invalid("agent may only hold letters, digits and -_.:".into()));
+    }
+    Ok(())
 }
 
 pub fn is_option_value(value: &str) -> bool {
@@ -264,6 +282,7 @@ fn validated(draft: NewChat) -> AppResult<NewChat> {
     if !is_option_value(&draft.model) || !is_option_value(&draft.effort) {
         return Err(AppError::Invalid("model and effort may only hold letters, digits and -_.[]".into()));
     }
+    validated_agent(&draft.agent)?;
     Ok(NewChat { title, ..draft })
 }
 
@@ -305,6 +324,7 @@ pub fn insert_chat(connection: &Connection, draft: NewChat, checkout: ChatChecko
         permission_mode: draft.permission_mode,
         is_fast_mode: draft.is_fast_mode,
         is_ultracode: draft.is_ultracode,
+        agent: draft.agent,
         session_id: new_id(),
         title: draft.title,
         state: ChatState::Review,
@@ -318,7 +338,7 @@ pub fn insert_chat(connection: &Connection, draft: NewChat, checkout: ChatChecko
     connection.execute(
         &format!(
             "INSERT INTO chats ({CHAT_COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
         ),
         params![
             created.id,
@@ -338,7 +358,8 @@ pub fn insert_chat(connection: &Connection, draft: NewChat, checkout: ChatChecko
             created.permission_mode.as_str(),
             created.is_fast_mode,
             created.is_ultracode,
-            created.last_user_message_at
+            created.last_user_message_at,
+            created.agent
         ],
     )?;
     Ok(created)
@@ -348,12 +369,13 @@ pub fn update_options(connection: &Connection, chat_id: &str, options: &ChatOpti
     if !is_option_value(&options.model) || !is_option_value(&options.effort) {
         return Err(AppError::Invalid("model and effort may only hold letters, digits and -_.[]".into()));
     }
+    validated_agent(&options.agent)?;
     if options.command == AgentCommand::Codex {
         return Err(AppError::Invalid("a Claude Code chat cannot switch to codex".into()));
     }
     let changed = connection.execute(
-        "UPDATE chats SET command = ?2, model = ?3, effort = ?4, permission_mode = ?5, fast_mode = ?6, ultracode = ?7 \
-         WHERE id = ?1",
+        "UPDATE chats SET command = ?2, model = ?3, effort = ?4, permission_mode = ?5, fast_mode = ?6, ultracode = ?7, \
+         agent = ?8 WHERE id = ?1",
         params![
             chat_id,
             options.command.as_str(),
@@ -361,7 +383,8 @@ pub fn update_options(connection: &Connection, chat_id: &str, options: &ChatOpti
             options.effort,
             options.permission_mode.as_str(),
             options.is_fast_mode,
-            options.is_ultracode
+            options.is_ultracode,
+            options.agent
         ],
     )?;
     if changed == 0 {
@@ -540,6 +563,7 @@ mod tests {
             permission_mode: PermissionMode::AcceptEdits,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: String::new(),
             title: " Fix the sort ".into(),
         }
     }
@@ -591,16 +615,20 @@ mod tests {
             permission_mode: PermissionMode::Plan,
             is_fast_mode: true,
             is_ultracode: true,
+            agent: "plugin:code-reviewer".into(),
         };
         update_options(&connection, &created.id, &options).unwrap();
         let loaded = chat(&connection, &created.id).unwrap();
         let saved = (loaded.command, loaded.model.as_str(), loaded.effort.as_str(), loaded.permission_mode);
         assert_eq!(saved, (AgentCommand::Claude, "opus", "max", PermissionMode::Plan));
         assert!(loaded.is_fast_mode && loaded.is_ultracode);
+        assert_eq!(loaded.agent, "plugin:code-reviewer");
         let wire = serde_json::to_value(&loaded).unwrap();
         assert_eq!((&wire["fastMode"], &wire["ultracode"]), (&serde_json::json!(true), &serde_json::json!(true)));
         let shell = ChatOptions { model: "opus; rm -rf /".into(), ..options.clone() };
         assert!(update_options(&connection, &created.id, &shell).is_err());
+        let odd_agent = ChatOptions { agent: "coder --dangerously-skip-permissions".into(), ..options.clone() };
+        assert!(update_options(&connection, &created.id, &odd_agent).is_err());
         let codex = ChatOptions { command: AgentCommand::Codex, ..options };
         assert!(update_options(&connection, &created.id, &codex).is_err());
     }
@@ -656,6 +684,7 @@ mod tests {
         let old = chat(&connection, "old").unwrap();
         assert_eq!(old.permission_mode, PermissionMode::Default);
         assert!(!old.is_fast_mode && !old.is_ultracode);
+        assert_eq!(old.agent, "");
     }
 
     #[test]

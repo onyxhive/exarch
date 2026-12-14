@@ -150,7 +150,8 @@ fn needs_respawn(chat: &Chat, options: &ChatOptions) -> bool {
     let enters_launch_only_mode =
         chat.permission_mode != options.permission_mode && options.permission_mode.needs_launch_flag();
     let needs_effort_flag = chat.effort != options.effort && !LIVE_EFFORT_LEVELS.contains(&options.effort.as_str());
-    chat.command != options.command || needs_effort_flag || enters_launch_only_mode
+    let changes_agent = chat.agent != options.agent;
+    chat.command != options.command || changes_agent || needs_effort_flag || enters_launch_only_mode
 }
 
 fn ensure_switchable_mid_turn(chat: &Chat, options: &ChatOptions) -> AppResult<()> {
@@ -179,6 +180,7 @@ fn chat_options(chat: &Chat) -> ChatOptions {
         permission_mode: chat.permission_mode,
         is_fast_mode: chat.is_fast_mode,
         is_ultracode: chat.is_ultracode,
+        agent: chat.agent.clone(),
     }
 }
 
@@ -566,6 +568,7 @@ fn probe_launch<'a>(command: AgentCommand, cwd: &'a Path, model: &'a str) -> Lau
         permission_mode: PermissionMode::Default,
         is_fast_mode: false,
         is_ultracode: false,
+        agent: "",
         project_permissions: None,
         session: SessionFlag::Discover,
         cwd,
@@ -673,6 +676,7 @@ impl AgentRuntime {
             permission_mode: chat.permission_mode,
             is_fast_mode: chat.is_fast_mode,
             is_ultracode: chat.is_ultracode,
+            agent: &chat.agent,
             project_permissions: worktree_permissions(hive.db(), chat, cwd),
             session: session_flag(chat),
             cwd,
@@ -948,6 +952,7 @@ mod tests {
             permission_mode: PermissionMode::Default,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: String::new(),
         }
     }
 
@@ -959,6 +964,7 @@ mod tests {
             permission_mode: PermissionMode::Default,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: String::new(),
         }
     }
 
@@ -997,6 +1003,9 @@ mod tests {
         assert!(ensure_switchable_mid_turn(&chat, &options(AgentCommand::ClaudeLyxa, "sonnet", "high")).is_err());
         let bypassing = with_mode(options(AgentCommand::Claude, "sonnet", "high"), PermissionMode::BypassPermissions);
         assert!(ensure_switchable_mid_turn(&chat, &bypassing).is_err());
+        let designing = ChatOptions { agent: "design".into(), ..options(AgentCommand::Claude, "sonnet", "high") };
+        assert!(ensure_switchable_mid_turn(&chat, &designing).is_err());
+        assert_eq!(live_change(&chat, &designing), LiveChange::Respawn);
     }
 
     #[test]
@@ -1322,6 +1331,7 @@ mod live_tests {
             permission_mode: PermissionMode::Default,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: "",
             project_permissions: None,
             session,
             cwd,

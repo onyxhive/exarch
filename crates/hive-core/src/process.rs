@@ -55,6 +55,7 @@ pub struct Launch<'a> {
     pub permission_mode: PermissionMode,
     pub is_fast_mode: bool,
     pub is_ultracode: bool,
+    pub agent: &'a str,
     pub project_permissions: Option<Value>,
     pub session: SessionFlag,
     pub cwd: &'a Path,
@@ -93,6 +94,9 @@ fn arguments(launch: &Launch<'_>) -> Vec<String> {
         arguments.extend(["--effort".to_string(), launch.effort.to_string()]);
     }
     arguments.extend(["--permission-mode".to_string(), launch.permission_mode.as_str().to_string()]);
+    if !launch.agent.is_empty() {
+        arguments.extend(["--agent".to_string(), launch.agent.to_string()]);
+    }
     if let Some(settings) = flag_settings(launch) {
         arguments.extend(["--settings".to_string(), settings]);
     }
@@ -177,6 +181,7 @@ mod tests {
             permission_mode: PermissionMode::AcceptEdits,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: "",
             project_permissions: None,
             session: SessionFlag::Start("abc".into()),
             cwd,
@@ -194,6 +199,7 @@ mod tests {
             permission_mode: PermissionMode::BypassPermissions,
             is_fast_mode: false,
             is_ultracode: false,
+            agent: "",
             project_permissions: None,
             session: SessionFlag::Resume("abc".into()),
             cwd,
@@ -206,7 +212,9 @@ mod tests {
         assert!(command_line(&fast).ends_with(r#"auto --settings '{"fastMode":true}' --resume abc"#));
         let both = Launch { is_ultracode: true, ..fast };
         assert!(command_line(&both).contains(r#"--settings '{"fastMode":true,"ultracode":true}'"#));
-        let ruled = Launch { project_permissions: Some(serde_json::json!({"allow": ["Bash(ls:*)"]})), ..both };
+        let coding = Launch { agent: "plugin:coding", ..both };
+        assert!(command_line(&coding).contains(r#"--permission-mode auto --agent plugin:coding --settings"#));
+        let ruled = Launch { project_permissions: Some(serde_json::json!({"allow": ["Bash(ls:*)"]})), ..coding };
         assert!(
             command_line(&ruled)
                 .contains(r#"--settings '{"fastMode":true,"permissions":{"allow":["Bash(ls:*)"]},"ultracode":true}'"#)
