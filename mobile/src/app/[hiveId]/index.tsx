@@ -208,11 +208,14 @@ function ScopePicker({ workspaces, scope, onChange }: ScopePickerProps) {
   );
 }
 
-function Sessions({ hive, client }: HiveConnection) {
+function Sessions({ hive, client, connectionId }: HiveConnection) {
   const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
-  const { board, fetchingSections, error, changeScope, toggleSection, loadMore } = useSessionBoard(hive.id, client);
-  const workspaces = useWorkspaces(hive.id, client);
+  const { board, fetchingSections, error, changeScope, toggleSection, loadMore } = useSessionBoard(
+    connectionId,
+    client,
+  );
+  const workspaces = useWorkspaces(connectionId, client);
   const projectNames = projectNamesOf(workspaces.workspaces);
   const sections = boardSectionsOf(board, fetchingSections, Date.now());
   const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);

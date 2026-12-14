@@ -32,16 +32,16 @@ export const WORKSPACES_UPDATED = "workspaces-updated";
 const ACTIVE_PAGE_LIMIT = 100;
 const FINISHED_PAGE_LIMIT = 30;
 
-const boardsByHiveScope = new Map<string, Board>();
-const scopesByHive = new Map<string, Scope>();
-const workspacesByHive = new Map<string, Workspace[]>();
+const boardsByConnectionScope = new Map<string, Board>();
+const scopesByConnection = new Map<string, Scope>();
+const workspacesByConnection = new Map<string, Workspace[]>();
 
-function cacheKey(hiveId: string, scope: Scope): string {
-  return `${hiveId}\n${scopeKey(scope)}`;
+function cacheKey(connectionId: string, scope: Scope): string {
+  return `${connectionId}\n${scopeKey(scope)}`;
 }
 
-function cachedBoard(hiveId: string, scope: Scope): Board {
-  return boardsByHiveScope.get(cacheKey(hiveId, scope)) ?? emptyBoard(scope);
+function cachedBoard(connectionId: string, scope: Scope): Board {
+  return boardsByConnectionScope.get(cacheKey(connectionId, scope)) ?? emptyBoard(scope);
 }
 
 function chatsPage(client: HiveClient, scope: Scope, states: TaskStatus[], cursor: string | null, limit: number) {
@@ -59,9 +59,9 @@ async function everyChatIn(client: HiveClient, scope: Scope, states: TaskStatus[
   return { chats, nextCursor: null };
 }
 
-export function useWorkspaces(hiveId: string, client: HiveClient) {
+export function useWorkspaces(connectionId: string, client: HiveClient) {
   const status = useHiveStatus(client);
-  const [workspaces, setWorkspaces] = useState<Workspace[] | null>(() => workspacesByHive.get(hiveId) ?? null);
+  const [workspaces, setWorkspaces] = useState(() => workspacesByConnection.get(connectionId) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   useHiveEvent(client, WORKSPACES_UPDATED, () => setRevision((current) => current + 1));
@@ -72,7 +72,7 @@ export function useWorkspaces(hiveId: string, client: HiveClient) {
     client.call<Workspace[]>("list_workspaces").then(
       (listed) => {
         if (!isCurrent) return;
-        workspacesByHive.set(hiveId, listed);
+        workspacesByConnection.set(connectionId, listed);
         setWorkspaces(listed);
         setError(null);
       },
@@ -81,14 +81,16 @@ export function useWorkspaces(hiveId: string, client: HiveClient) {
     return () => {
       isCurrent = false;
     };
-  }, [client, hiveId, status, revision]);
+  }, [client, connectionId, status, revision]);
 
   return { workspaces, error };
 }
 
-export function useSessionBoard(hiveId: string, client: HiveClient) {
+export function useSessionBoard(connectionId: string, client: HiveClient) {
   const status = useHiveStatus(client);
-  const [board, setBoard] = useState(() => cachedBoard(hiveId, scopesByHive.get(hiveId) ?? EVERYWHERE));
+  const [board, setBoard] = useState(() =>
+    cachedBoard(connectionId, scopesByConnection.get(connectionId) ?? EVERYWHERE),
+  );
   const [fetchingSections, setFetchingSections] = useState<ReadonlySet<SectionId>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const boardRef = useRef(board);
@@ -99,10 +101,10 @@ export function useSessionBoard(hiveId: string, client: HiveClient) {
   const show = useCallback(
     (next: Board) => {
       boardRef.current = next;
-      boardsByHiveScope.set(cacheKey(hiveId, next.scope), next);
+      boardsByConnectionScope.set(cacheKey(connectionId, next.scope), next);
       setBoard(next);
     },
-    [hiveId],
+    [connectionId],
   );
 
   const apply = useCallback((change: (current: Board) => Board) => show(change(boardRef.current)), [show]);
@@ -198,10 +200,10 @@ export function useSessionBoard(hiveId: string, client: HiveClient) {
     (scope: Scope) => {
       if (scopeKey(scope) === scopeKey(boardRef.current.scope)) return;
       epochRef.current += 1;
-      scopesByHive.set(hiveId, scope);
-      show(cachedBoard(hiveId, scope));
+      scopesByConnection.set(connectionId, scope);
+      show(cachedBoard(connectionId, scope));
     },
-    [hiveId, show],
+    [connectionId, show],
   );
 
   function toggleSection(id: SectionId) {
