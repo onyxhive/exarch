@@ -18,7 +18,7 @@ use crate::identity::IdentityGate;
 use crate::token::{stored_token, tokens_match};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 30] = [
+pub const REMOTE_COMMANDS: [&str; 34] = [
     "list_chats",
     "list_chats_page",
     "chat_counts",
@@ -48,6 +48,10 @@ pub const REMOTE_COMMANDS: [&str; 30] = [
     "list_subagents",
     "plan_usage",
     "discover_capabilities",
+    "voice_status",
+    "prepare_voice",
+    "transcribe_audio",
+    "send_voice_message",
     LIST_MACHINES,
 ];
 pub const NOT_ALLOWED_REMOTELY: &str = "not allowed remotely";

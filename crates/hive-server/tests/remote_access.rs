@@ -214,6 +214,29 @@ async fn lets_a_phone_manage_workspaces_and_projects_and_announces_each_change()
 }
 
 #[tokio::test]
+async fn lets_a_phone_check_voice_and_announces_voice_preparation() {
+    let (hive, server, token) = started_server("voice", HEARTBEAT);
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+
+    let status = call(&mut client, "1", "voice_status", json!({})).await;
+    assert_eq!(status["data"], json!({"state": "notDownloaded", "model": "base"}));
+
+    let clip = json!({"audioBase64": "aGk=", "mimeType": "audio/ogg"});
+    let refused = call(&mut client, "2", "transcribe_audio", clip.clone()).await;
+    assert!(refused["error"].as_str().unwrap().starts_with("invalid input"), "{refused}");
+    let unsent = call(&mut client, "3", "send_voice_message", clip).await;
+    assert!(unsent["error"].as_str().unwrap().starts_with("invalid argument `chatId`"), "{unsent}");
+
+    let progress = json!({"state": "downloading", "model": "base", "receivedBytes": 1, "totalBytes": 2});
+    hive.emit("voice-status", &progress);
+    assert_eq!(next_json(&mut client).await, json!({"type": "event", "name": "voice-status", "payload": progress}));
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn rotating_the_token_file_signs_out_every_phone() {
     let (hive, server, token) = started_server("rotate", QUICK_HEARTBEAT);
     let mut phone = connect(&server, &token).await;
