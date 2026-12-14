@@ -2,14 +2,12 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::State;
 
 use crate::chats;
-use crate::db::Db;
 use crate::error::AppResult;
 use crate::git::validated_id;
+use crate::hive::Hive;
 use crate::protocol::{AgentEvent, SUMMARY_LENGTH, Source, StreamParser, clipped};
-use crate::subprocess::in_background;
 use crate::transcripts::{self, for_each_line};
 
 const NOTIFICATION_TAG: &str = "<task-notification>";
@@ -224,14 +222,15 @@ pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
     Ok(roster.subagents)
 }
 
-#[tauri::command]
-pub async fn list_subagents(db: State<'_, Db>, chat_id: String) -> AppResult<Vec<Subagent>> {
-    validated_id(&chat_id, "chat")?;
-    let session_id = chats::chat(&db.connection(), &chat_id)?.session_id;
-    let Some(transcript) = transcripts::find(&session_id) else {
-        return Ok(Vec::new());
-    };
-    in_background(move || subagents_of(&transcript)).await
+impl Hive {
+    pub fn list_subagents(&self, chat_id: &str) -> AppResult<Vec<Subagent>> {
+        validated_id(chat_id, "chat")?;
+        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
+        let Some(transcript) = transcripts::find(&session_id) else {
+            return Ok(Vec::new());
+        };
+        subagents_of(&transcript)
+    }
 }
 
 #[cfg(test)]

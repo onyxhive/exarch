@@ -82,10 +82,6 @@ pub fn run(command: &mut Command, limits: Limits) -> AppResult<Output> {
     })
 }
 
-pub async fn in_background<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tauri::async_runtime::spawn_blocking(work).await.map_err(|error| AppError::Agent(error.to_string()))?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

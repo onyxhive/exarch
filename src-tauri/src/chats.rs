@@ -3,14 +3,13 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State};
 
-use crate::db::{Db, new_id, now_millis};
+use crate::db::{new_id, now_millis};
 use crate::error::{AppError, AppResult};
 use crate::git;
+use crate::hive::Hive;
 use crate::prs::{ChatPullRequest, GitHub};
 use crate::settings::{BRANCH_PREFIX_SETTING, START_FROM_REMOTE_SETTING, stored_setting};
-use crate::subprocess::in_background;
 use crate::workspaces::project;
 use crate::worktrees::{self, WORK_IN_WORKTREES_SETTING, Worktree, WorktreeRequest};
 
@@ -438,15 +437,6 @@ fn with_pull_request(github: &GitHub, chat: Chat) -> ListedChat {
     ListedChat { chat, pr }
 }
 
-#[tauri::command]
-pub fn list_chats(app: AppHandle, db: State<'_, Db>, github: State<'_, GitHub>) -> AppResult<Vec<ListedChat>> {
-    let all = chats(&db.connection())?;
-    let branched: HashSet<String> =
-        all.iter().filter(|chat| chat.branch.is_some()).map(|chat| chat.project_id.clone()).collect();
-    github.refresh_stale(&app, branched);
-    Ok(all.into_iter().map(|chat| with_pull_request(&github, chat)).collect())
-}
-
 fn works_in_worktrees(connection: &Connection) -> AppResult<bool> {
     Ok(stored_setting(connection, WORK_IN_WORKTREES_SETTING)?.as_deref() == Some("true"))
 }
@@ -461,62 +451,66 @@ fn worktree_request(connection: &Connection, title: &str) -> AppResult<Option<Wo
     Ok(Some(WorktreeRequest { title: title.into(), branch_prefix, starts_from_remote }))
 }
 
-fn worktrees_root(app: &AppHandle) -> AppResult<PathBuf> {
-    let data_dir = app.path().app_data_dir().map_err(|error| AppError::Agent(error.to_string()))?;
-    Ok(worktrees::worktrees_root(&data_dir))
-}
-
-async fn checkout_for(app: &AppHandle, root: PathBuf, request: Option<WorktreeRequest>) -> AppResult<ChatCheckout> {
+fn checkout_for(worktrees_root: &Path, root: &Path, request: Option<WorktreeRequest>) -> AppResult<ChatCheckout> {
     let Some(request) = request else {
-        let branch = in_background(move || Ok(git::head_label_at(&root))).await?;
-        return Ok(ChatCheckout { branch, worktree_path: None });
+        return Ok(ChatCheckout { branch: git::head_label_at(root), worktree_path: None });
     };
-    let worktrees_root = worktrees_root(app)?;
-    let created = in_background(move || worktrees::create(&root, &worktrees_root, &request)).await?;
-    Ok(created.into())
+    Ok(worktrees::create(root, worktrees_root, &request)?.into())
 }
 
-#[tauri::command]
-pub async fn create_chat(app: AppHandle, db: State<'_, Db>, draft: NewChat) -> AppResult<Chat> {
-    let draft = validated(draft)?;
-    let (root, request) = {
-        let connection = db.connection();
-        (PathBuf::from(project(&connection, &draft.project_id)?.path), worktree_request(&connection, &draft.title)?)
-    };
-    let checkout = checkout_for(&app, root, request).await?;
-    insert_chat(&db.connection(), draft, checkout)
-}
-
-#[tauri::command]
-pub async fn remove_chat_worktree(app: AppHandle, db: State<'_, Db>, chat_id: String) -> AppResult<Chat> {
-    git::validated_id(&chat_id, "chat")?;
-    let (chat, project_root) = {
-        let connection = db.connection();
-        let chat = chat(&connection, &chat_id)?;
-        let root = PathBuf::from(project(&connection, &chat.project_id)?.path);
-        (chat, root)
-    };
-    let worktree = chat.worktree_path.clone().ok_or_else(|| AppError::Invalid("this chat has no worktree".into()))?;
-    if chat.state.is_turn_active() {
-        return Err(AppError::Invalid("stop the agent before removing its worktree".into()));
+impl Hive {
+    pub fn list_chats(&self) -> AppResult<Vec<ListedChat>> {
+        let all = chats(&self.db().connection())?;
+        let branched: HashSet<String> =
+            all.iter().filter(|chat| chat.branch.is_some()).map(|chat| chat.project_id.clone()).collect();
+        self.github().refresh_stale(self, branched);
+        Ok(all.into_iter().map(|chat| with_pull_request(self.github(), chat)).collect())
     }
-    let worktrees_root = worktrees_root(&app)?;
-    in_background(move || worktrees::remove(&project_root, &worktrees_root, Path::new(&worktree))).await?;
-    let connection = db.connection();
-    update_state(&connection, &chat_id, ChatState::Done)?;
-    self::chat(&connection, &chat_id)
-}
 
-#[tauri::command]
-pub fn set_chat_state(db: State<'_, Db>, chat_id: String, state: ChatState) -> AppResult<Chat> {
-    let connection = db.connection();
-    update_state(&connection, &chat_id, state)?;
-    chat(&connection, &chat_id)
+    fn worktrees_root(&self) -> PathBuf {
+        worktrees::worktrees_root(self.data_dir())
+    }
+
+    pub fn create_chat(&self, draft: NewChat) -> AppResult<Chat> {
+        let draft = validated(draft)?;
+        let (root, request) = {
+            let connection = self.db().connection();
+            (PathBuf::from(project(&connection, &draft.project_id)?.path), worktree_request(&connection, &draft.title)?)
+        };
+        let checkout = checkout_for(&self.worktrees_root(), &root, request)?;
+        insert_chat(&self.db().connection(), draft, checkout)
+    }
+
+    pub fn remove_chat_worktree(&self, chat_id: &str) -> AppResult<Chat> {
+        git::validated_id(chat_id, "chat")?;
+        let (chat, project_root) = {
+            let connection = self.db().connection();
+            let chat = chat(&connection, chat_id)?;
+            let root = PathBuf::from(project(&connection, &chat.project_id)?.path);
+            (chat, root)
+        };
+        let worktree =
+            chat.worktree_path.clone().ok_or_else(|| AppError::Invalid("this chat has no worktree".into()))?;
+        if chat.state.is_turn_active() {
+            return Err(AppError::Invalid("stop the agent before removing its worktree".into()));
+        }
+        worktrees::remove(&project_root, &self.worktrees_root(), Path::new(&worktree))?;
+        let connection = self.db().connection();
+        update_state(&connection, chat_id, ChatState::Done)?;
+        self::chat(&connection, chat_id)
+    }
+
+    pub fn set_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
+        let connection = self.db().connection();
+        update_state(&connection, chat_id, state)?;
+        chat(&connection, chat_id)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Db;
     use crate::workspaces::{ensure_default_workspace, workspaces};
 
     fn project_id(connection: &Connection) -> String {

@@ -1,9 +1,9 @@
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use tauri::State;
 
-use crate::db::{Db, new_id};
+use crate::db::new_id;
 use crate::error::{AppError, AppResult};
+use crate::hive::Hive;
 
 const MAX_TAG_NAME_LENGTH: usize = 32;
 
@@ -133,34 +133,32 @@ fn detach(connection: &Connection, workspace_id: &str, tag_id: &str) -> AppResul
     Ok(())
 }
 
-#[tauri::command]
-pub fn list_tags(db: State<'_, Db>) -> AppResult<Vec<Tag>> {
-    tags(&db.connection())
-}
+impl Hive {
+    pub fn list_tags(&self) -> AppResult<Vec<Tag>> {
+        tags(&self.db().connection())
+    }
 
-#[tauri::command]
-pub fn create_tag(db: State<'_, Db>, name: String, color: ColorTone) -> AppResult<Tag> {
-    insert_tag(&db.connection(), &name, color)
-}
+    pub fn create_tag(&self, name: &str, color: ColorTone) -> AppResult<Tag> {
+        insert_tag(&self.db().connection(), name, color)
+    }
 
-#[tauri::command]
-pub fn set_tag_color(db: State<'_, Db>, tag_id: String, color: ColorTone) -> AppResult<()> {
-    recolor(&db.connection(), &tag_id, color)
-}
+    pub fn set_tag_color(&self, tag_id: &str, color: ColorTone) -> AppResult<()> {
+        recolor(&self.db().connection(), tag_id, color)
+    }
 
-#[tauri::command]
-pub fn attach_tag(db: State<'_, Db>, workspace_id: String, tag_id: String) -> AppResult<()> {
-    attach(&db.connection(), &workspace_id, &tag_id)
-}
+    pub fn attach_tag(&self, workspace_id: &str, tag_id: &str) -> AppResult<()> {
+        attach(&self.db().connection(), workspace_id, tag_id)
+    }
 
-#[tauri::command]
-pub fn detach_tag(db: State<'_, Db>, workspace_id: String, tag_id: String) -> AppResult<()> {
-    detach(&db.connection(), &workspace_id, &tag_id)
+    pub fn detach_tag(&self, workspace_id: &str, tag_id: &str) -> AppResult<()> {
+        detach(&self.db().connection(), workspace_id, tag_id)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Db;
 
     fn workspace_id(connection: &Connection, name: &str) -> String {
         let id = new_id();

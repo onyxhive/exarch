@@ -4,11 +4,9 @@ use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use tauri::State;
-
-use crate::db::Db;
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::git::{GitTarget, workdir};
+use crate::hive::Hive;
 
 const MAX_ENTRIES: usize = 50_000;
 const CACHE_LIFETIME: Duration = Duration::from_secs(30);
@@ -86,22 +84,17 @@ pub fn list(root: &Path) -> Vec<String> {
     with_folders(git_files(root).unwrap_or_else(|| walked_files(root)))
 }
 
-#[tauri::command]
-pub async fn list_project_files(
-    db: State<'_, Db>,
-    cache: State<'_, ProjectFiles>,
-    target: GitTarget,
-) -> AppResult<Vec<String>> {
-    let root = workdir(&db, &target)?.root.to_string_lossy().into_owned();
-    if let Some(entries) = cache.fresh(&root) {
-        return Ok(entries);
+impl Hive {
+    pub fn list_project_files(&self, target: &GitTarget) -> AppResult<Vec<String>> {
+        let root = workdir(self.db(), target)?.root.to_string_lossy().into_owned();
+        let cache = self.project_files();
+        if let Some(entries) = cache.fresh(&root) {
+            return Ok(entries);
+        }
+        let entries = list(Path::new(&root));
+        cache.remember(root, entries.clone());
+        Ok(entries)
     }
-    let listed_root = root.clone();
-    let entries = tauri::async_runtime::spawn_blocking(move || list(Path::new(&listed_root)))
-        .await
-        .map_err(|error| AppError::Agent(error.to_string()))?;
-    cache.remember(root, entries.clone());
-    Ok(entries)
 }
 
 #[cfg(test)]

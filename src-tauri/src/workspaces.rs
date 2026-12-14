@@ -1,14 +1,13 @@
 use std::collections::HashSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
-use tauri_plugin_dialog::DialogExt;
 
 use crate::attachments::{ImageMediaType, decoded_size};
-use crate::db::{Db, new_id};
+use crate::db::new_id;
 use crate::error::{AppError, AppResult};
+use crate::hive::Hive;
 use crate::tags::{Tag, tags_of};
 
 const DEFAULT_WORKSPACE_NAME: &str = "Personal";
@@ -196,53 +195,44 @@ fn insert_project(connection: &Connection, workspace_id: &str, path: &Path) -> A
     Ok(created)
 }
 
-#[tauri::command]
-pub fn list_workspaces(db: State<'_, Db>) -> AppResult<Vec<Workspace>> {
-    workspaces(&db.connection())
-}
-
-#[tauri::command]
-pub fn create_workspace(db: State<'_, Db>, name: String) -> AppResult<Workspace> {
-    insert_workspace(&db.connection(), &validated_name(&name)?)
-}
-
-#[tauri::command]
-pub fn rename_workspace(db: State<'_, Db>, workspace_id: String, name: String) -> AppResult<()> {
-    rename(&db.connection(), &workspace_id, &validated_name(&name)?)
-}
-
-#[tauri::command]
-pub fn set_workspace_logo(db: State<'_, Db>, workspace_id: String, logo: Option<WorkspaceLogo>) -> AppResult<()> {
-    set_logo(&db.connection(), &workspace_id, logo.as_ref())
-}
-
-#[tauri::command]
-pub fn reorder_workspaces(db: State<'_, Db>, workspace_ids: Vec<String>) -> AppResult<()> {
-    reorder(&db.connection(), &workspace_ids)
-}
-
-#[tauri::command]
-pub async fn add_project(app: AppHandle, db: State<'_, Db>, workspace_id: String) -> AppResult<Option<Project>> {
-    let picked = app.dialog().file().set_title("Add project").blocking_pick_folder();
-    let Some(folder) = picked else {
-        return Ok(None);
-    };
-    let path: PathBuf = folder.into_path().map_err(|error| AppError::Invalid(error.to_string()))?;
-    if !path.is_dir() {
-        return Err(AppError::Invalid("the picked path is not a folder".into()));
+impl Hive {
+    pub fn list_workspaces(&self) -> AppResult<Vec<Workspace>> {
+        workspaces(&self.db().connection())
     }
-    insert_project(&db.connection(), &workspace_id, &path).map(Some)
-}
 
-#[tauri::command]
-pub fn remove_project(db: State<'_, Db>, project_id: String) -> AppResult<()> {
-    db.connection().execute("DELETE FROM projects WHERE id = ?1", [project_id])?;
-    Ok(())
+    pub fn create_workspace(&self, name: &str) -> AppResult<Workspace> {
+        insert_workspace(&self.db().connection(), &validated_name(name)?)
+    }
+
+    pub fn rename_workspace(&self, workspace_id: &str, name: &str) -> AppResult<()> {
+        rename(&self.db().connection(), workspace_id, &validated_name(name)?)
+    }
+
+    pub fn set_workspace_logo(&self, workspace_id: &str, logo: Option<&WorkspaceLogo>) -> AppResult<()> {
+        set_logo(&self.db().connection(), workspace_id, logo)
+    }
+
+    pub fn reorder_workspaces(&self, workspace_ids: &[String]) -> AppResult<()> {
+        reorder(&self.db().connection(), workspace_ids)
+    }
+
+    pub fn add_project(&self, workspace_id: &str, folder: &Path) -> AppResult<Project> {
+        if !folder.is_dir() {
+            return Err(AppError::Invalid("the picked path is not a folder".into()));
+        }
+        insert_project(&self.db().connection(), workspace_id, folder)
+    }
+
+    pub fn remove_project(&self, project_id: &str) -> AppResult<()> {
+        self.db().connection().execute("DELETE FROM projects WHERE id = ?1", [project_id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Db;
 
     #[test]
     fn first_run_creates_one_personal_workspace_without_projects() {

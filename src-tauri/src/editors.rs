@@ -4,12 +4,11 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::db::Db;
+use crate::background::in_background;
 use crate::desktop::open_with;
 use crate::error::{AppError, AppResult};
 use crate::git::{GitTarget, workdir};
-use crate::settings::store_setting;
-use crate::subprocess::in_background;
+use crate::hive::Hive;
 
 pub const PREFERRED_EDITOR_SETTING: &str = "preferredEditor";
 const SYSTEM_FOLDERS: &[&str] = &["/Applications", "/Applications/Utilities", "/System/Applications/Utilities"];
@@ -115,14 +114,14 @@ pub async fn list_editors() -> AppResult<Vec<Editor>> {
 }
 
 #[tauri::command]
-pub async fn open_in_editor(db: State<'_, Db>, target: GitTarget, editor_id: EditorId) -> AppResult<()> {
-    let root = workdir(&db, &target)?.root;
+pub async fn open_in_editor(hive: State<'_, Hive>, target: GitTarget, editor_id: EditorId) -> AppResult<()> {
+    let root = workdir(hive.db(), &target)?.root;
     in_background(move || {
         let app = editor_path(editor_id)?;
         open_with(&[OsStr::new("-a"), app.as_os_str(), root.as_os_str()])
     })
     .await?;
-    store_setting(&db.connection(), PREFERRED_EDITOR_SETTING, &setting_value(editor_id)?)
+    hive.set_setting(PREFERRED_EDITOR_SETTING, &setting_value(editor_id)?)
 }
 
 #[cfg(test)]

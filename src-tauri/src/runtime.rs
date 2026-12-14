@@ -8,19 +8,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::attachments::{self, Attachment};
 use crate::chats::{self, AgentCommand, Chat, ChatOptions, ChatState, PermissionMode, Provider};
 use crate::db::{Db, new_id, now_millis};
 use crate::error::{AppError, AppResult};
 use crate::git;
+use crate::hive::Hive;
 use crate::process::{self, Launch, SessionFlag};
 use crate::project_rules;
 use crate::protocol::{
     self, AgentEvent, Capabilities, ControlNotice, PermissionRequest, RuleScope, Source, StreamParser,
 };
-use crate::subprocess::in_background;
 use crate::transcripts;
 use crate::usage::{PlanUsage, RateLimitWindows, UsageReport};
 use crate::workspaces::project;
@@ -205,6 +204,13 @@ pub enum PermissionDecision {
     Deny,
 }
 
+#[derive(Debug, Clone)]
+pub struct PermissionAnswer {
+    pub request_id: String,
+    pub decision: PermissionDecision,
+    pub suggestion: Option<RuleScope>,
+}
+
 struct Activity {
     last_seen: Instant,
     is_turn_active: bool,
@@ -293,96 +299,92 @@ pub struct AgentRuntime {
     usage: Mutex<HashMap<AgentCommand, UsageReport>>,
 }
 
-fn emit_event(app: &AppHandle, chat_id: &str, event: &AgentEvent) {
-    let _ = app.emit(CHAT_EVENT, ChatEventPayload { chat_id, event });
+fn emit_event(hive: &Hive, chat_id: &str, event: &AgentEvent) {
+    hive.emit(CHAT_EVENT, &ChatEventPayload { chat_id, event });
 }
 
-fn change_state(app: &AppHandle, chat_id: &str, state: ChatState) {
-    let db = app.state::<Db>();
-    let connection = db.connection();
+fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
+    let connection = hive.db().connection();
     if chats::update_state(&connection, chat_id, state).is_err() {
         return;
     }
     if let Ok(chat) = chats::chat(&connection, chat_id) {
-        let _ = app.emit(CHAT_UPDATED, chat);
+        hive.emit(CHAT_UPDATED, &chat);
     }
 }
 
-pub fn rename_chat(app: &AppHandle, chat_id: &str, title: &str) {
-    let db = app.state::<Db>();
-    let connection = db.connection();
+pub fn rename_chat(hive: &Hive, chat_id: &str, title: &str) {
+    let connection = hive.db().connection();
     if !matches!(chats::update_title(&connection, chat_id, title), Ok(true)) {
         return;
     }
     if let Ok(chat) = chats::chat(&connection, chat_id) {
-        let _ = app.emit(CHAT_UPDATED, chat);
+        hive.emit(CHAT_UPDATED, &chat);
     }
 }
 
-fn store_switch(app: &AppHandle, chat_id: &str, switch: &LiveSwitch) -> AppResult<()> {
-    let db = app.state::<Db>();
-    let connection = db.connection();
+fn store_switch(hive: &Hive, chat_id: &str, switch: &LiveSwitch) -> AppResult<()> {
+    let connection = hive.db().connection();
     let chat = chats::chat(&connection, chat_id)?;
     let options = switch.applied_to(chat_options(&chat));
     if options == chat_options(&chat) {
         return Ok(());
     }
     chats::update_options(&connection, chat_id, &options)?;
-    let _ = app.emit(CHAT_UPDATED, chats::chat(&connection, chat_id)?);
+    hive.emit(CHAT_UPDATED, &chats::chat(&connection, chat_id)?);
     Ok(())
 }
 
-fn undo_refused_switch(app: &AppHandle, chat_id: &str, process: &AgentProcess, request_id: &str, reason: &str) {
+fn undo_refused_switch(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id: &str, reason: &str) {
     let Some(undo) = locked(&process.pending_undos).remove(request_id) else { return };
-    let _ = store_switch(app, chat_id, &undo);
+    let _ = store_switch(hive, chat_id, &undo);
     let message = undo.refusal(reason);
-    let _ = app.emit(CHAT_OPTION_REJECTED, OptionRejectedPayload { chat_id, message: &message });
+    hive.emit(CHAT_OPTION_REJECTED, &OptionRejectedPayload { chat_id, message: &message });
 }
 
-fn apply_notice(app: &AppHandle, chat_id: &str, process: &AgentProcess, notice: ControlNotice) {
+fn apply_notice(hive: &Hive, chat_id: &str, process: &AgentProcess, notice: ControlNotice) {
     match notice {
         ControlNotice::PermissionModeReported(mode) => {
-            let _ = store_switch(app, chat_id, &LiveSwitch::PermissionMode(mode));
+            let _ = store_switch(hive, chat_id, &LiveSwitch::PermissionMode(mode));
         }
         ControlNotice::RequestFailed { request_id, message } => {
-            undo_refused_switch(app, chat_id, process, &request_id, &message)
+            undo_refused_switch(hive, chat_id, process, &request_id, &message)
         }
-        ControlNotice::RateLimitsReported(windows) => refresh_rate_limits(app, chat_id, windows),
+        ControlNotice::RateLimitsReported(windows) => refresh_rate_limits(hive, chat_id, windows),
         ControlNotice::UltracodeAvailability(_) | ControlNotice::UsageReported(_) => {}
     }
 }
 
-fn refresh_rate_limits(app: &AppHandle, chat_id: &str, windows: RateLimitWindows) {
-    let Ok(chat) = chats::chat(&app.state::<Db>().connection(), chat_id) else { return };
-    let runtime = app.state::<AgentRuntime>();
+fn refresh_rate_limits(hive: &Hive, chat_id: &str, windows: RateLimitWindows) {
+    let Ok(chat) = chats::chat(&hive.db().connection(), chat_id) else { return };
+    let runtime = hive.runtime();
     runtime.merge_rate_limits(chat.command, windows);
     if let Some(report) = runtime.cached_usage(chat.command) {
-        let _ = app.emit(USAGE_UPDATED, report);
+        hive.emit(USAGE_UPDATED, &report);
     }
 }
 
-pub fn sync_chat_branches(app: &AppHandle, project_id: &str, root: &Path) {
+pub fn sync_chat_branches(hive: &Hive, project_id: &str, root: &Path) {
     let branch = git::head_label_at(root);
-    let db = app.state::<Db>();
-    let connection = db.connection();
+    let connection = hive.db().connection();
     let Ok(open_chats) = chats::open_chats_at(&connection, project_id, root) else { return };
     for open_chat in open_chats {
         if !matches!(chats::update_branch(&connection, &open_chat.id, branch.as_deref()), Ok(true)) {
             continue;
         }
         if let Ok(updated) = chats::chat(&connection, &open_chat.id) {
-            let _ = app.emit(CHAT_UPDATED, updated);
+            hive.emit(CHAT_UPDATED, &updated);
         }
     }
 }
 
-fn sync_branch_of(app: &AppHandle, chat_id: &str) {
-    let Ok((chat, cwd)) = chat_and_cwd(&app.state::<Db>(), chat_id) else { return };
-    sync_chat_branches(app, &chat.project_id, Path::new(&cwd));
+fn sync_branch_of(hive: &Hive, chat_id: &str) {
+    let Ok((chat, cwd)) = chat_and_cwd(hive.db(), chat_id) else { return };
+    sync_chat_branches(hive, &chat.project_id, Path::new(&cwd));
 }
 
-fn remember_session(app: &AppHandle, chat_id: &str, session_id: &str) {
-    let _ = chats::update_session_id(&app.state::<Db>().connection(), chat_id, session_id);
+fn remember_session(hive: &Hive, chat_id: &str, session_id: &str) {
+    let _ = chats::update_session_id(&hive.db().connection(), chat_id, session_id);
 }
 
 fn state_after_turn(activity: &mut Activity, is_error: bool) -> Option<ChatState> {
@@ -420,28 +422,28 @@ fn state_after_event(activity: &mut Activity, event: &AgentEvent) -> Option<Chat
     }
 }
 
-fn apply_activity(app: &AppHandle, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
+fn apply_activity(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
     let state = state_after_event(&mut locked(&process.activity), event);
     if let Some(state) = state {
-        change_state(app, chat_id, state);
+        change_state(hive, chat_id, state);
     }
 }
 
-fn apply_event(app: &AppHandle, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
+fn apply_event(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
     match event {
-        AgentEvent::Session { session_id } => remember_session(app, chat_id, session_id),
-        AgentEvent::PermissionRequested { .. } => change_state(app, chat_id, ChatState::Permission),
-        AgentEvent::QuestionAsked { .. } => change_state(app, chat_id, ChatState::Question),
-        AgentEvent::TitleChanged { title } => rename_chat(app, chat_id, title),
+        AgentEvent::Session { session_id } => remember_session(hive, chat_id, session_id),
+        AgentEvent::PermissionRequested { .. } => change_state(hive, chat_id, ChatState::Permission),
+        AgentEvent::QuestionAsked { .. } => change_state(hive, chat_id, ChatState::Question),
+        AgentEvent::TitleChanged { title } => rename_chat(hive, chat_id, title),
         AgentEvent::PermissionCancelled { request_id } => {
             locked(&process.permissions).remove(request_id);
-            change_state(app, chat_id, ChatState::Running);
+            change_state(hive, chat_id, ChatState::Running);
         }
         AgentEvent::TurnEnded { .. } => {
-            sync_branch_of(app, chat_id);
-            apply_activity(app, chat_id, process, event);
+            sync_branch_of(hive, chat_id);
+            apply_activity(hive, chat_id, process, event);
         }
-        _ => apply_activity(app, chat_id, process, event),
+        _ => apply_activity(hive, chat_id, process, event),
     }
 }
 
@@ -484,7 +486,7 @@ fn wait_for_exit(process: &AgentProcess) {
     }
 }
 
-fn pump_stdout(app: AppHandle, chat_id: String, process: Arc<AgentProcess>, stdout: ChildStdout) {
+fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: ChildStdout) {
     thread::spawn(move || {
         let mut parser = StreamParser::new(Source::Live);
         read_lines(stdout, |line| {
@@ -494,19 +496,19 @@ fn pump_stdout(app: AppHandle, chat_id: String, process: Arc<AgentProcess>, stdo
                 locked(&process.permissions).insert(request.request_id.clone(), request);
             }
             for notice in parser.take_control_notices() {
-                apply_notice(&app, &chat_id, &process, notice);
+                apply_notice(&hive, &chat_id, &process, notice);
             }
             for event in &events {
-                apply_event(&app, &chat_id, &process, event);
-                emit_event(&app, &chat_id, event);
+                apply_event(&hive, &chat_id, &process, event);
+                emit_event(&hive, &chat_id, event);
             }
         });
         wait_for_exit(&process);
-        app.state::<AgentRuntime>().forget(&chat_id, &process);
+        hive.runtime().forget(&chat_id, &process);
         let activity = locked(&process.activity);
         if activity.is_busy() && !activity.is_closing {
-            emit_event(&app, &chat_id, &AgentEvent::ProcessExited { message: exit_message(&process) });
-            change_state(&app, &chat_id, ChatState::Failed);
+            emit_event(&hive, &chat_id, &AgentEvent::ProcessExited { message: exit_message(&process) });
+            change_state(&hive, &chat_id, ChatState::Failed);
         }
     });
 }
@@ -622,8 +624,8 @@ fn fetch_usage(command: AgentCommand, cwd: &Path) -> AppResult<PlanUsage> {
     })?
 }
 
-fn worktree_permissions(app: &AppHandle, chat: &Chat, cwd: &Path) -> Option<serde_json::Value> {
-    let project_root = crate::git::project_root(&app.state::<Db>(), &chat.project_id).ok()?;
+fn worktree_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::Value> {
+    let project_root = crate::git::project_root(db, &chat.project_id).ok()?;
     if project_root == cwd {
         return None;
     }
@@ -646,7 +648,7 @@ impl AgentRuntime {
         }
     }
 
-    fn process_for(&self, app: &AppHandle, chat: &Chat, cwd: &Path) -> AppResult<Arc<AgentProcess>> {
+    fn process_for(&self, hive: &Hive, chat: &Chat, cwd: &Path) -> AppResult<Arc<AgentProcess>> {
         if let Some(existing) = self.process(&chat.id) {
             return Ok(existing);
         }
@@ -657,13 +659,13 @@ impl AgentRuntime {
             permission_mode: chat.permission_mode,
             is_fast_mode: chat.is_fast_mode,
             is_ultracode: chat.is_ultracode,
-            project_permissions: worktree_permissions(app, chat, cwd),
+            project_permissions: worktree_permissions(hive.db(), chat, cwd),
             session: session_flag(chat),
             cwd,
         };
         let (process, stdout) = spawn_process(&launch)?;
         locked(&self.processes).insert(chat.id.clone(), process.clone());
-        pump_stdout(app.clone(), chat.id.clone(), process.clone(), stdout);
+        pump_stdout(hive.clone(), chat.id.clone(), process.clone(), stdout);
         Ok(process)
     }
 
@@ -700,15 +702,6 @@ impl AgentRuntime {
         let all: Vec<_> = locked(&self.processes).drain().map(|(_, process)| process).collect();
         close_processes(all);
     }
-
-    pub fn start_reaper(app: AppHandle) {
-        thread::spawn(move || {
-            loop {
-                thread::sleep(REAP_INTERVAL);
-                app.state::<AgentRuntime>().reap_idle();
-            }
-        });
-    }
 }
 
 fn chat_and_cwd(db: &Db, chat_id: &str) -> AppResult<(Chat, String)> {
@@ -728,93 +721,13 @@ fn validated_message(text: &str, attachments: &[Attachment]) -> AppResult<()> {
     attachments::validated(attachments)
 }
 
-fn resume_running(app: &AppHandle, chat_id: &str) {
-    change_state(app, chat_id, ChatState::Running);
-}
-
-#[tauri::command]
-pub async fn send_message(
-    app: AppHandle,
-    db: State<'_, Db>,
-    runtime: State<'_, AgentRuntime>,
-    chat_id: String,
-    text: String,
-    attachments: Option<Vec<Attachment>>,
-) -> AppResult<()> {
-    let attachments = attachments.unwrap_or_default();
-    validated_message(&text, &attachments)?;
-    let has_text = !text.trim().is_empty();
-    let (chat, cwd) = chat_and_cwd(&db, &chat_id)?;
-    if chat.provider == Provider::Codex {
-        return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
-    }
-    let process = runtime.process_for(&app, &chat, Path::new(&cwd))?;
-    chats::stamp_user_message(&db.connection(), &chat_id)?;
-    let is_first_message = {
-        let mut activity = locked(&process.activity);
-        activity.is_turn_active = true;
-        activity.last_seen = Instant::now();
-        has_text && !std::mem::replace(&mut activity.has_requested_title, true)
-    };
-    process.write_line(&protocol::user_message(&text, &attachments))?;
-    if is_first_message {
-        let description: String = text.chars().take(MAX_TITLE_DESCRIPTION_LENGTH).collect();
-        process.write_line(&protocol::title_request(&new_id(), &description))?;
-    }
-    resume_running(&app, &chat_id);
-    Ok(())
-}
-
-async fn apply_live_change(app: &AppHandle, before: &Chat, updated: &Chat) -> AppResult<()> {
-    let runtime = app.state::<AgentRuntime>();
-    let Some(process) = runtime.process(&updated.id) else { return Ok(()) };
-    match live_change(before, &chat_options(updated)) {
-        LiveChange::Switch(switches) => switches.iter().try_for_each(|switch| process.send_switch(switch, before)),
-        LiveChange::Respawn => {
-            runtime.forget(&updated.id, &process);
-            in_background(move || {
-                close_processes(vec![process]);
-                Ok(())
-            })
-            .await?;
-            let cwd = chats::chat_root(&app.state::<Db>().connection(), updated)?;
-            app.state::<AgentRuntime>().process_for(app, updated, &cwd)?;
-            Ok(())
-        }
-    }
+fn resume_running(hive: &Hive, chat_id: &str) {
+    change_state(hive, chat_id, ChatState::Running);
 }
 
 fn is_turn_running(runtime: &AgentRuntime, chat: &Chat) -> bool {
     let is_live_turn = runtime.process(&chat.id).is_some_and(|process| locked(&process.activity).is_turn_active);
     chat.state.is_turn_active() || is_live_turn
-}
-
-#[tauri::command]
-pub async fn update_chat_options(
-    app: AppHandle,
-    db: State<'_, Db>,
-    runtime: State<'_, AgentRuntime>,
-    chat_id: String,
-    options: ChatOptions,
-) -> AppResult<Chat> {
-    crate::git::validated_id(&chat_id, "chat")?;
-    let before = chats::chat(&db.connection(), &chat_id)?;
-    if is_turn_running(&runtime, &before) {
-        ensure_switchable_mid_turn(&before, &options)?;
-    }
-    chats::update_options(&db.connection(), &chat_id, &options)?;
-    let updated = chats::chat(&db.connection(), &chat_id)?;
-    apply_live_change(&app, &before, &updated).await?;
-    let _ = app.emit(CHAT_UPDATED, &updated);
-    Ok(updated)
-}
-
-#[tauri::command]
-pub fn interrupt_chat(runtime: State<'_, AgentRuntime>, chat_id: String) -> AppResult<()> {
-    let process = runtime.running_process(&chat_id)?;
-    locked(&process.activity).was_interrupted = true;
-    locked(&process.permissions).clear();
-    process.write_line(&protocol::interrupt_request(&new_id()))
 }
 
 fn rule_scope(decision: PermissionDecision, suggestion: Option<RuleScope>) -> AppResult<Option<RuleScope>> {
@@ -825,55 +738,14 @@ fn rule_scope(decision: PermissionDecision, suggestion: Option<RuleScope>) -> Ap
     }
 }
 
-async fn save_project_rules(db: &Db, chat_id: &str, request: &PermissionRequest) -> AppResult<()> {
+fn save_project_rules(db: &Db, chat_id: &str, request: &PermissionRequest) -> AppResult<()> {
     let rules = protocol::project_rules(request);
     if rules.is_empty() {
         return Err(AppError::Invalid(NO_PROJECT_RULES.into()));
     }
     let project_id = chats::chat(&db.connection(), chat_id)?.project_id;
     let project_root = crate::git::project_root(db, &project_id)?;
-    in_background(move || project_rules::save(&project_root, &rules)).await
-}
-
-#[tauri::command]
-pub async fn answer_permission(
-    app: AppHandle,
-    db: State<'_, Db>,
-    runtime: State<'_, AgentRuntime>,
-    chat_id: String,
-    request_id: String,
-    decision: PermissionDecision,
-    suggestion: Option<RuleScope>,
-) -> AppResult<()> {
-    let scope = rule_scope(decision, suggestion)?;
-    let process = runtime.running_process(&chat_id)?;
-    if scope == Some(RuleScope::LocalSettings) {
-        save_project_rules(&db, &chat_id, &process.permission(&request_id)?).await?;
-    }
-    let request = process.take_permission(&request_id)?;
-    let reply = match (decision, scope) {
-        (PermissionDecision::Always, Some(scope)) => protocol::allow_with_rules(&request, scope),
-        (PermissionDecision::Deny, _) => protocol::deny(&request, DENY_MESSAGE),
-        _ => protocol::allow_once(&request),
-    };
-    process.write_line(&reply)?;
-    resume_running(&app, &chat_id);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn answer_question(
-    app: AppHandle,
-    runtime: State<'_, AgentRuntime>,
-    chat_id: String,
-    request_id: String,
-    answers: HashMap<String, String>,
-) -> AppResult<()> {
-    let process = runtime.running_process(&chat_id)?;
-    let request = process.take_permission(&request_id)?;
-    process.write_line(&protocol::answer_questions(&request, &answers))?;
-    resume_running(&app, &chat_id);
-    Ok(())
+    project_rules::save(&project_root, &rules)
 }
 
 fn discovery_model(model: Option<String>) -> AppResult<String> {
@@ -884,55 +756,148 @@ fn discovery_model(model: Option<String>) -> AppResult<String> {
     Ok(model)
 }
 
-#[tauri::command]
-pub async fn discover_capabilities(
-    db: State<'_, Db>,
-    runtime: State<'_, AgentRuntime>,
-    command: AgentCommand,
-    project_id: String,
-    model: Option<String>,
-) -> AppResult<Capabilities> {
-    if command == AgentCommand::Codex {
-        return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
-    }
-    let model = discovery_model(model)?;
-    let cwd = project(&db.connection(), &project_id)?.path;
-    let key = (command, cwd.clone(), model.clone());
-    if let Some(cached) = locked(&runtime.capabilities).get(&key) {
-        return Ok(cached.clone());
-    }
-    let capabilities = tauri::async_runtime::spawn_blocking(move || discover(command, Path::new(&cwd), &model))
-        .await
-        .map_err(|error| AppError::Agent(error.to_string()))??;
-    if capabilities.account.is_logged_in() {
-        locked(&runtime.capabilities).insert(key, capabilities.clone());
-    }
-    Ok(capabilities)
-}
-
-async fn refreshed_usage(runtime: &AgentRuntime, command: AgentCommand) -> AppResult<UsageReport> {
+fn refreshed_usage(runtime: &AgentRuntime, command: AgentCommand) -> AppResult<UsageReport> {
     if command == AgentCommand::Codex {
         return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
     }
     let home = dirs::home_dir().ok_or(AppError::NotFound("home directory"))?;
-    let usage = in_background(move || fetch_usage(command, &home)).await?;
+    let usage = fetch_usage(command, &home)?;
     let report = UsageReport { command, updated_at: now_millis(), usage };
     runtime.remember_usage(report.clone());
     Ok(report)
 }
 
-#[tauri::command]
-pub async fn plan_usage(runtime: State<'_, AgentRuntime>, command: AgentCommand) -> AppResult<UsageReport> {
-    let cached = runtime.cached_usage(command).filter(|report| report.is_fresh(now_millis(), USAGE_FRESHNESS_MS));
-    match cached {
-        Some(report) => Ok(report),
-        None => refreshed_usage(&runtime, command).await,
+impl Hive {
+    pub fn start_reaper(&self) {
+        let hive = self.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(REAP_INTERVAL);
+                hive.runtime().reap_idle();
+            }
+        });
     }
-}
 
-#[tauri::command]
-pub async fn refresh_plan_usage(runtime: State<'_, AgentRuntime>, command: AgentCommand) -> AppResult<UsageReport> {
-    refreshed_usage(&runtime, command).await
+    pub fn send_message(&self, chat_id: &str, text: &str, attachments: Option<Vec<Attachment>>) -> AppResult<()> {
+        let attachments = attachments.unwrap_or_default();
+        validated_message(text, &attachments)?;
+        let has_text = !text.trim().is_empty();
+        let (chat, cwd) = chat_and_cwd(self.db(), chat_id)?;
+        if chat.provider == Provider::Codex {
+            return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
+        }
+        let process = self.runtime().process_for(self, &chat, Path::new(&cwd))?;
+        chats::stamp_user_message(&self.db().connection(), chat_id)?;
+        let is_first_message = {
+            let mut activity = locked(&process.activity);
+            activity.is_turn_active = true;
+            activity.last_seen = Instant::now();
+            has_text && !std::mem::replace(&mut activity.has_requested_title, true)
+        };
+        process.write_line(&protocol::user_message(text, &attachments))?;
+        if is_first_message {
+            let description: String = text.chars().take(MAX_TITLE_DESCRIPTION_LENGTH).collect();
+            process.write_line(&protocol::title_request(&new_id(), &description))?;
+        }
+        resume_running(self, chat_id);
+        Ok(())
+    }
+
+    fn apply_live_change(&self, before: &Chat, updated: &Chat) -> AppResult<()> {
+        let runtime = self.runtime();
+        let Some(process) = runtime.process(&updated.id) else { return Ok(()) };
+        match live_change(before, &chat_options(updated)) {
+            LiveChange::Switch(switches) => switches.iter().try_for_each(|switch| process.send_switch(switch, before)),
+            LiveChange::Respawn => {
+                runtime.forget(&updated.id, &process);
+                close_processes(vec![process]);
+                let cwd = chats::chat_root(&self.db().connection(), updated)?;
+                runtime.process_for(self, updated, &cwd)?;
+                Ok(())
+            }
+        }
+    }
+
+    pub fn update_chat_options(&self, chat_id: &str, options: &ChatOptions) -> AppResult<Chat> {
+        crate::git::validated_id(chat_id, "chat")?;
+        let before = chats::chat(&self.db().connection(), chat_id)?;
+        if is_turn_running(self.runtime(), &before) {
+            ensure_switchable_mid_turn(&before, options)?;
+        }
+        chats::update_options(&self.db().connection(), chat_id, options)?;
+        let updated = chats::chat(&self.db().connection(), chat_id)?;
+        self.apply_live_change(&before, &updated)?;
+        self.emit(CHAT_UPDATED, &updated);
+        Ok(updated)
+    }
+
+    pub fn interrupt_chat(&self, chat_id: &str) -> AppResult<()> {
+        let process = self.runtime().running_process(chat_id)?;
+        locked(&process.activity).was_interrupted = true;
+        locked(&process.permissions).clear();
+        process.write_line(&protocol::interrupt_request(&new_id()))
+    }
+
+    pub fn answer_permission(&self, chat_id: &str, answer: &PermissionAnswer) -> AppResult<()> {
+        let scope = rule_scope(answer.decision, answer.suggestion)?;
+        let process = self.runtime().running_process(chat_id)?;
+        if scope == Some(RuleScope::LocalSettings) {
+            save_project_rules(self.db(), chat_id, &process.permission(&answer.request_id)?)?;
+        }
+        let request = process.take_permission(&answer.request_id)?;
+        let reply = match (answer.decision, scope) {
+            (PermissionDecision::Always, Some(scope)) => protocol::allow_with_rules(&request, scope),
+            (PermissionDecision::Deny, _) => protocol::deny(&request, DENY_MESSAGE),
+            _ => protocol::allow_once(&request),
+        };
+        process.write_line(&reply)?;
+        resume_running(self, chat_id);
+        Ok(())
+    }
+
+    pub fn answer_question(&self, chat_id: &str, request_id: &str, answers: &HashMap<String, String>) -> AppResult<()> {
+        let process = self.runtime().running_process(chat_id)?;
+        let request = process.take_permission(request_id)?;
+        process.write_line(&protocol::answer_questions(&request, answers))?;
+        resume_running(self, chat_id);
+        Ok(())
+    }
+
+    pub fn discover_capabilities(
+        &self,
+        command: AgentCommand,
+        project_id: &str,
+        model: Option<String>,
+    ) -> AppResult<Capabilities> {
+        if command == AgentCommand::Codex {
+            return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
+        }
+        let model = discovery_model(model)?;
+        let cwd = project(&self.db().connection(), project_id)?.path;
+        let key = (command, cwd.clone(), model.clone());
+        let runtime = self.runtime();
+        if let Some(cached) = locked(&runtime.capabilities).get(&key) {
+            return Ok(cached.clone());
+        }
+        let capabilities = discover(command, Path::new(&cwd), &model)?;
+        if capabilities.account.is_logged_in() {
+            locked(&runtime.capabilities).insert(key, capabilities.clone());
+        }
+        Ok(capabilities)
+    }
+
+    pub fn plan_usage(&self, command: AgentCommand) -> AppResult<UsageReport> {
+        let runtime = self.runtime();
+        let cached = runtime.cached_usage(command).filter(|report| report.is_fresh(now_millis(), USAGE_FRESHNESS_MS));
+        match cached {
+            Some(report) => Ok(report),
+            None => refreshed_usage(runtime, command),
+        }
+    }
+
+    pub fn refresh_plan_usage(&self, command: AgentCommand) -> AppResult<UsageReport> {
+        refreshed_usage(self.runtime(), command)
+    }
 }
 
 #[cfg(test)]

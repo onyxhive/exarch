@@ -1,13 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tauri::State;
 
 use crate::chats;
-use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::git::{self, Diff, Git, READ_LIMITS, validated_id, validated_path};
-use crate::subprocess::in_background;
+use crate::hive::Hive;
 use crate::workspaces::project;
 
 const CLAUDE_WORKTREES_FOLDER: &str = ".claude/worktrees";
@@ -168,31 +166,25 @@ fn worktree_diff(roots: &SessionRoots, worktree_path: &str, file: Option<&str>) 
     git::diff_against(&Git::at(&worktree.path), &base, file)
 }
 
-fn session_roots(db: &Db, chat_id: &str) -> AppResult<SessionRoots> {
-    validated_id(chat_id, "chat")?;
-    let connection = db.connection();
-    let chat = chats::chat(&connection, chat_id)?;
-    let chat_root = chats::chat_root(&connection, &chat)?;
-    let project_root = PathBuf::from(project(&connection, &chat.project_id)?.path);
-    Ok(SessionRoots { chat_root, project_root })
-}
+impl Hive {
+    fn session_roots(&self, chat_id: &str) -> AppResult<SessionRoots> {
+        validated_id(chat_id, "chat")?;
+        let connection = self.db().connection();
+        let chat = chats::chat(&connection, chat_id)?;
+        let chat_root = chats::chat_root(&connection, &chat)?;
+        let project_root = PathBuf::from(project(&connection, &chat.project_id)?.path);
+        Ok(SessionRoots { chat_root, project_root })
+    }
 
-#[tauri::command]
-pub async fn list_session_worktrees(db: State<'_, Db>, chat_id: String) -> AppResult<Vec<SessionWorktree>> {
-    let roots = session_roots(&db, &chat_id)?;
-    in_background(move || worktrees_with_changes(&roots)).await
-}
+    pub fn list_session_worktrees(&self, chat_id: &str) -> AppResult<Vec<SessionWorktree>> {
+        worktrees_with_changes(&self.session_roots(chat_id)?)
+    }
 
-#[tauri::command]
-pub async fn session_worktree_diff(
-    db: State<'_, Db>,
-    chat_id: String,
-    worktree_path: String,
-    file: Option<String>,
-) -> AppResult<Diff> {
-    let roots = session_roots(&db, &chat_id)?;
-    let file = file.map(|file| validated_path(&file)).transpose()?;
-    in_background(move || worktree_diff(&roots, &worktree_path, file.as_deref())).await
+    pub fn session_worktree_diff(&self, chat_id: &str, worktree_path: &str, file: Option<&str>) -> AppResult<Diff> {
+        let roots = self.session_roots(chat_id)?;
+        let file = file.map(validated_path).transpose()?;
+        worktree_diff(&roots, worktree_path, file.as_deref())
+    }
 }
 
 #[cfg(test)]

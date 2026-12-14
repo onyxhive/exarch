@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
 
-use crate::db::{Db, new_id};
+use crate::db::new_id;
 use crate::error::{AppError, AppResult};
 use crate::git::{GitTarget, validated_id, workdir};
+use crate::hive::Hive;
 use crate::process::{STRIPPED_ENV, login_shell};
 use crate::subprocess::signal_group;
 
@@ -231,49 +231,38 @@ impl Terminals {
     }
 }
 
-fn emit_to(app: AppHandle) -> Sink {
-    Arc::new(move |event| {
-        let _ = match event {
-            TerminalEvent::Output(output) => app.emit(TERMINAL_OUTPUT, output),
-            TerminalEvent::Exited(exited) => app.emit(TERMINAL_EXITED, exited),
-        };
+fn emit_to(hive: Hive) -> Sink {
+    Arc::new(move |event| match event {
+        TerminalEvent::Output(output) => hive.emit(TERMINAL_OUTPUT, &output),
+        TerminalEvent::Exited(exited) => hive.emit(TERMINAL_EXITED, &exited),
     })
 }
 
-#[tauri::command]
-pub fn terminal_open(
-    app: AppHandle,
-    db: State<'_, Db>,
-    terminals: State<'_, Terminals>,
-    target: GitTarget,
-    cols: u16,
-    rows: u16,
-) -> AppResult<String> {
-    let launch = TerminalLaunch {
-        program: login_shell(),
-        arguments: vec!["-l".into()],
-        cwd: workdir(&db, &target)?.root,
-        size: validated_size(cols, rows)?,
-    };
-    terminals.open(launch, emit_to(app))
-}
+impl Hive {
+    pub fn terminal_open(&self, target: &GitTarget, cols: u16, rows: u16) -> AppResult<String> {
+        let launch = TerminalLaunch {
+            program: login_shell(),
+            arguments: vec!["-l".into()],
+            cwd: workdir(self.db(), target)?.root,
+            size: validated_size(cols, rows)?,
+        };
+        self.terminals().open(launch, emit_to(self.clone()))
+    }
 
-#[tauri::command]
-pub fn terminal_write(terminals: State<'_, Terminals>, terminal_id: String, data: String) -> AppResult<()> {
-    validated_id(&terminal_id, "terminal")?;
-    terminals.write(&terminal_id, &data)
-}
+    pub fn terminal_write(&self, terminal_id: &str, data: &str) -> AppResult<()> {
+        validated_id(terminal_id, "terminal")?;
+        self.terminals().write(terminal_id, data)
+    }
 
-#[tauri::command]
-pub fn terminal_resize(terminals: State<'_, Terminals>, terminal_id: String, cols: u16, rows: u16) -> AppResult<()> {
-    validated_id(&terminal_id, "terminal")?;
-    terminals.resize(&terminal_id, validated_size(cols, rows)?)
-}
+    pub fn terminal_resize(&self, terminal_id: &str, cols: u16, rows: u16) -> AppResult<()> {
+        validated_id(terminal_id, "terminal")?;
+        self.terminals().resize(terminal_id, validated_size(cols, rows)?)
+    }
 
-#[tauri::command]
-pub fn terminal_close(terminals: State<'_, Terminals>, terminal_id: String) -> AppResult<()> {
-    validated_id(&terminal_id, "terminal")?;
-    terminals.close(&terminal_id)
+    pub fn terminal_close(&self, terminal_id: &str) -> AppResult<()> {
+        validated_id(terminal_id, "terminal")?;
+        self.terminals().close(terminal_id)
+    }
 }
 
 #[cfg(test)]

@@ -6,12 +6,11 @@ use std::process::Command;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde::Serialize;
-use tauri::State;
 
-use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::git::{GitTarget, workdir};
-use crate::subprocess::{self, Limits, in_background};
+use crate::hive::Hive;
+use crate::subprocess::{self, Limits};
 
 const MAX_RELATIVE_PATH_LENGTH: usize = 4096;
 const MAX_LISTED_ENTRIES: usize = 5000;
@@ -152,16 +151,14 @@ pub fn read(root: &Path, relative: &str) -> AppResult<FileContent> {
     Ok(FileContent { is_binary: text.is_none(), text, is_truncated, size })
 }
 
-#[tauri::command]
-pub async fn list_dir(db: State<'_, Db>, target: GitTarget, rel_path: String) -> AppResult<Vec<DirEntry>> {
-    let root = workdir(&db, &target)?.root;
-    in_background(move || list(&root, &rel_path)).await
-}
+impl Hive {
+    pub fn list_dir(&self, target: &GitTarget, rel_path: &str) -> AppResult<Vec<DirEntry>> {
+        list(&workdir(self.db(), target)?.root, rel_path)
+    }
 
-#[tauri::command]
-pub async fn read_file(db: State<'_, Db>, target: GitTarget, rel_path: String) -> AppResult<FileContent> {
-    let root = workdir(&db, &target)?.root;
-    in_background(move || read(&root, &rel_path)).await
+    pub fn read_file(&self, target: &GitTarget, rel_path: &str) -> AppResult<FileContent> {
+        read(&workdir(self.db(), target)?.root, rel_path)
+    }
 }
 
 #[cfg(test)]

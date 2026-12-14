@@ -4,13 +4,13 @@ use std::process::Command;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, State};
 
 use crate::chats;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::hive::Hive;
 use crate::runtime;
-use crate::subprocess::{self, Limits, Output, in_background};
+use crate::subprocess::{self, Limits, Output};
 use crate::workspaces::project;
 
 pub const READ_LIMITS: Limits = Limits { timeout: Duration::from_secs(10), max_output: 8 << 20, label: "git" };
@@ -653,96 +653,71 @@ fn validated_files(files: Option<Vec<String>>) -> AppResult<Vec<String>> {
     files.iter().map(|file| validated_path(file)).collect()
 }
 
-#[tauri::command]
-pub async fn git_status(db: State<'_, Db>, target: GitTarget) -> AppResult<GitStatus> {
-    let git = workdir(&db, &target)?.git();
-    in_background(move || status(&git)).await
+#[derive(Debug, Clone)]
+pub struct NewBranch {
+    pub name: String,
+    pub from: Option<String>,
+    pub force: Option<bool>,
 }
 
-#[tauri::command]
-pub async fn git_branches(db: State<'_, Db>, target: GitTarget) -> AppResult<Branches> {
-    let git = workdir(&db, &target)?.git();
-    in_background(move || branches(&git)).await
+fn switch_branch(git: &Git, branch: &str, force: Option<bool>) -> AppResult<GitStatus> {
+    let branch = validated_branch(git, branch)?;
+    if !force.unwrap_or(false) {
+        ensure_clean(git)?;
+    }
+    checkout(git, &branch)?;
+    status(git)
 }
 
-async fn sync_chat_branches(app: &AppHandle, workdir: &Workdir) {
-    let (app, project_id, root) = (app.clone(), workdir.project_id.clone(), workdir.root.clone());
-    let _ = in_background(move || {
-        runtime::sync_chat_branches(&app, &project_id, &root);
-        Ok(())
-    })
-    .await;
+fn branch_off(git: &Git, branch: &NewBranch) -> AppResult<GitStatus> {
+    let name = validated_branch(git, &branch.name)?;
+    let from = branch.from.as_deref().map(|from| validated_revision(git, from)).transpose()?;
+    if !branch.force.unwrap_or(false) {
+        ensure_clean(git)?;
+    }
+    create_branch(git, &name, from.as_deref())?;
+    status(git)
 }
 
-#[tauri::command]
-pub async fn git_checkout(
-    app: AppHandle,
-    db: State<'_, Db>,
-    target: GitTarget,
-    branch: String,
-    force: Option<bool>,
-) -> AppResult<GitStatus> {
-    let workdir = workdir(&db, &target)?;
-    let git = workdir.git();
-    let switched = in_background(move || {
-        let branch = validated_branch(&git, &branch)?;
-        if !force.unwrap_or(false) {
-            ensure_clean(&git)?;
-        }
-        checkout(&git, &branch)?;
-        status(&git)
-    })
-    .await;
-    sync_chat_branches(&app, &workdir).await;
-    switched
-}
+impl Hive {
+    pub fn git_status(&self, target: &GitTarget) -> AppResult<GitStatus> {
+        status(&workdir(self.db(), target)?.git())
+    }
 
-#[tauri::command]
-pub async fn git_create_branch(
-    app: AppHandle,
-    db: State<'_, Db>,
-    target: GitTarget,
-    name: String,
-    from: Option<String>,
-    force: Option<bool>,
-) -> AppResult<GitStatus> {
-    let workdir = workdir(&db, &target)?;
-    let git = workdir.git();
-    let created = in_background(move || {
-        let name = validated_branch(&git, &name)?;
-        let from = from.map(|from| validated_revision(&git, &from)).transpose()?;
-        if !force.unwrap_or(false) {
-            ensure_clean(&git)?;
-        }
-        create_branch(&git, &name, from.as_deref())?;
-        status(&git)
-    })
-    .await;
-    sync_chat_branches(&app, &workdir).await;
-    created
-}
+    pub fn git_branches(&self, target: &GitTarget) -> AppResult<Branches> {
+        branches(&workdir(self.db(), target)?.git())
+    }
 
-#[tauri::command]
-pub async fn git_commit(
-    db: State<'_, Db>,
-    target: GitTarget,
-    message: String,
-    files: Option<Vec<String>>,
-) -> AppResult<CommitResult> {
-    let git = workdir(&db, &target)?.git();
-    let message = validated_message(&message)?;
-    let files = validated_files(files)?;
-    in_background(move || commit(&git, &message, &files)).await
-}
+    fn sync_chat_branches_of(&self, workdir: &Workdir) {
+        runtime::sync_chat_branches(self, &workdir.project_id, &workdir.root);
+    }
 
-#[tauri::command]
-pub async fn git_push(db: State<'_, Db>, target: GitTarget) -> AppResult<GitStatus> {
-    let git = workdir(&db, &target)?.git();
-    in_background(move || {
+    pub fn git_checkout(&self, target: &GitTarget, branch: &str, force: Option<bool>) -> AppResult<GitStatus> {
+        let workdir = workdir(self.db(), target)?;
+        let switched = switch_branch(&workdir.git(), branch, force);
+        self.sync_chat_branches_of(&workdir);
+        switched
+    }
+
+    pub fn git_create_branch(&self, target: &GitTarget, branch: &NewBranch) -> AppResult<GitStatus> {
+        let workdir = workdir(self.db(), target)?;
+        let created = branch_off(&workdir.git(), branch);
+        self.sync_chat_branches_of(&workdir);
+        created
+    }
+
+    pub fn git_commit(&self, target: &GitTarget, message: &str, files: Option<Vec<String>>) -> AppResult<CommitResult> {
+        let git = workdir(self.db(), target)?.git();
+        let message = validated_message(message)?;
+        let files = validated_files(files)?;
+        commit(&git, &message, &files)
+    }
+
+    pub fn git_push(&self, target: &GitTarget) -> AppResult<GitStatus> {
+        let git = workdir(self.db(), target)?.git();
         push(&git)?;
         status(&git)
-    })
-    .await
+    }
 }
 
 #[cfg(test)]

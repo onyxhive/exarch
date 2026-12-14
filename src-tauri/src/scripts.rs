@@ -9,11 +9,11 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
 
-use crate::db::{Db, new_id};
+use crate::db::new_id;
 use crate::error::{AppError, AppResult};
 use crate::git::validated_id;
+use crate::hive::Hive;
 use crate::process::login_shell;
 use crate::subprocess::signal_group;
 use crate::workspaces::project;
@@ -228,68 +228,59 @@ impl ScriptRuns {
     }
 }
 
-fn emit_to(app: AppHandle) -> Sink {
-    Arc::new(move |event| {
-        let _ = match event {
-            ScriptEvent::Output(output) => app.emit(SCRIPT_OUTPUT, output),
-            ScriptEvent::Exited(exited) => app.emit(SCRIPT_EXITED, exited),
-        };
+fn emit_to(hive: Hive) -> Sink {
+    Arc::new(move |event| match event {
+        ScriptEvent::Output(output) => hive.emit(SCRIPT_OUTPUT, &output),
+        ScriptEvent::Exited(exited) => hive.emit(SCRIPT_EXITED, &exited),
     })
 }
 
-#[tauri::command]
-pub fn list_scripts(db: State<'_, Db>, project_id: String) -> AppResult<Vec<ProjectScript>> {
-    validated_id(&project_id, "project")?;
-    scripts(&db.connection(), &project_id)
-}
+impl Hive {
+    pub fn list_scripts(&self, project_id: &str) -> AppResult<Vec<ProjectScript>> {
+        validated_id(project_id, "project")?;
+        scripts(&self.db().connection(), project_id)
+    }
 
-#[tauri::command]
-pub fn add_script(db: State<'_, Db>, project_id: String, name: String, command: String) -> AppResult<ProjectScript> {
-    validated_id(&project_id, "project")?;
-    insert_script(&db.connection(), &project_id, &name, &command)
-}
+    pub fn add_script(&self, project_id: &str, name: &str, command: &str) -> AppResult<ProjectScript> {
+        validated_id(project_id, "project")?;
+        insert_script(&self.db().connection(), project_id, name, command)
+    }
 
-#[tauri::command]
-pub fn remove_script(db: State<'_, Db>, script_id: String) -> AppResult<()> {
-    validated_id(&script_id, "script")?;
-    delete_script(&db.connection(), &script_id)
-}
+    pub fn remove_script(&self, script_id: &str) -> AppResult<()> {
+        validated_id(script_id, "script")?;
+        delete_script(&self.db().connection(), script_id)
+    }
 
-#[tauri::command]
-pub fn run_script(
-    app: AppHandle,
-    db: State<'_, Db>,
-    runs: State<'_, ScriptRuns>,
-    script_id: String,
-) -> AppResult<String> {
-    validated_id(&script_id, "script")?;
-    let (saved, cwd) = {
-        let connection = db.connection();
-        let saved = script(&connection, &script_id)?;
-        let cwd = project(&connection, &saved.project_id)?.path;
-        (saved, cwd)
-    };
-    let run = ScriptRun {
-        script_id: saved.id,
-        run_id: new_id(),
-        program: login_shell(),
-        arguments: vec!["-l".into(), "-i".into(), "-c".into(), saved.command],
-        cwd: PathBuf::from(cwd),
-    };
-    let run_id = run.run_id.clone();
-    runs.start(run, emit_to(app))?;
-    Ok(run_id)
-}
+    pub fn run_script(&self, script_id: &str) -> AppResult<String> {
+        validated_id(script_id, "script")?;
+        let (saved, cwd) = {
+            let connection = self.db().connection();
+            let saved = script(&connection, script_id)?;
+            let cwd = project(&connection, &saved.project_id)?.path;
+            (saved, cwd)
+        };
+        let run = ScriptRun {
+            script_id: saved.id,
+            run_id: new_id(),
+            program: login_shell(),
+            arguments: vec!["-l".into(), "-i".into(), "-c".into(), saved.command],
+            cwd: PathBuf::from(cwd),
+        };
+        let run_id = run.run_id.clone();
+        self.script_runs().start(run, emit_to(self.clone()))?;
+        Ok(run_id)
+    }
 
-#[tauri::command]
-pub fn stop_script(runs: State<'_, ScriptRuns>, run_id: String) -> AppResult<()> {
-    validated_id(&run_id, "run")?;
-    runs.stop(&run_id)
+    pub fn stop_script(&self, run_id: &str) -> AppResult<()> {
+        validated_id(run_id, "run")?;
+        self.script_runs().stop(run_id)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Db;
     use crate::workspaces::{ensure_default_workspace, workspaces};
     use std::sync::mpsc;
 

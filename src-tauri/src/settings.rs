@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 
 use rusqlite::{Connection, OptionalExtension, params};
-use tauri::{AppHandle, State, Theme};
 
-use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::hive::Hive;
 use crate::worktrees::WORK_IN_WORKTREES_SETTING;
 
 const MAX_KEY_LENGTH: usize = 64;
@@ -31,15 +30,6 @@ const CHOICES: &[(&str, &[&str])] = &[
     (START_FROM_REMOTE_SETTING, TOGGLE_VALUES),
     (PERMISSION_MODE_SETTING, &["default", "acceptEdits", "auto", "plan", "bypassPermissions"]),
 ];
-
-#[tauri::command]
-pub fn get_settings(db: State<'_, Db>) -> AppResult<HashMap<String, String>> {
-    let connection = db.connection();
-    let mut statement = connection.prepare("SELECT key, value FROM settings")?;
-    let settings =
-        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<HashMap<_, _>, _>>()?;
-    Ok(settings)
-}
 
 pub fn stored_setting(connection: &Connection, key: &str) -> AppResult<Option<String>> {
     Ok(connection.query_row("SELECT value FROM settings WHERE key = ?1", [key], |row| row.get(0)).optional()?)
@@ -82,31 +72,31 @@ pub fn store_setting(connection: &Connection, key: &str, value: &str) -> AppResu
     Ok(())
 }
 
-fn theme_of(scheme: Option<&str>) -> Option<Theme> {
-    match scheme {
-        Some("light") => Some(Theme::Light),
-        Some("dark") => Some(Theme::Dark),
-        _ => None,
-    }
+fn all_settings(connection: &Connection) -> AppResult<HashMap<String, String>> {
+    let mut statement = connection.prepare("SELECT key, value FROM settings")?;
+    let settings =
+        statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<HashMap<_, _>, _>>()?;
+    Ok(settings)
 }
 
-pub fn apply_color_scheme(app: &AppHandle, connection: &Connection) -> AppResult<()> {
-    app.set_theme(theme_of(stored_setting(connection, COLOR_SCHEME_SETTING)?.as_deref()));
-    Ok(())
-}
-
-#[tauri::command]
-pub fn set_setting(app: AppHandle, db: State<'_, Db>, key: String, value: String) -> AppResult<()> {
-    store_setting(&db.connection(), &key, &value)?;
-    if key == COLOR_SCHEME_SETTING {
-        app.set_theme(theme_of(Some(&value)));
+impl Hive {
+    pub fn get_settings(&self) -> AppResult<HashMap<String, String>> {
+        all_settings(&self.db().connection())
     }
-    Ok(())
+
+    pub fn stored_setting(&self, key: &str) -> AppResult<Option<String>> {
+        stored_setting(&self.db().connection(), key)
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
+        store_setting(&self.db().connection(), key, value)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::Db;
 
     #[test]
     fn stores_only_the_listed_choices_for_known_settings() {
@@ -152,13 +142,5 @@ mod tests {
         for prefix in ["-x", "/x", ".x", "a..b", "a//b", "a b", "a~b", "a:b", &"x".repeat(33)] {
             assert!(!is_valid_branch_prefix(prefix), "{prefix} should be rejected");
         }
-    }
-
-    #[test]
-    fn maps_the_color_scheme_to_a_window_theme() {
-        assert_eq!(theme_of(Some("light")), Some(Theme::Light));
-        assert_eq!(theme_of(Some("dark")), Some(Theme::Dark));
-        assert_eq!(theme_of(Some("system")), None);
-        assert_eq!(theme_of(None), None);
     }
 }

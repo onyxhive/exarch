@@ -7,13 +7,12 @@ use std::time::{Duration, Instant};
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::git::{self, Git, GitTarget, project_root, workdir};
+use crate::hive::Hive;
 use crate::process::login_shell;
-use crate::subprocess::{self, Limits, Output, in_background};
+use crate::subprocess::{self, Limits, Output};
 use crate::workspaces::workspaces;
 
 pub const PRS_UPDATED: &str = "prs-updated";
@@ -463,14 +462,14 @@ impl GitHub {
         pull_requests.iter().find(|pull_request| pull_request.head_ref_name == branch).map(ChatPullRequest::from)
     }
 
-    pub fn refresh_stale(&self, app: &AppHandle, project_ids: HashSet<String>) {
+    pub fn refresh_stale(&self, hive: &Hive, project_ids: HashSet<String>) {
         for project_id in project_ids {
             let is_fresh = self.fresh_list(&everyones_prs(&project_id)).is_some();
             if is_fresh || !locked(&self.refreshing).insert(project_id.clone()) {
                 continue;
             }
-            let app = app.clone();
-            thread::spawn(move || refresh_project(&app, &project_id));
+            let hive = hive.clone();
+            thread::spawn(move || refresh_project(&hive, &project_id));
         }
     }
 }
@@ -479,16 +478,16 @@ fn everyones_prs(project_id: &str) -> ListKey {
     (project_id.to_string(), PrState::All, PrAuthorFilter::Everyone)
 }
 
-fn refresh_project(app: &AppHandle, project_id: &str) {
-    let github = app.state::<GitHub>();
-    let listed = project_root(&app.state::<Db>(), project_id)
+fn refresh_project(hive: &Hive, project_id: &str) {
+    let github = hive.github();
+    let listed = project_root(hive.db(), project_id)
         .and_then(|root| github.gh(&root))
         .and_then(|gh| gh.list(PrState::All, PrAuthorFilter::Everyone));
     let is_listed = listed.is_ok();
     github.remember_list(everyones_prs(project_id), listed.unwrap_or_default());
     locked(&github.refreshing).remove(project_id);
     if is_listed {
-        let _ = app.emit(PRS_UPDATED, PrsUpdated { project_id });
+        hive.emit(PRS_UPDATED, &PrsUpdated { project_id });
     }
 }
 
@@ -538,6 +537,12 @@ fn origin_repository(root: &str) -> Option<(String, String)> {
     github_repository_of(&Git::at(root).output(&["remote", "get-url", ORIGIN_REMOTE]).ok()?)
 }
 
+fn open_pull_request(gh: &Gh, git: &Git, draft: PullRequestDraft) -> AppResult<PullRequestDetail> {
+    let draft = validated_draft(git, draft)?;
+    let branch = push_if_needed(git)?;
+    gh.view(gh.create(&branch, &draft)?)
+}
+
 fn push_if_needed(git: &Git) -> AppResult<String> {
     let status = git::status(git)?;
     let branch =
@@ -548,124 +553,74 @@ fn push_if_needed(git: &Git) -> AppResult<String> {
     Ok(branch)
 }
 
-#[tauri::command]
-pub async fn pr_list(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    state: Option<PrState>,
-    author: Option<PrAuthorFilter>,
-) -> AppResult<Vec<PullRequest>> {
-    let (state, author) = (state.unwrap_or(PrState::Open), author.unwrap_or_default());
-    let root = project_root(&db, &project_id)?;
-    let key = (project_id, state, author);
-    if let Some(cached) = github.fresh_list(&key) {
-        return Ok(cached);
+impl Hive {
+    fn gh_for_project(&self, project_id: &str) -> AppResult<Gh> {
+        self.github().gh(&project_root(self.db(), project_id)?)
     }
-    let gh = github.gh(&root)?;
-    let listed = in_background(move || gh.list(state, author)).await?;
-    github.remember_list(key, listed.clone());
-    Ok(listed)
-}
 
-#[tauri::command]
-pub async fn pr_view(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    number: u64,
-) -> AppResult<PullRequestDetail> {
-    let number = validated_number(number)?;
-    let gh = github.gh(&project_root(&db, &project_id)?)?;
-    in_background(move || gh.view(number)).await
-}
+    pub fn pr_list(
+        &self,
+        project_id: &str,
+        state: Option<PrState>,
+        author: Option<PrAuthorFilter>,
+    ) -> AppResult<Vec<PullRequest>> {
+        let (state, author) = (state.unwrap_or(PrState::Open), author.unwrap_or_default());
+        let root = project_root(self.db(), project_id)?;
+        let key = (project_id.to_string(), state, author);
+        if let Some(cached) = self.github().fresh_list(&key) {
+            return Ok(cached);
+        }
+        let listed = self.github().gh(&root)?.list(state, author)?;
+        self.github().remember_list(key, listed.clone());
+        Ok(listed)
+    }
 
-#[tauri::command]
-pub async fn pr_for_branch(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    branch: String,
-) -> AppResult<Option<PullRequest>> {
-    let root = project_root(&db, &project_id)?;
-    let gh = github.gh(&root)?;
-    in_background(move || {
-        let branch = git::validated_branch(&Git::at(&root), &branch)?;
+    pub fn pr_view(&self, project_id: &str, number: u64) -> AppResult<PullRequestDetail> {
+        let number = validated_number(number)?;
+        self.gh_for_project(project_id)?.view(number)
+    }
+
+    pub fn pr_for_branch(&self, project_id: &str, branch: &str) -> AppResult<Option<PullRequest>> {
+        let root = project_root(self.db(), project_id)?;
+        let gh = self.github().gh(&root)?;
+        let branch = git::validated_branch(&Git::at(&root), branch)?;
         gh.for_branch(&branch)
-    })
-    .await
-}
+    }
 
-#[tauri::command]
-pub async fn pr_checks(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    number: u64,
-) -> AppResult<Vec<PrCheck>> {
-    let number = validated_number(number)?;
-    let gh = github.gh(&project_root(&db, &project_id)?)?;
-    in_background(move || gh.checks(number)).await
-}
+    pub fn pr_checks(&self, project_id: &str, number: u64) -> AppResult<Vec<PrCheck>> {
+        let number = validated_number(number)?;
+        self.gh_for_project(project_id)?.checks(number)
+    }
 
-#[tauri::command]
-pub async fn pr_diff(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    number: u64,
-) -> AppResult<git::Diff> {
-    let number = validated_number(number)?;
-    let gh = github.gh(&project_root(&db, &project_id)?)?;
-    in_background(move || gh.diff(number)).await
-}
+    pub fn pr_diff(&self, project_id: &str, number: u64) -> AppResult<git::Diff> {
+        let number = validated_number(number)?;
+        self.gh_for_project(project_id)?.diff(number)
+    }
 
-#[tauri::command]
-pub async fn pr_create(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    target: GitTarget,
-    draft: PullRequestDraft,
-) -> AppResult<PullRequestDetail> {
-    let workdir = workdir(&db, &target)?;
-    let (root, project_id) = (workdir.root, workdir.project_id);
-    let gh = github.gh(&root)?;
-    let created = in_background(move || {
-        let git = Git::at(&root);
-        let draft = validated_draft(&git, draft)?;
-        let branch = push_if_needed(&git)?;
-        gh.view(gh.create(&branch, &draft)?)
-    })
-    .await;
-    github.forget_project(&project_id);
-    created
-}
+    pub fn pr_create(&self, target: &GitTarget, draft: PullRequestDraft) -> AppResult<PullRequestDetail> {
+        let workdir = workdir(self.db(), target)?;
+        let gh = self.github().gh(&workdir.root)?;
+        let created = open_pull_request(&gh, &workdir.git(), draft);
+        self.github().forget_project(&workdir.project_id);
+        created
+    }
 
-#[tauri::command]
-pub async fn pr_merge(
-    db: State<'_, Db>,
-    github: State<'_, GitHub>,
-    project_id: String,
-    number: u64,
-    method: MergeMethod,
-) -> AppResult<()> {
-    let number = validated_number(number)?;
-    let gh = github.gh(&project_root(&db, &project_id)?)?;
-    let merged = in_background(move || gh.merge(number, method)).await;
-    github.forget_project(&project_id);
-    merged
-}
+    pub fn pr_merge(&self, project_id: &str, number: u64, method: MergeMethod) -> AppResult<()> {
+        let number = validated_number(number)?;
+        let gh = self.gh_for_project(project_id)?;
+        let merged = gh.merge(number, method);
+        self.github().forget_project(project_id);
+        merged
+    }
 
-#[tauri::command]
-pub async fn pr_projects_for_repository(db: State<'_, Db>, owner: String, name: String) -> AppResult<Vec<String>> {
-    let wanted = (validated_repository_part(&owner, "owner")?, validated_repository_part(&name, "repository")?);
-    let projects: Vec<_> = workspaces(&db.connection())?.into_iter().flat_map(|workspace| workspace.projects).collect();
-    in_background(move || {
+    pub fn pr_projects_for_repository(&self, owner: &str, name: &str) -> AppResult<Vec<String>> {
+        let wanted = (validated_repository_part(owner, "owner")?, validated_repository_part(name, "repository")?);
+        let projects: Vec<_> =
+            workspaces(&self.db().connection())?.into_iter().flat_map(|workspace| workspace.projects).collect();
         let matching =
             projects.into_iter().filter(|project| origin_repository(&project.path).as_ref() == Some(&wanted));
         Ok(matching.map(|project| project.id).collect())
-    })
-    .await
+    }
 }
 
 #[cfg(test)]

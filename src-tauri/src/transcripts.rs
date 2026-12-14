@@ -3,11 +3,10 @@ use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use tauri::{AppHandle, State};
 
 use crate::chats;
-use crate::db::Db;
 use crate::error::AppResult;
+use crate::hive::Hive;
 use crate::protocol::{AgentEvent, Source, StreamParser};
 use crate::runtime::rename_chat;
 
@@ -111,16 +110,17 @@ pub fn session_title(transcript: &Path) -> AppResult<Option<String>> {
     Ok(titles.preferred())
 }
 
-#[tauri::command]
-pub fn load_chat_history(app: AppHandle, db: State<'_, Db>, chat_id: String) -> AppResult<Vec<AgentEvent>> {
-    let session_id = chats::chat(&db.connection(), &chat_id)?.session_id;
-    let Some(transcript) = find(&session_id) else {
-        return Ok(Vec::new());
-    };
-    if let Some(title) = session_title(&transcript)? {
-        rename_chat(&app, &chat_id, &title);
+impl Hive {
+    pub fn load_chat_history(&self, chat_id: &str) -> AppResult<Vec<AgentEvent>> {
+        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
+        let Some(transcript) = find(&session_id) else {
+            return Ok(Vec::new());
+        };
+        if let Some(title) = session_title(&transcript)? {
+            rename_chat(self, chat_id, &title);
+        }
+        history(&transcript)
     }
-    history(&transcript)
 }
 
 #[cfg(test)]
