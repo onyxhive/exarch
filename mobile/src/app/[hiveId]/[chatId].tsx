@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -35,10 +35,11 @@ import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
 const NEAR_BOTTOM_PX = 80;
 const SCROLL_THROTTLE_MS = 100;
 const COMPOSER_MAX_HEIGHT = 160;
+const OLDER_PAGE_THRESHOLD_SCREENS = 0.5;
+const PINNED_TO_NEWEST = { minIndexForVisible: 0, autoscrollToTopThreshold: NEAR_BOTTOM_PX };
 
 function isScrolledNearBottom(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
-  const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-  return contentSize.height - contentOffset.y - layoutMeasurement.height < NEAR_BOTTOM_PX;
+  return event.nativeEvent.contentOffset.y < NEAR_BOTTOM_PX;
 }
 
 function optionsOf(chat: Chat): ChatOptions {
@@ -99,7 +100,10 @@ function Conversation({ client }: HiveConnection) {
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
   const status = useHiveStatus(client);
   const { chats, upsertChat } = useChats(client);
-  const { feed, error, dismissError, send, stop, decide, answer } = useChatFeed(client, chatId);
+  const { feed, error, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } = useChatFeed(
+    client,
+    chatId,
+  );
   const [optionError, setOptionError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [isAwayFromLatest, setIsAwayFromLatest] = useState(false);
@@ -107,7 +111,7 @@ function Conversation({ client }: HiveConnection) {
   const insets = useSafeAreaInsets();
   const isKeyboardVisible = useKeyboardVisible();
   const list = useRef<FlatList<FeedItem>>(null);
-  const isNearBottom = useRef(true);
+  const newestFirst = useMemo(() => [...feed.items].reverse(), [feed.items]);
   const chat = chats.find((candidate) => candidate.id === chatId);
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
@@ -128,9 +132,8 @@ function Conversation({ client }: HiveConnection) {
   }
 
   function jumpToLatest() {
-    isNearBottom.current = true;
     setIsAwayFromLatest(false);
-    list.current?.scrollToEnd({ animated: true });
+    list.current?.scrollToOffset({ offset: 0, animated: true });
   }
 
   function submit() {
@@ -153,19 +156,24 @@ function Conversation({ client }: HiveConnection) {
       <View style={styles.screen}>
         <FlatList
           ref={list}
-          data={feed.items}
+          inverted
+          data={newestFirst}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => <FeedItemView item={item} onDecide={decide} onAnswer={answer} />}
           contentContainerStyle={styles.feed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           scrollEventThrottle={SCROLL_THROTTLE_MS}
-          onScroll={(event) => {
-            isNearBottom.current = isScrolledNearBottom(event);
-            setIsAwayFromLatest(!isNearBottom.current);
-          }}
-          onContentSizeChange={(_, height) => isNearBottom.current && list.current?.scrollToOffset({ offset: height, animated: false })}
-          ListFooterComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
+          maintainVisibleContentPosition={PINNED_TO_NEWEST}
+          onScroll={(event) => setIsAwayFromLatest(!isScrolledNearBottom(event))}
+          onEndReached={loadOlder}
+          onEndReachedThreshold={OLDER_PAGE_THRESHOLD_SCREENS}
+          ListHeaderComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
+          ListFooterComponent={
+            isLoadingOlder ? (
+              <ActivityIndicator color={colors.secondaryLabel} accessibilityLabel="Loading earlier messages" />
+            ) : undefined
+          }
         />
         {isAwayFromLatest && (
           <Pressable
@@ -228,7 +236,7 @@ export default function ChatScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  feed: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xl },
+  feed: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: space.lg },
   working: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: TOUCH_TARGET - space.md },
   workingText: { flex: 1, ...type.label, color: colors.working, fontWeight: "500" },
   workingActivity: { color: colors.secondaryLabel, fontWeight: "400" },
