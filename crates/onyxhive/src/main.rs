@@ -140,6 +140,7 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     let hive = Hive::open(data_dir)?;
     send_phone_notifications(&hive, options, node.as_ref())?;
     hive.start_reaper();
+    hive.start_outside_write_watcher();
     let server_options = ServerOptions {
         address: SocketAddr::new(ip, options.port),
         heartbeat: HEARTBEAT,

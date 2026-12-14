@@ -1,5 +1,7 @@
 use std::collections::HashSet;
 use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -15,6 +17,7 @@ pub const WORKSPACES_UPDATED: &str = "workspaces-updated";
 const DEFAULT_WORKSPACE_NAME: &str = "Personal";
 const MAX_NAME_LENGTH: usize = 80;
 const MAX_LOGO_BYTES: usize = 1024 * 1024;
+const OUTSIDE_WRITE_POLL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -204,6 +207,22 @@ impl Hive {
 
     pub(crate) fn announce_workspaces_changed(&self) {
         self.emit(WORKSPACES_UPDATED, &());
+    }
+
+    pub fn start_outside_write_watcher(&self) {
+        let hive = self.clone();
+        thread::spawn(move || {
+            let mut last_seen = hive.db().data_version().ok();
+            loop {
+                thread::sleep(OUTSIDE_WRITE_POLL);
+                let current = hive.db().data_version().ok();
+                if current == last_seen {
+                    continue;
+                }
+                last_seen = current;
+                hive.announce_workspaces_changed();
+            }
+        });
     }
 
     pub fn create_workspace(&self, name: &str) -> AppResult<Workspace> {

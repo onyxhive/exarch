@@ -99,6 +99,10 @@ impl Db {
     pub fn connection(&self) -> MutexGuard<'_, Connection> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+
+    pub fn data_version(&self) -> AppResult<i64> {
+        Ok(self.connection().pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
 }
 
 fn migrate(connection: &Connection) -> AppResult<()> {
@@ -142,5 +146,20 @@ mod tests {
         let mut statement = connection.prepare("SELECT changed_at FROM chats ORDER BY id").unwrap();
         let backfilled = statement.query_map([], |row| row.get::<_, i64>(0)).unwrap();
         assert_eq!(backfilled.collect::<Result<Vec<_>, _>>().unwrap(), [30, 50]);
+    }
+
+    #[test]
+    fn data_version_moves_only_when_another_connection_writes() {
+        let folder = std::env::temp_dir().join(format!("onyx-hive-db-{}", new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("hive.sqlite3");
+        let daemon = Db::open(&path).unwrap();
+        let cli = Db::open(&path).unwrap();
+        let before = daemon.data_version().unwrap();
+        daemon.connection().execute("INSERT INTO settings (key, value) VALUES ('own', '1')", []).unwrap();
+        assert_eq!(daemon.data_version().unwrap(), before);
+        cli.connection().execute("INSERT INTO settings (key, value) VALUES ('outside', '1')", []).unwrap();
+        assert_ne!(daemon.data_version().unwrap(), before);
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
