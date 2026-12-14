@@ -297,6 +297,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 submitLabel={question ? "Submit answer" : undefined}
                 onStop={isRunning ? actions.onStop : undefined}
                 sendBlockedReason={task.command === CODEX_COMMAND ? CODEX_COMING : undefined}
+                voiceChatId={question || task.command === CODEX_COMMAND ? undefined : task.id}
               />
             </div>
           </div>

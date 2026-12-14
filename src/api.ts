@@ -16,6 +16,7 @@ import type {
   Workspace,
   WorkspaceLogo,
 } from "./types";
+import type { Transcript, VoiceStatus } from "./voice";
 
 export interface ChatDraft {
   projectId: string;
@@ -88,4 +89,9 @@ export const api = {
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   setRemoteEnabled: (enabled: boolean) => invoke<RemoteStatus>("set_remote_enabled", { enabled }),
   rotateRemoteToken: () => invoke<RemoteStatus>("rotate_remote_token"),
+  voiceStatus: () => invoke<VoiceStatus>("voice_status"),
+  prepareVoice: () => invoke<VoiceStatus>("prepare_voice"),
+  startVoiceRecording: () => invoke<void>("start_voice_recording"),
+  cancelVoiceRecording: () => invoke<void>("cancel_voice_recording"),
+  sendVoiceRecording: (chatId: string) => invoke<Transcript>("send_voice_recording", { chatId }),
 };

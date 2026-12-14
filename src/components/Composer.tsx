@@ -15,6 +15,8 @@ import { draftFor, EMPTY_DRAFT, saveDraft } from "../composerDrafts";
 import { useComposerInsertions, withInsertion } from "../composerInsertions";
 import { mentionTargetsOf } from "../mentions";
 import { sendNeedsModifier } from "../preferences";
+import { withoutTypedSpace } from "../spaceHold";
+import { useSpaceToTalk } from "../useSpaceToTalk";
 import { ACCEPTED_IMAGE_TYPES, isImageFile } from "../imageAttachments";
 import type { ImageAttachment, Suggestion } from "../types";
 import { findTrigger, matchSuggestions, type SuggestionSources } from "./composerTrigger";
@@ -23,6 +25,7 @@ import { MentionText } from "./MentionText";
 import { SuggestionList, suggestionOptionId } from "./SuggestionPopup";
 import { cn, ICON_BUTTON } from "./ui";
 import { useImageAttachments } from "./useImageAttachments";
+import { VoiceIndicator } from "./VoiceIndicator";
 
 interface ComposerProps {
   draftKey: string;
@@ -38,6 +41,7 @@ interface ComposerProps {
   canSubmitEmpty?: boolean;
   submitLabel?: string;
   onStop?: () => void;
+  voiceChatId?: string;
 }
 
 const DEFAULT_SUBMIT_LABEL = "Send message";
@@ -105,6 +109,7 @@ function AttachedDrawer({ children }: { children: ReactNode }) {
 export function Composer(props: ComposerProps) {
   const { draftKey, placeholder, variant, suggestionSources, onSubmit, controls, agentControls, drawer } = props;
   const { footnote, sendBlockedReason, canSubmitEmpty = false, submitLabel = DEFAULT_SUBMIT_LABEL, onStop } = props;
+  const { voiceChatId } = props;
   const [initialDraft] = useState(() => draftFor(draftKey));
   const [text, setText] = useState(initialDraft.text);
   const [caret, setCaret] = useState(0);
@@ -116,6 +121,7 @@ export function Composer(props: ComposerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachments = useImageAttachments(initialDraft.images);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
+  const spaceToTalk = useSpaceToTalk(voiceChatId, removeTypedSpace);
 
   useEffect(() => {
     saveDraft(draftKey, { text, images: attachments.images });
@@ -150,6 +156,15 @@ export function Composer(props: ComposerProps) {
     input.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
   }, [text]);
+
+  function removeTypedSpace() {
+    const input = inputRef.current;
+    if (!input) return;
+    const next = withoutTypedSpace(input.value, input.selectionStart);
+    pendingCaret.current = next.caret;
+    setText(next.text);
+    setCaret(next.caret);
+  }
 
   function syncCaret() {
     setCaret(inputRef.current?.selectionStart ?? 0);
@@ -217,6 +232,7 @@ export function Composer(props: ComposerProps) {
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (spaceToTalk?.handleKeyDown(event)) return;
     const menuAction = event.shiftKey ? undefined : menuActions()[event.key];
     if (menuAction) {
       event.preventDefault();
@@ -256,6 +272,7 @@ export function Composer(props: ComposerProps) {
         onDragLeave={() => setIsDraggingFiles(false)}
         onDrop={dropFiles}
       >
+        {spaceToTalk && <VoiceIndicator voice={spaceToTalk} />}
         {(hasImages || attachments.problem) && (
           <div className="flex flex-col gap-1.5 px-3.5 pt-3">
             {hasImages && (
@@ -304,6 +321,8 @@ export function Composer(props: ComposerProps) {
               }}
               onSelect={syncCaret}
               onKeyDown={handleKeyDown}
+              onKeyUp={spaceToTalk?.handleKeyUp}
+              onBlur={spaceToTalk?.handleBlur}
               onPaste={pasteImages}
               className={cn(
                 COMPOSER_TEXT,

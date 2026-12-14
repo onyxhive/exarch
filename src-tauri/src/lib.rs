@@ -4,6 +4,7 @@ mod desktop;
 mod editors;
 mod remote;
 mod theme;
+mod voice;
 
 use hive_core::hive::Hive;
 use remote::RemoteAccess;
@@ -49,6 +50,7 @@ pub fn run() {
             hive.start_reaper();
             resume_remote_access(app, &hive);
             app.manage(hive);
+            app.manage(voice::VoiceRecorder::default());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -115,6 +117,11 @@ pub fn run() {
             remote::remote_status,
             remote::set_remote_enabled,
             remote::rotate_remote_token,
+            voice::voice_status,
+            voice::prepare_voice,
+            voice::start_voice_recording,
+            voice::cancel_voice_recording,
+            voice::send_voice_recording,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
