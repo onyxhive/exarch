@@ -11,12 +11,13 @@ import {
   type ReactNode,
 } from "react";
 import { Paperclip } from "lucide-react";
+import { api } from "../api";
 import { draftFor, EMPTY_DRAFT, saveDraft } from "../composerDrafts";
 import { useComposerInsertions, withInsertion } from "../composerInsertions";
 import { mentionTargetsOf } from "../mentions";
 import { sendNeedsModifier } from "../preferences";
 import { withoutTypedSpace } from "../spaceHold";
-import { useSpaceToTalk } from "../useSpaceToTalk";
+import { useSpaceToTalk, type VoiceDelivery } from "../useSpaceToTalk";
 import { ACCEPTED_IMAGE_TYPES, isImageFile } from "../imageAttachments";
 import type { ImageAttachment, Suggestion } from "../types";
 import { findTrigger, matchSuggestions, type SuggestionSources } from "./composerTrigger";
@@ -41,10 +42,13 @@ interface ComposerProps {
   canSubmitEmpty?: boolean;
   submitLabel?: string;
   onStop?: () => void;
-  voiceChatId?: string;
+  voice?: VoiceTarget;
 }
 
+export type VoiceTarget = { kind: "chat"; chatId: string } | { kind: "prompt" };
+
 const DEFAULT_SUBMIT_LABEL = "Send message";
+const RELEASE_ACTIONS: Record<VoiceTarget["kind"], string> = { chat: "send", prompt: "insert" };
 const ATTACH_IMAGES_LABEL = "Attach images";
 const COMPOSER_TEXT = "py-[0.0625em] text-sm leading-normal whitespace-pre-wrap break-words";
 
@@ -109,7 +113,7 @@ function AttachedDrawer({ children }: { children: ReactNode }) {
 export function Composer(props: ComposerProps) {
   const { draftKey, placeholder, variant, suggestionSources, onSubmit, controls, agentControls, drawer } = props;
   const { footnote, sendBlockedReason, canSubmitEmpty = false, submitLabel = DEFAULT_SUBMIT_LABEL, onStop } = props;
-  const { voiceChatId } = props;
+  const { voice } = props;
   const [initialDraft] = useState(() => draftFor(draftKey));
   const [text, setText] = useState(initialDraft.text);
   const [caret, setCaret] = useState(0);
@@ -121,19 +125,13 @@ export function Composer(props: ComposerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachments = useImageAttachments(initialDraft.images);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
-  const spaceToTalk = useSpaceToTalk(voiceChatId, removeTypedSpace);
+  const spaceToTalk = useSpaceToTalk(voiceDeliveryFor(voice), removeTypedSpace);
 
   useEffect(() => {
     saveDraft(draftKey, { text, images: attachments.images });
   }, [draftKey, text, attachments.images]);
 
-  useComposerInsertions((inserted) => {
-    const next = withInsertion(text, inserted);
-    pendingCaret.current = next.length;
-    setText(next);
-    setCaret(next.length);
-    inputRef.current?.focus();
-  });
+  useComposerInsertions(insertText);
 
   const mentionTargets = useMemo(() => mentionTargetsOf(suggestionSources.mentions), [suggestionSources]);
   const trigger = findTrigger(text, caret, suggestionSources);
@@ -156,6 +154,25 @@ export function Composer(props: ComposerProps) {
     input.setSelectionRange(pendingCaret.current, pendingCaret.current);
     pendingCaret.current = null;
   }, [text]);
+
+  function insertText(inserted: string) {
+    const next = withInsertion(inputRef.current?.value ?? text, inserted);
+    pendingCaret.current = next.length;
+    setText(next);
+    setCaret(next.length);
+    inputRef.current?.focus();
+  }
+
+  async function insertSpokenText() {
+    const spoken = (await api.transcribeVoiceRecording()).text.trim();
+    if (spoken) insertText(spoken);
+  }
+
+  function voiceDeliveryFor(target: VoiceTarget | undefined): VoiceDelivery | undefined {
+    if (!target) return undefined;
+    if (target.kind === "prompt") return insertSpokenText;
+    return () => api.sendVoiceRecording(target.chatId);
+  }
 
   function removeTypedSpace() {
     const input = inputRef.current;
@@ -272,7 +289,7 @@ export function Composer(props: ComposerProps) {
         onDragLeave={() => setIsDraggingFiles(false)}
         onDrop={dropFiles}
       >
-        {spaceToTalk && <VoiceIndicator voice={spaceToTalk} />}
+        {spaceToTalk && voice && <VoiceIndicator voice={spaceToTalk} releaseAction={RELEASE_ACTIONS[voice.kind]} />}
         {(hasImages || attachments.problem) && (
           <div className="flex flex-col gap-1.5 px-3.5 pt-3">
             {hasImages && (

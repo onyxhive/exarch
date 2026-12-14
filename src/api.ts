@@ -95,4 +95,5 @@ export const api = {
   startVoiceRecording: () => invoke<void>("start_voice_recording"),
   cancelVoiceRecording: () => invoke<void>("cancel_voice_recording"),
   sendVoiceRecording: (chatId: string) => invoke<Transcript>("send_voice_recording", { chatId }),
+  transcribeVoiceRecording: () => invoke<Transcript>("transcribe_voice_recording"),
 };

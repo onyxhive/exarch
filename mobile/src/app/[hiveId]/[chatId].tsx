@@ -125,7 +125,12 @@ function Conversation({ client }: HiveConnection) {
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
   const isOnline = status === "online";
-  const voice = useVoiceMessage({ client, chatId, isOnline, onError: setOptionError });
+  const voice = useVoiceMessage({
+    client,
+    isOnline,
+    onError: setOptionError,
+    deliver: (upload) => client.call("send_voice_message", { chatId, ...upload }),
+  });
   const isVoiceActive = voice.hold.phase !== "idle";
   const { capabilities } = useHiveCapabilities(client, chat?.command ?? "", chat?.projectId);
   const isUltracodeAvailable = useHiveUltracode(client, chat?.command ?? "", chat?.projectId, chat?.model ?? "");

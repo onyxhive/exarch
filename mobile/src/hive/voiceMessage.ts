@@ -30,6 +30,11 @@ const VOICE_RECORDING: RecordingOptions = {
   web: { mimeType: "audio/webm", bitsPerSecond: VOICE_BIT_RATE },
 };
 
+export interface VoiceUpload {
+  audioBase64: string;
+  mimeType: string;
+}
+
 export interface VoiceMessage {
   isSupported: boolean;
   hold: MicHold;
@@ -48,12 +53,12 @@ function deleteRecording(uri: string) {
 
 interface VoiceMessageOptions {
   client: HiveClient;
-  chatId: string;
   isOnline: boolean;
   onError: (message: string) => void;
+  deliver: (upload: VoiceUpload) => Promise<void>;
 }
 
-export function useVoiceMessage({ client, chatId, isOnline, onError }: VoiceMessageOptions): VoiceMessage {
+export function useVoiceMessage({ client, isOnline, onError, deliver }: VoiceMessageOptions): VoiceMessage {
   const recorder = useAudioRecorder(VOICE_RECORDING);
   const recorderState = useAudioRecorderState(recorder, ELAPSED_REFRESH_MS);
   const [hold, setHold] = useState<MicHold>(IDLE_MIC);
@@ -139,7 +144,7 @@ export function useVoiceMessage({ client, chatId, isOnline, onError }: VoiceMess
       uri = await stopRecording();
       if (!uri) return;
       const audioBase64 = await new File(uri).base64();
-      await client.call("send_voice_message", { chatId, audioBase64, mimeType: VOICE_MIME_TYPE });
+      await deliver({ audioBase64, mimeType: VOICE_MIME_TYPE });
     } catch (failure) {
       report(failure);
     } finally {

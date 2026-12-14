@@ -8,26 +8,32 @@ import { effortOptionsFor, modelChoices, pickOption } from "@desktop/agentChoice
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "@desktop/agentOptions";
 import { MAIN_AGENT, pickAgent } from "@desktop/agentTypes";
 import { DEFAULT_PERMISSION_MODE } from "@desktop/permissionModes";
+import { withInsertion } from "@desktop/composerInsertions";
 import { commandsByRecentUse } from "@desktop/planUsage";
 import { titleFrom } from "@desktop/tasks";
 import type { Chat } from "@desktop/types";
+import type { Transcript } from "@desktop/voice";
 import { useChats } from "@/hive/chats";
 import { cacheKeyOf, errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { readCached, writeCached } from "@/hive/deviceCache";
 import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { useWorkspaces } from "@/hive/sessionBoard";
+import { useVoiceMessage, type VoiceUpload } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { TextField } from "@/ui/TextField";
+import { MicButton, RecordingBar } from "@/ui/VoiceControls";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, space, type } from "@/ui/theme";
 
 const NO_PROJECT = "";
 const PROMPT_MIN_HEIGHT = 140;
+const DICTATE_LABEL = "Hold to dictate the prompt";
+const DICTATE_HINT = "Hold the mic to dictate";
 const DEFAULT_OPTIONS: Omit<ChatOptions, "command"> = {
   model: DEFAULT_MODEL,
   effort: DEFAULT_EFFORT,
@@ -56,6 +62,8 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
+  const isOnline = status === "online";
+  const voice = useVoiceMessage({ client, isOnline, onError: setError, deliver: insertSpokenPrompt });
 
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId) ?? workspaces[0];
   const projects = workspace?.projects ?? [];
@@ -77,7 +85,12 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
     ultracode: preferred.ultracode && isUltracodeAvailable,
   };
   const lists = { commands, models, agents, isUltracodeAvailable };
-  const canStart = Boolean(project) && text.trim() !== "" && status === "online" && !isStarting && !problem;
+  const canStart = Boolean(project) && text.trim() !== "" && isOnline && !isStarting && !problem;
+
+  async function insertSpokenPrompt(upload: VoiceUpload) {
+    const spoken = (await client.call<Transcript>("transcribe_audio", { ...upload })).text.trim();
+    if (spoken) setText((current) => withInsertion(current, spoken));
+  }
 
   function pick(change: Partial<ChatOptions>) {
     setPicks((current) => ({ ...current, ...change }));
@@ -126,6 +139,16 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
           minHeight={PROMPT_MIN_HEIGHT}
           accessibilityLabel="Prompt"
         />
+        {voice.isSupported && (
+          <View style={styles.voiceRow}>
+            {voice.hold.phase === "idle" ? (
+              <Text style={styles.voiceHint}>{DICTATE_HINT}</Text>
+            ) : (
+              <RecordingBar voice={voice} />
+            )}
+            <MicButton voice={voice} isEnabled={isOnline} label={DICTATE_LABEL} />
+          </View>
+        )}
         <View style={styles.group}>
           {workspaces.length > 1 && workspace && (
             <Dropdown
@@ -154,7 +177,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
           </View>
         )}
         {problem && <Text style={styles.problem}>{problem}</Text>}
-        {!project && workspace && status === "online" ? (
+        {!project && workspace && isOnline ? (
           <View style={styles.missingProject}>
             <Text style={styles.hint}>{workspace.name} has no projects yet.</Text>
             <Button label="Add a project" onPress={() => openWorkspace(hive.id, workspace.id)} />
@@ -187,6 +210,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   hint: { ...type.label, color: colors.secondaryLabel },
+  voiceRow: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  voiceHint: { flex: 1, ...type.label, color: colors.secondaryLabel },
   notice: { flexDirection: "row", alignItems: "center", gap: space.sm },
   problem: { ...type.label, color: colors.error },
   missingProject: { gap: space.sm },

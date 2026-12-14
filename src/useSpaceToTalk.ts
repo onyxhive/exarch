@@ -16,6 +16,8 @@ export type VoicePhase =
   | { kind: "sending" }
   | { kind: "failed"; message: string };
 
+export type VoiceDelivery = () => Promise<unknown>;
+
 export interface SpaceToTalk {
   phase: VoicePhase;
   status: VoiceStatus | null;
@@ -48,7 +50,7 @@ function useVoiceStatus(): VoiceStatus | null {
   return status;
 }
 
-export function useSpaceToTalk(chatId: string | undefined, onRecordingStarted: () => void): SpaceToTalk | null {
+export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingStarted: () => void): SpaceToTalk | null {
   const hold = useRef(IDLE_SPACE_HOLD);
   const holdTimer = useRef<number | null>(null);
   const starting = useRef<Promise<void>>(Promise.resolve());
@@ -78,11 +80,11 @@ export function useSpaceToTalk(chatId: string | undefined, onRecordingStarted: (
     });
   }
 
-  async function sendRecording(chat: string) {
+  async function sendRecording(delivery: VoiceDelivery) {
     setPhase({ kind: "sending" });
     try {
       await starting.current;
-      await api.sendVoiceRecording(chat);
+      await delivery();
       setPhase(IDLE_PHASE);
     } catch (error) {
       fail(error);
@@ -95,39 +97,42 @@ export function useSpaceToTalk(chatId: string | undefined, onRecordingStarted: (
     await api.cancelVoiceRecording().catch(fail);
   }
 
-  function run(effect: SpaceHoldEffect, chat: string) {
+  function run(effect: SpaceHoldEffect, delivery: VoiceDelivery) {
     if (effect === "startRecording") startRecording();
-    if (effect === "sendRecording") void sendRecording(chat);
+    if (effect === "sendRecording") void sendRecording(delivery);
     if (effect === "cancelRecording") void cancelRecording();
   }
 
-  function apply(input: SpaceHoldInput, chat: string): SpaceHoldEffect {
+  function apply(input: SpaceHoldInput, delivery: VoiceDelivery): SpaceHoldEffect {
     const next = nextSpaceHold(hold.current, input);
     hold.current = next.hold;
-    run(next.effect, chat);
+    run(next.effect, delivery);
     return next.effect;
   }
 
-  function scheduleHoldCheck(chat: string) {
+  function scheduleHoldCheck(delivery: VoiceDelivery) {
     clearHoldTimer();
-    holdTimer.current = window.setTimeout(() => apply({ kind: "held", at: performance.now() }, chat), HOLD_TO_TALK_MS);
+    holdTimer.current = window.setTimeout(
+      () => apply({ kind: "held", at: performance.now() }, delivery),
+      HOLD_TO_TALK_MS,
+    );
   }
 
-  if (!chatId) return null;
-  const chat = chatId;
+  if (!deliver) return null;
+  const delivery = deliver;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
     if (event.key === ESCAPE_KEY) {
-      const effect = apply({ kind: "escape" }, chat);
+      const effect = apply({ kind: "escape" }, delivery);
       if (effect === "none") return false;
       event.preventDefault();
       return true;
     }
     if (!isPlainSpace(event)) return false;
-    const effect = apply({ kind: "spaceDown", isRepeat: event.repeat, at: performance.now() }, chat);
+    const effect = apply({ kind: "spaceDown", isRepeat: event.repeat, at: performance.now() }, delivery);
     if (effect === "typeSpace") {
       if (phase.kind === "failed") setPhase(IDLE_PHASE);
-      scheduleHoldCheck(chat);
+      scheduleHoldCheck(delivery);
       return false;
     }
     if (SUPPRESSED_EFFECTS.includes(effect)) event.preventDefault();
@@ -137,12 +142,12 @@ export function useSpaceToTalk(chatId: string | undefined, onRecordingStarted: (
   function handleKeyUp(event: KeyboardEvent<HTMLTextAreaElement>) {
     if (event.key !== SPACE_KEY) return;
     clearHoldTimer();
-    apply({ kind: "spaceUp" }, chat);
+    apply({ kind: "spaceUp" }, delivery);
   }
 
   function handleBlur() {
     clearHoldTimer();
-    apply({ kind: "blur" }, chat);
+    apply({ kind: "blur" }, delivery);
   }
 
   return { phase, status, handleKeyDown, handleKeyUp, handleBlur };

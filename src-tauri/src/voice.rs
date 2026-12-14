@@ -122,6 +122,15 @@ impl VoiceRecorder {
     fn take(&self) -> Option<Recording> {
         locked(&self.recording).take()
     }
+
+    fn take_current(&self) -> AppResult<Recording> {
+        self.take().ok_or_else(|| AppError::Invalid(NOT_RECORDING.into()))
+    }
+}
+
+fn whisper_samples(recording: Recording) -> AppResult<Vec<f32>> {
+    let captured = recording.finish()?;
+    Ok(resample_to_whisper(&captured.mono, captured.sample_rate))
 }
 
 #[tauri::command]
@@ -152,10 +161,15 @@ pub async fn send_voice_recording(
     recorder: State<'_, VoiceRecorder>,
     chat_id: String,
 ) -> AppResult<Transcript> {
-    let recording = recorder.take().ok_or_else(|| AppError::Invalid(NOT_RECORDING.into()))?;
-    on_hive(&hive, move |hive| {
-        let captured = recording.finish()?;
-        hive.send_spoken_message(&chat_id, resample_to_whisper(&captured.mono, captured.sample_rate))
-    })
-    .await
+    let recording = recorder.take_current()?;
+    on_hive(&hive, move |hive| hive.send_spoken_message(&chat_id, whisper_samples(recording)?)).await
+}
+
+#[tauri::command]
+pub async fn transcribe_voice_recording(
+    hive: State<'_, Hive>,
+    recorder: State<'_, VoiceRecorder>,
+) -> AppResult<Transcript> {
+    let recording = recorder.take_current()?;
+    on_hive(&hive, move |hive| hive.transcribe_samples(whisper_samples(recording)?)).await
 }

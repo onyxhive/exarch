@@ -8,7 +8,7 @@ import type { PermissionMode } from "../permissionModes";
 import type { ImageAttachment, Project, Workspace } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
 import { useProjectFiles } from "../useProjectFiles";
-import { Composer, COMPOSER_PLACEHOLDER } from "./Composer";
+import { Composer, COMPOSER_PLACEHOLDER, type VoiceTarget } from "./Composer";
 import { OnyxMark } from "./OnyxMark";
 import { AgentPicker } from "./AgentPicker";
 import { CONTROL_CLASS, type AgentChoice } from "./ComposerControls";
@@ -39,6 +39,7 @@ interface NewChatProps {
 
 const CODEX_COMING = "Codex support coming next";
 const ADD_PROJECT_FIRST = "Add a project first";
+const PROMPT_VOICE: VoiceTarget = { kind: "prompt" };
 
 interface ProjectPickerProps {
   project: Project;
@@ -233,6 +234,7 @@ export function NewChat(props: NewChatProps) {
           agentControls={agentControls}
           footnote={footnote}
           sendBlockedReason={sendBlockedReason()}
+          voice={PROMPT_VOICE}
         />
       </div>
     </div>

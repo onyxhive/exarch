@@ -124,6 +124,7 @@ pub fn run() {
             voice::start_voice_recording,
             voice::cancel_voice_recording,
             voice::send_voice_recording,
+            voice::transcribe_voice_recording,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

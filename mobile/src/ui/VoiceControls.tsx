@@ -26,7 +26,15 @@ function useMicGestures(apply: (input: MicInput) => void) {
   return responder.current.panHandlers;
 }
 
-export function MicButton({ voice, isEnabled }: { voice: VoiceMessage; isEnabled: boolean }) {
+const SEND_LABEL = "Hold to record a voice message";
+
+interface MicButtonProps {
+  voice: VoiceMessage;
+  isEnabled: boolean;
+  label?: string;
+}
+
+export function MicButton({ voice, isEnabled, label = SEND_LABEL }: MicButtonProps) {
   const gestures = useMicGestures(voice.apply);
   const isRecording = voice.hold.phase === "recording";
   const acceptsTouches = isEnabled || isRecording;
@@ -36,7 +44,7 @@ export function MicButton({ voice, isEnabled }: { voice: VoiceMessage; isEnabled
       style={[styles.mic, isRecording && styles.micRecording, !isEnabled && styles.micDisabled]}
       accessible
       accessibilityRole="button"
-      accessibilityLabel="Hold to record a voice message"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: !isEnabled }}
     >
       <Icon name="mic" color={isRecording ? colors.window : colors.foreground} />
