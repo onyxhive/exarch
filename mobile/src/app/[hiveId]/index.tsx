@@ -1,8 +1,8 @@
-import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EMPTY_FEED } from "@desktop/feed";
-import { memo, useCallback, useEffect } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { STATUS_GROUPS, STATUS_LABEL, taskLabel } from "@desktop/status";
 import { toTask } from "@desktop/tasks";
 import type { Chat, Task, Workspace } from "@desktop/types";
@@ -18,6 +18,8 @@ import {
   type Scope,
   type SectionId,
 } from "@/hive/board";
+import { snippetOf } from "@/hive/chatSearch";
+import { useChatSearch, type ChatSearchResults } from "@/hive/chatSearchHooks";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { useSessionBoard, useWorkspaces } from "@/hive/sessionBoard";
 import { stableTasks } from "@/hive/stableTasks";
@@ -27,18 +29,20 @@ import { Dot } from "@/ui/Dot";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
+import { TextField } from "@/ui/TextField";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, SMALL_ICON_SIZE, space, STATUS_COLOR, STATUS_TEXT_COLOR, type } from "@/ui/theme";
 
 interface SessionCardProps {
   task: Task;
   projectName: string;
+  snippet?: string | null;
   onOpen: (chatId: string) => void;
 }
 
 const taskOf = stableTasks((chat: Chat, now: number) => toTask(chat, EMPTY_FEED, now));
 
-const SessionCard = memo(function SessionCard({ task, projectName, onOpen }: SessionCardProps) {
+const SessionCard = memo(function SessionCard({ task, projectName, snippet, onOpen }: SessionCardProps) {
   const statusLabel = STATUS_LABEL[task.status];
   return (
     <Pressable
@@ -78,9 +82,15 @@ const SessionCard = memo(function SessionCard({ task, projectName, onOpen }: Ses
           ) : null}
         </View>
       ) : null}
-      <Text style={styles.metaText} numberOfLines={1}>
-        {taskLabel(task)}
-      </Text>
+      {snippet ? (
+        <Text style={styles.snippet} numberOfLines={3}>
+          {snippet}
+        </Text>
+      ) : (
+        <Text style={styles.metaText} numberOfLines={1}>
+          {taskLabel(task)}
+        </Text>
+      )}
     </Pressable>
   );
 });
@@ -220,6 +230,54 @@ function ScopePicker({ workspaces, scope, onChange }: ScopePickerProps) {
   );
 }
 
+interface SearchResultsProps {
+  search: ChatSearchResults;
+  projectNames: Map<string, string>;
+  bottomInset: number;
+  onOpen: (chatId: string) => void;
+}
+
+function SearchResults({ search, projectNames, bottomInset, onOpen }: SearchResultsProps) {
+  const now = Date.now();
+  const hits = search.page?.hits ?? [];
+  const isFirstPageLoading = search.isLoading && hits.length === 0;
+  const emptyState = isFirstPageLoading ? (
+    <View style={styles.loading}>
+      <ActivityIndicator color={colors.mutedForeground} accessibilityLabel="Searching" />
+    </View>
+  ) : search.page ? (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>No matches</Text>
+      <Text style={styles.emptyBody}>Try other words from a title or a message.</Text>
+    </View>
+  ) : undefined;
+  return (
+    <FlatList
+      data={hits}
+      keyExtractor={(hit) => hit.chat.id}
+      contentContainerStyle={[styles.list, { paddingBottom: bottomInset + space.xl }]}
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      renderItem={({ item }) => (
+        <SessionCard
+          task={taskOf(item.chat, now)}
+          projectName={projectNames.get(item.chat.projectId) ?? ""}
+          snippet={snippetOf(item)}
+          onOpen={onOpen}
+        />
+      )}
+      onEndReached={search.loadMore}
+      onEndReachedThreshold={END_REACHED_THRESHOLD}
+      ListFooterComponent={
+        search.isLoading && hits.length > 0 ? (
+          <ActivityIndicator style={styles.footer} color={colors.mutedForeground} accessibilityLabel="Loading more" />
+        ) : undefined
+      }
+      ListEmptyComponent={emptyState}
+    />
+  );
+}
+
 function Sessions({ hive, client, connectionId }: HiveConnection) {
   const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
@@ -228,6 +286,8 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
     client,
   );
   const workspaces = useWorkspaces(connectionId, client);
+  const [query, setQuery] = useState("");
+  const search = useChatSearch(client, query, status === "online");
   const projectNames = projectNamesOf(workspaces.workspaces);
   const sections = boardSectionsOf(board, fetchingSections, Date.now());
   const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
@@ -273,39 +333,55 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
       />
       <Banner
         status={status}
-        error={error ?? workspaces.error}
+        error={error ?? workspaces.error ?? search.error}
         isShowingSaved={isShowingSaved}
         onEditHive={() => router.push({ pathname: "/hive-form", params: { hiveId: hive.id, advanced: "open" } })}
       />
-      <SectionList
-        sections={sections}
-        keyExtractor={(task) => task.id}
-        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xl }]}
-        stickySectionHeadersEnabled={false}
-        ListHeaderComponent={
-          <ScopePicker workspaces={workspaces.workspaces ?? []} scope={board.scope} onChange={changeScope} />
-        }
-        renderSectionHeader={({ section }) => (
-          <SectionHeader section={section} onToggle={() => toggleSection(section.id)} />
-        )}
-        renderSectionFooter={({ section }) =>
-          section.isFetching ? (
-            <ActivityIndicator style={styles.footer} color={colors.mutedForeground} accessibilityLabel="Loading more" />
-          ) : section.isExpanded && section.hasMore ? (
-            <Button label="Show more" style={styles.footer} onPress={() => loadMore(section.id)} />
-          ) : null
-        }
-        renderItem={({ item }) => (
-          <SessionCard
-            task={item}
-            projectName={projectNames.get(item.projectId) ?? ""}
-            onOpen={openSession}
-          />
-        )}
-        onEndReached={loadMoreAtTheEnd}
-        onEndReachedThreshold={END_REACHED_THRESHOLD}
-        ListEmptyComponent={emptyState}
-      />
+      <View style={styles.searchBar}>
+        <TextField
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Search sessions"
+          accessibilityLabel="Search sessions"
+          returnKeyType="search"
+          clearButtonMode="while-editing"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+      </View>
+      {search.text !== "" ? (
+        <SearchResults search={search} projectNames={projectNames} bottomInset={insets.bottom} onOpen={openSession} />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(task) => task.id}
+          contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xl }]}
+          stickySectionHeadersEnabled={false}
+          ListHeaderComponent={
+            <ScopePicker workspaces={workspaces.workspaces ?? []} scope={board.scope} onChange={changeScope} />
+          }
+          renderSectionHeader={({ section }) => (
+            <SectionHeader section={section} onToggle={() => toggleSection(section.id)} />
+          )}
+          renderSectionFooter={({ section }) =>
+            section.isFetching ? (
+              <ActivityIndicator
+                style={styles.footer}
+                color={colors.mutedForeground}
+                accessibilityLabel="Loading more"
+              />
+            ) : section.isExpanded && section.hasMore ? (
+              <Button label="Show more" style={styles.footer} onPress={() => loadMore(section.id)} />
+            ) : null
+          }
+          renderItem={({ item }) => (
+            <SessionCard task={item} projectName={projectNames.get(item.projectId) ?? ""} onOpen={openSession} />
+          )}
+          onEndReached={loadMoreAtTheEnd}
+          onEndReachedThreshold={END_REACHED_THRESHOLD}
+          ListEmptyComponent={emptyState}
+        />
+      )}
     </>
   );
 }
@@ -342,6 +418,8 @@ const styles = StyleSheet.create({
   metaItem: { flexShrink: 1, flexDirection: "row", alignItems: "center", gap: space.xs },
   branch: { flexShrink: 2 },
   metaText: { flexShrink: 1, ...type.label, color: colors.secondaryLabel },
+  snippet: { ...type.label, color: colors.mutedForeground },
+  searchBar: { paddingHorizontal: space.lg, paddingTop: space.sm },
   empty: { flex: 1, justifyContent: "center", gap: space.sm, paddingBottom: space.xl * 3 },
   emptyTitle: { ...type.title, color: colors.foreground, fontWeight: "600" },
   emptyBody: { ...type.body, color: colors.mutedForeground },
