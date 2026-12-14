@@ -15,6 +15,7 @@ use hive_core::runtime::{PermissionAnswer, PermissionDecision};
 use hive_core::schedules::{Schedule, ScheduleDraft};
 use hive_core::scripts::ProjectScript;
 use hive_core::session_worktrees::SessionWorktree;
+use hive_core::spending::UsageCosts;
 use hive_core::subagents::Subagent;
 use hive_core::tags::{ColorTone, Tag};
 use hive_core::usage::UsageReport;
@@ -237,6 +238,11 @@ pub async fn plan_usage(hive: State<'_, Hive>, command: AgentCommand) -> AppResu
 #[tauri::command]
 pub async fn refresh_plan_usage(hive: State<'_, Hive>, command: AgentCommand) -> AppResult<UsageReport> {
     on_hive(&hive, move |hive| hive.refresh_plan_usage(command)).await
+}
+
+#[tauri::command]
+pub async fn usage_costs(hive: State<'_, Hive>) -> AppResult<UsageCosts> {
+    on_hive(&hive, Hive::usage_costs).await
 }
 
 #[tauri::command]

@@ -6,9 +6,14 @@ mod remote;
 mod theme;
 mod voice;
 
+use std::thread;
+use std::time::Duration;
+
 use hive_core::hive::Hive;
 use remote::RemoteAccess;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
+
+const RESTART_GRACE: Duration = Duration::from_secs(1);
 
 fn open_hive(app: &tauri::App) -> Result<Hive, Box<dyn std::error::Error>> {
     let hive = Hive::open(&app.path().app_data_dir()?)?;
@@ -19,6 +24,16 @@ fn open_hive(app: &tauri::App) -> Result<Hive, Box<dyn std::error::Error>> {
 fn forward_events_to_window(app: AppHandle, hive: &Hive) {
     hive.events().subscribe(move |event| {
         let _ = app.emit(event.name, &event.payload);
+    });
+}
+
+fn relaunch_on_restart_request(app: AppHandle, hive: &Hive) {
+    hive.on_restart_request(move || {
+        let app = app.clone();
+        thread::spawn(move || {
+            thread::sleep(RESTART_GRACE);
+            app.restart();
+        });
     });
 }
 
@@ -48,6 +63,7 @@ pub fn run() {
         .setup(|app| {
             let hive = open_hive(app)?;
             forward_events_to_window(app.handle().clone(), &hive);
+            relaunch_on_restart_request(app.handle().clone(), &hive);
             hive.start_reaper();
             hive.start_search_indexer();
             hive.start_scheduler();
@@ -95,6 +111,7 @@ pub fn run() {
             commands::discover_capabilities,
             commands::plan_usage,
             commands::refresh_plan_usage,
+            commands::usage_costs,
             commands::load_chat_history,
             commands::list_project_files,
             commands::git_status,
