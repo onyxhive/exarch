@@ -21,6 +21,13 @@ import {
   type ChatCounts,
   type SectionId,
 } from "./board.ts";
+import {
+  hasActiveSectionsInSync,
+  isBoardSnapshot,
+  savedBoard,
+  unloadedExpandedSections,
+  withChanges,
+} from "./boardCache.ts";
 
 function chat(id: string, state: TaskStatus, updatedAt: number, overrides: Partial<Chat> = {}): Chat {
   return {
@@ -180,4 +187,56 @@ test("falls back to a wider scope when the workspace or project disappears", () 
   assert.deepEqual(scopeWithin({ workspaceId: "w1", projectId: "p1" }, workspaces), { workspaceId: "w1", projectId: "p1" });
   assert.deepEqual(scopeWithin({ workspaceId: "w1", projectId: "gone" }, workspaces), { workspaceId: "w1", projectId: null });
   assert.deepEqual(scopeWithin({ workspaceId: "gone", projectId: null }, workspaces), EVERYWHERE);
+});
+
+function doneChats(count: number): Chat[] {
+  return Array.from({ length: count }, (_, index) => chat(`d${index}`, "done", 100 - index));
+}
+
+test("saves active sections whole and only the first page of an expanded finished section", () => {
+  let board = withExpanded(loadedBoard(), "done", true);
+  board = withFirstPage(board, "done", { chats: doneChats(30), nextCursor: "c1" });
+  board = withPageAppended(board, "done", { chats: doneChats(45).slice(30), nextCursor: "c2" });
+  board = withFirstPage(board, "failed", { chats: [chat("f1", "failed", 1)], nextCursor: null });
+  const saved = savedBoard(board);
+  assert.deepEqual(idsIn(saved, "running"), ["run"]);
+  assert.equal(saved.sections.waiting.isLoaded, true);
+  assert.deepEqual(idsIn(saved, "done"), doneChats(30).map((candidate) => candidate.id));
+  assert.deepEqual([saved.sections.done.isLoaded, saved.sections.done.nextCursor], [false, null]);
+  assert.deepEqual(idsIn(saved, "failed"), []);
+  assert.deepEqual(unloadedExpandedSections(saved), ["done"]);
+});
+
+test("accepts a saved board read back from storage and refuses anything else", () => {
+  const snapshot = { board: savedBoard(loadedBoard()), syncedAt: 42 };
+  assert.equal(isBoardSnapshot(JSON.parse(JSON.stringify(snapshot))), true);
+  assert.equal(isBoardSnapshot({ board: { scope: EVERYWHERE }, syncedAt: 1 }), false);
+  assert.equal(isBoardSnapshot({ ...snapshot, syncedAt: "soon" }), false);
+  assert.equal(isBoardSnapshot(null), false);
+});
+
+test("replaces a saved first page wholesale when the fresh first page arrives", () => {
+  const saved = savedBoard(withFirstPage(withExpanded(loadedBoard(), "done", true), "done", {
+    chats: doneChats(3),
+    nextCursor: "old",
+  }));
+  const board = withFirstPage(saved, "done", { chats: [chat("new", "done", 200), ...doneChats(1)], nextCursor: "c1" });
+  assert.deepEqual(idsIn(board, "done"), ["new", "d0"]);
+  assert.deepEqual([board.sections.done.isLoaded, board.sections.done.nextCursor], [true, "c1"]);
+});
+
+test("catches a saved board up with changed chats and fresh counts", () => {
+  const saved = savedBoard(loadedBoard());
+  const changes = [chat("ask", "running", 30), chat("fresh", "permission", 31)];
+  const caughtUp = withCounts(withChanges(saved, changes), counts({ permission: 1, running: 2, done: 40 }));
+  assert.deepEqual(idsIn(caughtUp, "waiting"), ["fresh"]);
+  assert.deepEqual(idsIn(caughtUp, "running"), ["ask", "run"]);
+  assert.equal(hasActiveSectionsInSync(caughtUp), true);
+});
+
+test("notices when saved active sections disagree with the counts after catching up", () => {
+  const saved = savedBoard(loadedBoard());
+  const removedElsewhere = withCounts(saved, counts({ question: 1, running: 0 }));
+  assert.equal(hasActiveSectionsInSync(removedElsewhere), false);
+  assert.equal(hasActiveSectionsInSync(emptyBoard(EVERYWHERE)), false);
 });

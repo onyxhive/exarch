@@ -35,6 +35,7 @@ export const EVERYWHERE: Scope = { workspaceId: null, projectId: null };
 export const SECTION_IDS: readonly SectionId[] = ["waiting", "running", "failed", "done"];
 export const ACTIVE_SECTION_IDS: readonly SectionId[] = ["waiting", "running"];
 export const FINISHED_SECTION_IDS: readonly SectionId[] = ["failed", "done"];
+export const FINISHED_PAGE_LIMIT = 30;
 
 const NO_COUNTS: ChatCounts = { permission: 0, question: 0, review: 0, running: 0, failed: 0, done: 0 };
 
@@ -139,7 +140,8 @@ export function withSectionLoaded(board: Board, id: SectionId, page: ChatPage): 
 
 export function withFirstPage(board: Board, id: SectionId, page: ChatPage): Board {
   const oldestOnPage = page.chats.at(-1);
-  if (page.nextCursor === null || !oldestOnPage) return withSectionLoaded(board, id, page);
+  const hasOlderPages = page.nextCursor !== null && board.sections[id].isLoaded;
+  if (!hasOlderPages || !oldestOnPage) return withSectionLoaded(board, id, page);
   const sections = withoutChats(board.sections, new Set(page.chats.map((chat) => chat.id)));
   const older = sections[id].chats.filter((chat) => orderOf(id)(chat, oldestOnPage) > 0);
   const nextCursor = older.length > 0 ? sections[id].nextCursor : page.nextCursor;
