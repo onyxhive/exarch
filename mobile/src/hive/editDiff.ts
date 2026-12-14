@@ -147,7 +147,8 @@ export function fileEditsOf(steps: readonly EditedStep[]): FileEdits[] {
     const known = byPath.get(path) ?? { path, ...pathParts(path), added: 0, removed: 0, hunks: [], isClipped: false };
     const hunks = [...known.hunks, ...hunksOfEdits(step.edits)];
     const isClipped = known.isClipped || step.edits.some((edit) => edit.isClipped);
-    byPath.set(path, { ...known, hunks, isClipped, added: countOf(hunks, "addition"), removed: countOf(hunks, "deletion") });
+    const counts = { added: countOf(hunks, "addition"), removed: countOf(hunks, "deletion") };
+    byPath.set(path, { ...known, ...counts, hunks, isClipped });
   }
   return [...byPath.values()];
 }
