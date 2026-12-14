@@ -134,6 +134,11 @@ function liveStepIdIn(task: Task): string | null {
   return live?.id ?? null;
 }
 
+function liveStepIdWithin(item: FeedItem, liveStepId: string | null): string | null {
+  if (item.kind !== "steps") return null;
+  return item.steps.some((step) => step.id === liveStepId) ? liveStepId : null;
+}
+
 export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }: ChatViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const isFollowingRef = useRef(true);
@@ -261,7 +266,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                   <FeedItemView
                     key={block.key}
                     item={block.item}
-                    liveStepId={liveStepId}
+                    liveStepId={liveStepIdWithin(block.item, liveStepId)}
                     isTurnReply={turnReplies.has(block.index)}
                   />
                 );
