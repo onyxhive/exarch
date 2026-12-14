@@ -1,9 +1,10 @@
+use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
+use axum::extract::{ConnectInfo, State};
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
 use axum::response::Response;
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{self, Instant};
 
+use crate::identity::IdentityGate;
 use crate::token::{stored_token, tokens_match};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
@@ -48,6 +50,12 @@ pub(crate) struct ServerState {
     pub hello: Utf8Bytes,
     pub events: broadcast::Sender<Utf8Bytes>,
     pub heartbeat: Duration,
+    pub identity: IdentityGate,
+}
+
+enum Admission {
+    Token(String),
+    Identity,
 }
 
 enum Pulse {
@@ -62,14 +70,27 @@ struct Call {
     args: Value,
 }
 
-pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let token = presented_token(&headers).filter(|token| is_current_token(&state.data_dir, token)).map(str::to_string);
+pub(crate) async fn upgrade(
+    State(state): State<ServerState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let admission = admission(&state, &headers, peer.ip()).await;
     ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
-        let Some(token) = token else {
+        let Some(admission) = admission else {
             return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await;
         };
-        serve_client(socket, state, token).await
+        serve_client(socket, state, admission).await
     })
+}
+
+async fn admission(state: &ServerState, headers: &HeaderMap, peer: IpAddr) -> Option<Admission> {
+    let token = presented_token(headers).filter(|token| is_current_token(&state.data_dir, token)).map(str::to_string);
+    if let Some(token) = token {
+        return Some(Admission::Token(token));
+    }
+    state.identity.admits(peer).await.then_some(Admission::Identity)
 }
 
 fn presented_token(headers: &HeaderMap) -> Option<&str> {
@@ -80,8 +101,15 @@ fn is_current_token(data_dir: &Path, presented: &str) -> bool {
     stored_token(data_dir).is_some_and(|stored| tokens_match(presented, &stored))
 }
 
-fn pulse(state: &ServerState, token: &str, last_heard: Instant) -> Pulse {
-    if !is_current_token(&state.data_dir, token) {
+fn is_revoked(data_dir: &Path, admission: &Admission) -> bool {
+    match admission {
+        Admission::Token(token) => !is_current_token(data_dir, token),
+        Admission::Identity => false,
+    }
+}
+
+fn pulse(state: &ServerState, admission: &Admission, last_heard: Instant) -> Pulse {
+    if is_revoked(&state.data_dir, admission) {
         return Pulse::Revoked;
     }
     if last_heard.elapsed() >= state.heartbeat * HEARTBEATS_BEFORE_IDLE {
@@ -95,7 +123,7 @@ async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
-async fn serve_client(mut socket: WebSocket, state: ServerState, token: String) {
+async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admission) {
     let mut events = state.events.subscribe();
     let (replier, mut replies) = mpsc::channel::<Utf8Bytes>(REPLY_BACKLOG);
     let mut heartbeat = time::interval_at(Instant::now() + state.heartbeat, state.heartbeat);
@@ -121,7 +149,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, token: String) 
                 Ok(event) => Message::Text(event),
                 Err(_) => return close(socket, RESYNC_CLOSE_CODE, RESYNC_REASON).await,
             },
-            _ = heartbeat.tick() => match pulse(&state, &token, last_heard) {
+            _ = heartbeat.tick() => match pulse(&state, &admission, last_heard) {
                 Pulse::Alive => Message::Ping(Bytes::new()),
                 Pulse::Silent => return,
                 Pulse::Revoked => return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await,

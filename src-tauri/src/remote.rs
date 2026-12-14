@@ -7,7 +7,9 @@ use std::time::Duration;
 use hive_core::error::AppResult;
 use hive_core::hive::Hive;
 use hive_core::settings::REMOTE_ACCESS_SETTING;
-use hive_server::{DEFAULT_PORT, HEARTBEAT, ServerHandle, remote_token, tailscale_ipv4};
+use hive_server::{
+    DEFAULT_PORT, HEARTBEAT, ServerHandle, ServerOptions, TailnetNode, remote_token, tailnet_node, tailscale_ipv4,
+};
 use serde::Serialize;
 use tauri::State;
 
@@ -19,6 +21,7 @@ const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct Remote {
     server: Option<ServerHandle>,
+    tailnet: Option<TailnetNode>,
     error: Option<String>,
 }
 
@@ -30,6 +33,8 @@ pub struct RemoteAccess(Arc<Mutex<Remote>>);
 pub struct RemoteStatus {
     is_enabled: bool,
     address: Option<String>,
+    machine_name: Option<String>,
+    owner_login: Option<String>,
     token: Option<String>,
     error: Option<String>,
 }
@@ -38,15 +43,18 @@ fn is_enabled(hive: &Hive) -> AppResult<bool> {
     Ok(hive.stored_setting(REMOTE_ACCESS_SETTING)?.as_deref() == Some(ENABLED))
 }
 
-fn launched(hive: &Hive) -> io::Result<ServerHandle> {
+fn launched(hive: &Hive) -> io::Result<Remote> {
     let address = SocketAddr::new(IpAddr::V4(tailscale_ipv4()?), DEFAULT_PORT);
-    hive_server::start(hive.clone(), address, HEARTBEAT)
+    let tailnet = tailnet_node().ok();
+    let allowed_logins = tailnet.as_ref().and_then(|node| node.owner_login.clone()).into_iter().collect();
+    let server = hive_server::start(hive.clone(), ServerOptions { address, heartbeat: HEARTBEAT, allowed_logins })?;
+    Ok(Remote { server: Some(server), tailnet, error: None })
 }
 
 fn relaunch(remote: &mut Remote, hive: &Hive) {
     remote.server = None;
     match launched(hive) {
-        Ok(server) => *remote = Remote { server: Some(server), error: None },
+        Ok(launched) => *remote = launched,
         Err(error) => remote.error = Some(error.to_string()),
     }
 }
@@ -96,7 +104,15 @@ impl RemoteAccess {
         let remote = self.locked();
         let address = remote.server.as_ref().map(ServerHandle::socket_url);
         let token = if address.is_some() { Some(remote_token(hive.data_dir())?) } else { None };
-        Ok(RemoteStatus { is_enabled, address, token, error: remote.error.clone() })
+        let tailnet = remote.server.as_ref().and(remote.tailnet.as_ref());
+        Ok(RemoteStatus {
+            is_enabled,
+            address,
+            machine_name: tailnet.and_then(|node| node.magic_dns_name.clone()),
+            owner_login: tailnet.and_then(|node| node.owner_login.clone()),
+            token,
+            error: remote.error.clone(),
+        })
     }
 }
 
@@ -157,6 +173,7 @@ mod tests {
         let status = remote.status(&hive).unwrap();
         assert!(!status.is_enabled);
         assert_eq!((status.address, status.token, status.error), (None, None, None));
+        assert_eq!((status.machine_name, status.owner_login), (None, None));
         assert!(!remote.is_running());
         hive.shutdown();
     }

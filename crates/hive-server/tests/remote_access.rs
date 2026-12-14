@@ -1,10 +1,11 @@
+use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use hive_core::Hive;
-use hive_server::{HEARTBEAT, ServerHandle, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token};
+use hive_server::{HEARTBEAT, ServerHandle, ServerOptions, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token};
 use serde_json::{Value, json};
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -25,11 +26,19 @@ fn scratch_dir(label: &str) -> PathBuf {
 }
 
 fn started_server(label: &str, heartbeat: Duration) -> (Hive, ServerHandle, String) {
+    started_server_allowing(label, heartbeat, BTreeSet::new())
+}
+
+fn started_server_allowing(
+    label: &str,
+    heartbeat: Duration,
+    allowed_logins: BTreeSet<String>,
+) -> (Hive, ServerHandle, String) {
     let folder = scratch_dir(label);
     let hive = Hive::open(&folder).unwrap();
     let token = remote_token(&folder).unwrap();
     let address: SocketAddr = LOOPBACK.parse().unwrap();
-    let server = hive_server::start(hive.clone(), address, heartbeat).unwrap();
+    let server = hive_server::start(hive.clone(), ServerOptions { address, heartbeat, allowed_logins }).unwrap();
     (hive, server, token)
 }
 
@@ -151,6 +160,20 @@ async fn drops_a_phone_that_stops_answering_pings() {
 
     tokio::time::sleep(QUICK_HEARTBEAT * 6).await;
     assert!(has_ended(&mut phone).await);
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
+async fn a_peer_tailscale_cannot_vouch_for_still_needs_the_token() {
+    let allowed = BTreeSet::from([String::from("owner@example.com")]);
+    let (hive, server, token) = started_server_allowing("identity", HEARTBEAT, allowed);
+
+    let (mut anonymous, _) = tokio_tungstenite::connect_async(server.socket_url()).await.unwrap();
+    assert_eq!(next_close_code(&mut anonymous).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+    let mut paired = connect(&server, &token).await;
+    assert_eq!(next_json(&mut paired).await["type"], "hello");
 
     server.stop();
     hive.shutdown();

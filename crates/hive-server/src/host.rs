@@ -1,12 +1,16 @@
 use std::io;
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr};
 use std::process::Command;
 use std::time::Duration;
 
 use hive_core::subprocess::{self, Limits};
 
+use crate::identity::{TailnetNode, tailnet_node_of};
+
 pub const DEFAULT_PORT: u16 = 7878;
 const QUICK_LIMITS: Limits = Limits { timeout: Duration::from_secs(5), max_output: 4096, label: "host lookup" };
+const TAILSCALE_LIMITS: Limits =
+    Limits { timeout: Duration::from_secs(3), max_output: 256 * 1024, label: "tailscale lookup" };
 const TAILSCALE_PROGRAMS: [&str; 4] = [
     "tailscale",
     "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
@@ -29,6 +33,23 @@ pub fn tailscale_ipv4() -> io::Result<Ipv4Addr> {
         .iter()
         .find_map(|program| first_line_of(Command::new(program).args(["ip", "-4"]))?.parse().ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))
+}
+
+fn tailscale_answer(args: &[&str]) -> Option<String> {
+    TAILSCALE_PROGRAMS.iter().find_map(|program| {
+        let output = subprocess::run(Command::new(program).args(args), TAILSCALE_LIMITS).ok()?;
+        (output.is_success && !output.is_truncated).then_some(output.stdout)
+    })
+}
+
+pub(crate) fn whois_json(peer: IpAddr) -> Option<String> {
+    tailscale_answer(&["whois", "--json", &peer.to_string()])
+}
+
+pub fn tailnet_node() -> io::Result<TailnetNode> {
+    let status = tailscale_answer(&["status", "--json", "--peers=false"])
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))?;
+    tailnet_node_of(&status).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 pub(crate) fn machine_name() -> String {
