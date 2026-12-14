@@ -23,7 +23,10 @@ pub const STRIPPED_ENV: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "CLAUDE_CONFIG_DIR",
 ];
+#[cfg(target_os = "macos")]
 const FALLBACK_SHELL: &str = "/bin/zsh";
+#[cfg(not(target_os = "macos"))]
+const FALLBACK_SHELL: &str = "/bin/sh";
 pub const DEFAULT_MODEL: &str = "default";
 const GRACE_PERIOD: Duration = Duration::from_secs(3);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
