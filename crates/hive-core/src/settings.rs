@@ -15,6 +15,7 @@ const BRANCH_PREFIX_SYMBOLS: [char; 4] = ['-', '_', '.', '/'];
 pub const COLOR_SCHEME_SETTING: &str = "colorScheme";
 pub const BRANCH_PREFIX_SETTING: &str = "worktreeBranchPrefix";
 pub const START_FROM_REMOTE_SETTING: &str = "worktreesStartFromRemote";
+pub const REMOTE_ACCESS_SETTING: &str = "remoteAccess";
 const PERMISSION_MODE_SETTING: &str = "permissionMode";
 const TOGGLE_VALUES: &[&str] = &["true", "false"];
 const CHOICES: &[(&str, &[&str])] = &[
@@ -28,6 +29,7 @@ const CHOICES: &[(&str, &[&str])] = &[
     ("inAppNotifications", TOGGLE_VALUES),
     (WORK_IN_WORKTREES_SETTING, TOGGLE_VALUES),
     (START_FROM_REMOTE_SETTING, TOGGLE_VALUES),
+    (REMOTE_ACCESS_SETTING, TOGGLE_VALUES),
     (PERMISSION_MODE_SETTING, &["default", "acceptEdits", "auto", "plan", "bypassPermissions"]),
 ];
 

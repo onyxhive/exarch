@@ -2,9 +2,11 @@ mod background;
 mod commands;
 mod desktop;
 mod editors;
+mod remote;
 mod theme;
 
 use hive_core::hive::Hive;
+use remote::RemoteAccess;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 fn open_hive(app: &tauri::App) -> Result<Hive, Box<dyn std::error::Error>> {
@@ -19,6 +21,22 @@ fn forward_events_to_window(app: AppHandle, hive: &Hive) {
     });
 }
 
+fn resume_remote_access(app: &tauri::App, hive: &Hive) {
+    let remote = RemoteAccess::default();
+    app.manage(remote.clone());
+    let hive = hive.clone();
+    tauri::async_runtime::spawn_blocking(move || remote.start_if_enabled(&hive));
+}
+
+fn shut_down(app: &AppHandle) {
+    if let Some(remote) = app.try_state::<RemoteAccess>() {
+        remote.stop();
+    }
+    if let Some(hive) = app.try_state::<Hive>() {
+        hive.shutdown();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -28,6 +46,7 @@ pub fn run() {
             let hive = open_hive(app)?;
             forward_events_to_window(app.handle().clone(), &hive);
             hive.start_reaper();
+            resume_remote_access(app, &hive);
             app.manage(hive);
             Ok(())
         })
@@ -92,14 +111,15 @@ pub fn run() {
             commands::terminal_close,
             commands::list_dir,
             commands::read_file,
+            remote::remote_status,
+            remote::set_remote_enabled,
+            remote::rotate_remote_token,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
-            if let RunEvent::Exit = event
-                && let Some(hive) = app.try_state::<Hive>()
-            {
-                hive.shutdown();
+            if let RunEvent::Exit = event {
+                shut_down(app);
             }
         });
 }

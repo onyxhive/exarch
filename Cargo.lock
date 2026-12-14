@@ -2483,6 +2483,7 @@ version = "0.10.0"
 dependencies = [
  "dirs",
  "hive-core",
+ "hive-server",
  "serde",
  "serde_json",
  "tauri",
