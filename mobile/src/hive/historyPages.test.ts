@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatFeed } from "@desktop/feed";
 import type { FeedItem } from "@desktop/types";
-import { lacksHistoryPages, OlderPages, withOlderItems, type OlderPageRequest } from "./historyPages.ts";
+import { lacksCommand, OlderPages, withOlderItems, type OlderPageRequest } from "./historyPages.ts";
 
 function note(id: string): FeedItem {
   return { id, kind: "note", text: id };
@@ -34,10 +34,10 @@ test("puts an older page before the loaded items and keeps the live state", () =
 });
 
 test("falls back to the full history only when the hive lacks paging", () => {
-  assert.equal(lacksHistoryPages(new Error("not allowed remotely")), true);
-  assert.equal(lacksHistoryPages(new Error("unknown command: load_chat_history_page")), true);
-  assert.equal(lacksHistoryPages(new Error("chat not found")), false);
-  assert.equal(lacksHistoryPages(new Error("The hive is offline")), false);
+  assert.equal(lacksCommand(new Error("not allowed remotely")), true);
+  assert.equal(lacksCommand(new Error("unknown command: load_chat_history_page")), true);
+  assert.equal(lacksCommand(new Error("chat not found")), false);
+  assert.equal(lacksCommand(new Error("The hive is offline")), false);
 });
 
 test("asks for one older page at a time until the start of the chat", () => {

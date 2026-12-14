@@ -20,7 +20,7 @@ export function wholeHistory(events: LineEvent[]): HistoryPage {
   return { events, beforeCursor: null };
 }
 
-export function lacksHistoryPages(failure: unknown): boolean {
+export function lacksCommand(failure: unknown): boolean {
   const message = failure instanceof Error ? failure.message : String(failure);
   return MISSING_COMMAND_MESSAGES.some((missing) => message.startsWith(missing));
 }
