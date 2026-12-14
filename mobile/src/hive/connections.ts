@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
 import { useSavedHives, type SavedHive } from "./savedHives";
@@ -98,4 +98,25 @@ export function useHiveQuery<T>(client: HiveClient, cmd: string, args: Record<st
   }, [client, cmd, argsKey, status]);
 
   return { data, error, setData };
+}
+
+export function useHiveAction() {
+  const [isBusy, setIsBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = useCallback(async (work: () => Promise<void>) => {
+    setIsBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (failure) {
+      setError(errorMessage(failure));
+    } finally {
+      setIsBusy(false);
+    }
+  }, []);
+
+  const clearError = useCallback(() => setError(null), []);
+
+  return { isBusy, error, run, clearError };
 }
