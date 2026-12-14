@@ -4,6 +4,7 @@ import type { ColorTone } from "./colorTones";
 import type { GitTarget } from "./gitApi";
 import type { PermissionMode } from "./permissionModes";
 import type { UsageReport } from "./planUsage";
+import type { PresetDraft, SessionPreset } from "./presets";
 import type {
   Chat,
   ImageAttachment,
@@ -73,6 +74,10 @@ export const api = {
     invoke<void>("set_workspace_logo", { workspaceId, logo }),
   addProject: (workspaceId: string) => invoke<Project | null>("add_project", { workspaceId }),
   removeProject: (projectId: string) => invoke<void>("remove_project", { projectId }),
+  listPresets: () => invoke<SessionPreset[]>("list_presets"),
+  createPreset: (draft: PresetDraft) => invoke<SessionPreset>("create_preset", { draft }),
+  renamePreset: (presetId: string, name: string) => invoke<SessionPreset>("rename_preset", { presetId, name }),
+  deletePreset: (presetId: string) => invoke<void>("delete_preset", { presetId }),
   listTags: () => invoke<Tag[]>("list_tags"),
   createTag: (name: string, color: ColorTone) => invoke<Tag>("create_tag", { name, color }),
   setTagColor: (tagId: string, color: ColorTone) => invoke<void>("set_tag_color", { tagId, color }),

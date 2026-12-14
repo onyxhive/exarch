@@ -5,12 +5,16 @@ import { CODEX_COMMAND, DEFAULT_EFFORT, DEFAULT_MODEL } from "../agentOptions";
 import { MAIN_AGENT, pickAgent } from "../agentTypes";
 import { newChatDraftKey } from "../composerDrafts";
 import type { PermissionMode } from "../permissionModes";
+import { api } from "../api";
+import type { SessionPreset } from "../presets";
 import type { ImageAttachment, Project, Workspace } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
+import { usePresets } from "../usePresets";
 import { useProjectFiles } from "../useProjectFiles";
 import { Composer, COMPOSER_PLACEHOLDER, type VoiceTarget } from "./Composer";
 import { OnyxMark } from "./OnyxMark";
 import { AgentPicker } from "./AgentPicker";
+import { PresetPicker } from "./PresetPicker";
 import { CONTROL_CLASS, type AgentChoice } from "./ComposerControls";
 import { cn, MENU_ITEM, MENU_POPUP, MenuLabel, MenuSeparator, OUTLINE_BUTTON } from "./ui";
 import { usePopup } from "./usePopup";
@@ -40,6 +44,7 @@ interface NewChatProps {
 const CODEX_COMING = "Codex support coming next";
 const ADD_PROJECT_FIRST = "Add a project first";
 const PROMPT_VOICE: VoiceTarget = { kind: "prompt" };
+const CLAUDE_PROVIDER = "Claude Code";
 
 interface ProjectPickerProps {
   project: Project;
@@ -111,6 +116,8 @@ export function NewChat(props: NewChatProps) {
   const [fastMode, setFastMode] = useState(false);
   const [ultracode, setUltracode] = useState(false);
   const [preferredAgent, setPreferredAgent] = useState(MAIN_AGENT);
+  const { presets, error: presetProblem } = usePresets();
+  const workspacePresets = presets.filter((preset) => preset.workspaceId === workspace.id);
 
   const project = workspace.projects.find((candidate) => candidate.id === projectId) ?? workspace.projects[0];
   const isCodex = choice.provider === "Codex";
@@ -143,6 +150,26 @@ export function NewChat(props: NewChatProps) {
     onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
   }
 
+  function applyPreset({ projectId: presetProjectId, options }: SessionPreset) {
+    onPickProject(presetProjectId);
+    setChoice({ provider: CLAUDE_PROVIDER, command: options.command, model: options.model, effort: options.effort });
+    pickPermissionMode(options.permissionMode);
+    setFastMode(options.fastMode);
+    setUltracode(options.ultracode);
+    setPreferredAgent(options.agent || MAIN_AGENT);
+  }
+
+  function startPreset(preset: SessionPreset) {
+    const text = preset.prompt ?? "";
+    onStart({ ...preset.options, provider: CLAUDE_PROVIDER, text, attachments: [], projectId: preset.projectId });
+  }
+
+  async function savePreset(name: string) {
+    if (!project) return;
+    const options = { command, model, effort, permissionMode, fastMode, ultracode, agent };
+    await api.createPreset({ name, projectId: project.id, options, prompt: null });
+  }
+
   function sendBlockedReason(): string | undefined {
     if (!project) return ADD_PROJECT_FIRST;
     if (isCodex) return CODEX_COMING;
@@ -157,6 +184,15 @@ export function NewChat(props: NewChatProps) {
           projects={workspace.projects}
           onPick={onPickProject}
           onAddProject={onAddProject}
+        />
+      )}
+      {project && (
+        <PresetPicker
+          presets={workspacePresets}
+          problem={presetProblem}
+          onApply={applyPreset}
+          onStart={startPreset}
+          onSave={savePreset}
         />
       )}
     </>
