@@ -3,7 +3,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::process::Command;
 use std::time::Duration;
 
-use hive_core::subprocess::{self, Limits};
+use hive_core::error::{AppError, AppResult};
+use hive_core::subprocess::{self, Limits, Output};
 
 use crate::identity::{TailnetNode, tailnet_node_of};
 use crate::machines::{Machine, machines_of};
@@ -36,11 +37,18 @@ pub fn tailscale_ipv4() -> io::Result<Ipv4Addr> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))
 }
 
-fn tailscale_answer(args: &[&str]) -> Option<String> {
+fn first_installed_tailscale_run(args: &[&str]) -> Option<AppResult<Output>> {
     TAILSCALE_PROGRAMS.iter().find_map(|program| {
-        let output = subprocess::run(Command::new(program).args(args), TAILSCALE_LIMITS).ok()?;
-        (output.is_success && !output.is_truncated).then_some(output.stdout)
+        match subprocess::run(Command::new(program).args(args), TAILSCALE_LIMITS) {
+            Err(AppError::Io(_)) => None,
+            outcome => Some(outcome),
+        }
     })
+}
+
+fn tailscale_answer(args: &[&str]) -> Option<String> {
+    let output = first_installed_tailscale_run(args)?.ok()?;
+    (output.is_success && !output.is_truncated).then_some(output.stdout)
 }
 
 pub(crate) fn whois_json(peer: IpAddr) -> Option<String> {
