@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_UPDATED } from "@desktop/agentEvents";
 import type { Chat, TaskStatus, Workspace } from "@desktop/types";
+import { WORKSPACES_UPDATED } from "@desktop/workspaceEvents";
 import type { HiveClient } from "./client";
 import {
   emptyBoard,
@@ -28,7 +29,6 @@ import {
 } from "./board";
 import { errorMessage, useHiveEvent, useHiveStatus } from "./connections";
 
-export const WORKSPACES_UPDATED = "workspaces-updated";
 const ACTIVE_PAGE_LIMIT = 100;
 const FINISHED_PAGE_LIMIT = 30;
 

@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { api, type Settings } from "./api";
 import type { ColorTone } from "./colorTones";
 import type { Tag, Workspace, WorkspaceLogo } from "./types";
+import { WORKSPACES_UPDATED } from "./workspaceEvents";
 
 const WORKSPACE_SETTING = "workspaceId";
 
@@ -20,12 +22,21 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
   const [tags, setTags] = useState<Tag[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [lastAddedProjectId, setLastAddedProjectId] = useState<string | null>(null);
+  const latestReload = useRef(0);
 
   const reload = useCallback(async () => {
+    latestReload.current += 1;
+    const reloadNumber = latestReload.current;
     const [loadedWorkspaces, loadedTags] = await Promise.all([api.listWorkspaces(), api.listTags()]);
+    if (reloadNumber !== latestReload.current) return;
     setWorkspaces(loadedWorkspaces);
     setTags(loadedTags);
   }, []);
+
+  useEffect(() => {
+    const subscription = listen(WORKSPACES_UPDATED, () => void reload().catch((error) => onError(String(error))));
+    return () => void subscription.then((unlisten) => unlisten());
+  }, [reload]);
 
   const isSettingsLoaded = settings !== null;
 
