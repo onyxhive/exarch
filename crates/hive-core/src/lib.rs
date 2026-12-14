@@ -9,6 +9,7 @@ pub mod explorer;
 pub mod folders;
 pub mod git;
 pub mod hive;
+pub mod notifier;
 pub mod process;
 pub mod project_files;
 pub mod project_rules;

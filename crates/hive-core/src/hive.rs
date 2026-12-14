@@ -7,6 +7,7 @@ use crate::chats;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::events::EventBus;
+use crate::notifier::Notifier;
 use crate::project_files::ProjectFiles;
 use crate::prs::GitHub;
 use crate::runtime::AgentRuntime;
@@ -20,6 +21,7 @@ struct Shared {
     db: Db,
     data_dir: PathBuf,
     events: EventBus,
+    notifier: Notifier,
     runtime: AgentRuntime,
     github: GitHub,
     project_files: ProjectFiles,
@@ -53,6 +55,7 @@ impl Hive {
             db,
             data_dir: data_dir.to_path_buf(),
             events: EventBus::default(),
+            notifier: Notifier::default(),
             runtime: AgentRuntime::default(),
             github: GitHub::default(),
             project_files: ProjectFiles::default(),
@@ -72,6 +75,10 @@ impl Hive {
 
     pub fn events(&self) -> &EventBus {
         &self.shared.events
+    }
+
+    pub(crate) fn notifier(&self) -> &Notifier {
+        &self.shared.notifier
     }
 
     pub fn emit(&self, name: &'static str, payload: &impl Serialize) {

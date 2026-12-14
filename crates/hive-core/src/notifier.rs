@@ -1,0 +1,474 @@
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use rusqlite::{Connection, OptionalExtension};
+
+use crate::chats::{Chat, ChatState};
+use crate::error::{AppError, AppResult};
+use crate::hive::Hive;
+use crate::settings::stored_setting;
+
+pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
+pub const NTFY_URL_SETTING: &str = "phoneNotificationsUrl";
+pub const NTFY_TOKEN_SETTING: &str = "phoneNotificationsToken";
+const ENABLED: &str = "true";
+const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
+const INVALID_URL: &str = "the notification server URL must start with http:// or https://";
+const TITLE_SEPARATOR: &str = " · ";
+const CHAT_LINK: &str = "onyxhive://open";
+const TEST_TITLE: &str = "Onyx Hive";
+const TEST_BODY: &str = "Phone notifications work";
+const TEST_TAG: &str = "bell";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NtfyTarget {
+    url: String,
+    token: String,
+}
+
+impl NtfyTarget {
+    pub fn new(url: &str, token: &str) -> AppResult<NtfyTarget> {
+        let url = url.trim();
+        if !URL_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
+            return Err(AppError::Invalid(INVALID_URL.into()));
+        }
+        Ok(NtfyTarget { url: url.to_string(), token: token.trim().to_string() })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    fn authorization(&self) -> Option<String> {
+        (!self.token.is_empty()).then(|| format!("Bearer {}", self.token))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Alert {
+    Approval,
+    Question,
+    Finished,
+    Failed,
+}
+
+impl Alert {
+    pub fn after(previous: Option<ChatState>, current: ChatState) -> Option<Alert> {
+        let was_turn_active = previous.is_some_and(ChatState::is_turn_active);
+        if !was_turn_active || previous == Some(current) {
+            return None;
+        }
+        match current {
+            ChatState::Permission => Some(Alert::Approval),
+            ChatState::Question => Some(Alert::Question),
+            ChatState::Review => Some(Alert::Finished),
+            ChatState::Failed => Some(Alert::Failed),
+            ChatState::Running | ChatState::Done => None,
+        }
+    }
+
+    fn body(self, tool: Option<&str>) -> String {
+        match (self, tool) {
+            (Alert::Approval, Some(tool)) => format!("Needs your approval: {tool}"),
+            (Alert::Approval, None) => "Needs your approval".into(),
+            (Alert::Question, _) => "Asked a question".into(),
+            (Alert::Finished, _) => "Finished".into(),
+            (Alert::Failed, _) => "Failed".into(),
+        }
+    }
+
+    fn tag(self) -> &'static str {
+        match self {
+            Alert::Approval => "warning",
+            Alert::Question => "question",
+            Alert::Finished => "white_check_mark",
+            Alert::Failed => "x",
+        }
+    }
+
+    fn priority(self) -> &'static str {
+        match self {
+            Alert::Approval | Alert::Question => "high",
+            Alert::Finished | Alert::Failed => "default",
+        }
+    }
+}
+
+pub struct AlertContext<'a> {
+    pub workspace: &'a str,
+    pub chat: &'a Chat,
+    pub tool: Option<&'a str>,
+    pub link_host: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhoneNotification {
+    pub title: String,
+    pub body: String,
+    pub tag: &'static str,
+    pub priority: &'static str,
+    pub click: Option<String>,
+}
+
+impl PhoneNotification {
+    pub fn of(alert: Alert, context: &AlertContext<'_>) -> PhoneNotification {
+        let chat = context.chat;
+        let title = if context.workspace.is_empty() {
+            chat.title.clone()
+        } else {
+            format!("{}{TITLE_SEPARATOR}{}", context.workspace, chat.title)
+        };
+        PhoneNotification {
+            title,
+            body: alert.body(context.tool),
+            tag: alert.tag(),
+            priority: alert.priority(),
+            click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", chat.id)),
+        }
+    }
+
+    fn test() -> PhoneNotification {
+        PhoneNotification {
+            title: TEST_TITLE.into(),
+            body: TEST_BODY.into(),
+            tag: TEST_TAG,
+            priority: "default",
+            click: None,
+        }
+    }
+
+    pub fn headers(&self) -> Vec<(&'static str, String)> {
+        let mut headers = vec![
+            ("Title", header_safe(&self.title)),
+            ("Tags", self.tag.to_string()),
+            ("Priority", self.priority.to_string()),
+        ];
+        if let Some(click) = &self.click {
+            headers.push(("Click", click.clone()));
+        }
+        headers
+    }
+}
+
+fn header_safe(text: &str) -> String {
+    if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
+        return text.to_string();
+    }
+    format!("=?UTF-8?B?{}?=", STANDARD.encode(text))
+}
+
+pub trait NotificationSender: Send + Sync {
+    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()>;
+}
+
+pub struct NtfySender {
+    agent: ureq::Agent,
+}
+
+impl Default for NtfySender {
+    fn default() -> Self {
+        NtfySender { agent: ureq::AgentBuilder::new().timeout(SEND_TIMEOUT).build() }
+    }
+}
+
+impl NotificationSender for NtfySender {
+    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()> {
+        let mut request = self.agent.post(&target.url);
+        if let Some(authorization) = target.authorization() {
+            request = request.set("Authorization", &authorization);
+        }
+        for (name, value) in notification.headers() {
+            request = request.set(name, &value);
+        }
+        request.send_string(&notification.body).map_err(|error| AppError::Agent(format!("ntfy: {error}")))?;
+        Ok(())
+    }
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn workspace_name(connection: &Connection, workspace_id: &str) -> AppResult<String> {
+    let name = connection
+        .query_row("SELECT name FROM workspaces WHERE id = ?1", [workspace_id], |row| row.get(0))
+        .optional()?;
+    Ok(name.unwrap_or_default())
+}
+
+pub struct Notifier {
+    sender: Arc<dyn NotificationSender>,
+    fixed_target: Mutex<Option<NtfyTarget>>,
+    link_host: Mutex<Option<String>>,
+    last_states: Mutex<HashMap<String, ChatState>>,
+}
+
+impl Default for Notifier {
+    fn default() -> Self {
+        Notifier::with_sender(Arc::new(NtfySender::default()))
+    }
+}
+
+impl Notifier {
+    pub fn with_sender(sender: Arc<dyn NotificationSender>) -> Notifier {
+        Notifier {
+            sender,
+            fixed_target: Mutex::new(None),
+            link_host: Mutex::new(None),
+            last_states: Mutex::new(HashMap::new()),
+        }
+    }
+
+    fn alert_on_change(&self, chat: &Chat) -> Option<Alert> {
+        let previous = locked(&self.last_states).insert(chat.id.clone(), chat.state);
+        Alert::after(previous, chat.state)
+    }
+
+    fn is_enabled(&self, connection: &Connection) -> bool {
+        locked(&self.fixed_target).is_some()
+            || matches!(stored_setting(connection, PHONE_NOTIFICATIONS_SETTING), Ok(Some(value)) if value == ENABLED)
+    }
+
+    fn configured_target(&self, connection: &Connection) -> AppResult<NtfyTarget> {
+        if let Some(fixed) = locked(&self.fixed_target).clone() {
+            return Ok(fixed);
+        }
+        let url = stored_setting(connection, NTFY_URL_SETTING)?.unwrap_or_default();
+        let token = stored_setting(connection, NTFY_TOKEN_SETTING)?.unwrap_or_default();
+        NtfyTarget::new(&url, &token)
+    }
+
+    fn notification_for(&self, connection: &Connection, chat: &Chat, tool: Option<&str>) -> Option<PhoneNotification> {
+        let alert = self.alert_on_change(chat)?;
+        if !self.is_enabled(connection) {
+            return None;
+        }
+        let workspace = workspace_name(connection, &chat.workspace_id).unwrap_or_default();
+        let link_host = locked(&self.link_host).clone();
+        let context = AlertContext { workspace: &workspace, chat, tool, link_host: link_host.as_deref() };
+        Some(PhoneNotification::of(alert, &context))
+    }
+
+    pub fn notify(&self, connection: &Connection, chat: &Chat, tool: Option<&str>) {
+        let Some(notification) = self.notification_for(connection, chat, tool) else { return };
+        let Ok(target) = self.configured_target(connection) else { return };
+        let sender = self.sender.clone();
+        thread::spawn(move || {
+            if let Err(error) = sender.send(&target, &notification) {
+                eprintln!("phone notification failed: {error}");
+            }
+        });
+    }
+
+    pub fn send_test(&self, target: &NtfyTarget) -> AppResult<()> {
+        self.sender.send(target, &PhoneNotification::test())
+    }
+
+    pub fn use_fixed_target(&self, target: NtfyTarget) {
+        *locked(&self.fixed_target) = Some(target);
+    }
+
+    pub fn use_link_host(&self, host: Option<String>) {
+        *locked(&self.link_host) = host;
+    }
+}
+
+impl Hive {
+    pub fn send_phone_notifications_to(&self, target: NtfyTarget) {
+        self.notifier().use_fixed_target(target);
+    }
+
+    pub fn link_phone_notifications_to(&self, host: Option<String>) {
+        self.notifier().use_link_host(host);
+    }
+
+    pub fn send_test_phone_notification(&self) -> AppResult<()> {
+        let target = self.notifier().configured_target(&self.db().connection())?;
+        self.notifier().send_test(&target)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::chats::{AgentCommand, Provider};
+    use crate::db::Db;
+    use crate::settings::store_setting;
+    use crate::workspaces::{ensure_default_workspace, workspaces};
+
+    const URL: &str = "http://onyx.example.ts.net:2586/hive";
+    const RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
+
+    struct Recorder(Mutex<mpsc::Sender<(NtfyTarget, PhoneNotification)>>);
+
+    impl NotificationSender for Recorder {
+        fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()> {
+            let _ = locked(&self.0).send((target.clone(), notification.clone()));
+            Ok(())
+        }
+    }
+
+    fn recording_notifier() -> (Notifier, mpsc::Receiver<(NtfyTarget, PhoneNotification)>) {
+        let (sent, received) = mpsc::channel();
+        (Notifier::with_sender(Arc::new(Recorder(Mutex::new(sent)))), received)
+    }
+
+    fn chat(workspace_id: &str, state: ChatState) -> Chat {
+        Chat {
+            id: "chat-1".into(),
+            workspace_id: workspace_id.into(),
+            project_id: "p1".into(),
+            provider: Provider::Claude,
+            command: AgentCommand::Claude,
+            model: "opus".into(),
+            effort: "high".into(),
+            permission_mode: crate::chats::PermissionMode::Default,
+            is_fast_mode: false,
+            is_ultracode: false,
+            agent: String::new(),
+            session_id: "s1".into(),
+            title: "Fix the login bug".into(),
+            state,
+            created_at: 0,
+            updated_at: 0,
+            last_user_message_at: 0,
+            branch: None,
+            worktree_path: None,
+            is_worktree_removed: false,
+        }
+    }
+
+    fn enabled_db() -> (Db, String) {
+        let db = Db::open_in_memory().unwrap();
+        let workspace_id = {
+            let connection = db.connection();
+            ensure_default_workspace(&connection).unwrap();
+            store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
+            store_setting(&connection, NTFY_URL_SETTING, URL).unwrap();
+            store_setting(&connection, NTFY_TOKEN_SETTING, "tk_secret").unwrap();
+            workspaces(&connection).unwrap()[0].id.clone()
+        };
+        (db, workspace_id)
+    }
+
+    #[test]
+    fn alerts_only_when_a_running_turn_needs_the_user_or_ends() {
+        use ChatState::*;
+        let cases = [
+            (Some(Running), Permission, Some(Alert::Approval)),
+            (Some(Running), Question, Some(Alert::Question)),
+            (Some(Running), Review, Some(Alert::Finished)),
+            (Some(Permission), Failed, Some(Alert::Failed)),
+            (Some(Question), Review, Some(Alert::Finished)),
+            (Some(Permission), Permission, None),
+            (Some(Permission), Running, None),
+            (Some(Running), Done, None),
+            (Some(Review), Failed, None),
+            (Some(Done), Review, None),
+            (None, Review, None),
+            (None, Permission, None),
+        ];
+        for (previous, current, expected) in cases {
+            assert_eq!(Alert::after(previous, current), expected, "{previous:?} -> {current:?}");
+        }
+    }
+
+    #[test]
+    fn builds_a_payload_with_the_workspace_title_and_a_link_back_to_the_chat() {
+        let chat = chat("w1", ChatState::Permission);
+        let context =
+            AlertContext { workspace: "Work", chat: &chat, tool: Some("Bash"), link_host: Some("mac.ts.net") };
+        assert_eq!(
+            PhoneNotification::of(Alert::Approval, &context),
+            PhoneNotification {
+                title: "Work · Fix the login bug".into(),
+                body: "Needs your approval: Bash".into(),
+                tag: "warning",
+                priority: "high",
+                click: Some("onyxhive://open?host=mac.ts.net&chat=chat-1".into()),
+            }
+        );
+        let unlinked = AlertContext { workspace: "", chat: &chat, tool: None, link_host: None };
+        let finished = PhoneNotification::of(Alert::Finished, &unlinked);
+        assert_eq!((finished.title.as_str(), finished.body.as_str()), ("Fix the login bug", "Finished"));
+        assert_eq!((finished.priority, finished.click), ("default", None));
+        assert_eq!(PhoneNotification::of(Alert::Question, &unlinked).body, "Asked a question");
+        assert_eq!(PhoneNotification::of(Alert::Failed, &unlinked).body, "Failed");
+    }
+
+    #[test]
+    fn encodes_titles_that_plain_http_headers_cannot_carry() {
+        let notification = PhoneNotification {
+            title: "Work · Fix".into(),
+            body: String::new(),
+            tag: "x",
+            priority: "default",
+            click: Some("onyxhive://open?host=h&chat=c".into()),
+        };
+        let headers = notification.headers();
+        assert_eq!(headers[0], ("Title", format!("=?UTF-8?B?{}?=", STANDARD.encode("Work · Fix"))));
+        assert_eq!(headers[3], ("Click", "onyxhive://open?host=h&chat=c".into()));
+        assert_eq!(header_safe("Plain title"), "Plain title");
+        assert!(header_safe("line\nbreak").starts_with("=?UTF-8?B?"));
+    }
+
+    #[test]
+    fn sends_one_notification_per_transition_to_the_configured_server() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        notifier.use_link_host(Some("mac.example.ts.net".into()));
+        let connection = db.connection();
+        for state in [ChatState::Running, ChatState::Permission, ChatState::Permission] {
+            notifier.notify(&connection, &chat(&workspace_id, state), Some("Edit"));
+        }
+        let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        assert_eq!(target, NtfyTarget::new(URL, "tk_secret").unwrap());
+        assert_eq!(target.authorization().as_deref(), Some("Bearer tk_secret"));
+        assert_eq!(notification.title, "Personal · Fix the login bug");
+        assert_eq!(notification.body, "Needs your approval: Edit");
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn stays_quiet_while_turned_off_but_still_tracks_the_turn() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        let connection = db.connection();
+        store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, "false").unwrap();
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+        notifier.use_fixed_target(NtfyTarget::new(URL, "").unwrap());
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
+        let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        assert_eq!((target.authorization(), notification.body.as_str()), (None, "Failed"));
+    }
+
+    #[test]
+    fn rejects_a_server_url_that_is_not_http() {
+        assert!(NtfyTarget::new("onyx:2586/hive", "t").is_err());
+        assert_eq!(NtfyTarget::new(" https://ntfy.sh/x ", " t ").unwrap().authorization().as_deref(), Some("Bearer t"));
+        let db = Db::open_in_memory().unwrap();
+        let (notifier, _) = recording_notifier();
+        assert!(notifier.configured_target(&db.connection()).is_err());
+    }
+
+    #[test]
+    #[ignore = "publishes to the real ntfy server named by ONYXHIVE_NTFY_URL and ONYXHIVE_NTFY_TOKEN"]
+    fn publishes_a_test_notification_to_ntfy() {
+        let url = std::env::var("ONYXHIVE_NTFY_URL").unwrap();
+        let token = std::env::var("ONYXHIVE_NTFY_TOKEN").unwrap();
+        let target = NtfyTarget::new(&url, &token).unwrap();
+        let chat = chat("w1", ChatState::Review);
+        let context = AlertContext { workspace: "Onyx Hive", chat: &chat, tool: None, link_host: Some("mac.ts.net") };
+        NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context)).unwrap();
+    }
+}

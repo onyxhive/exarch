@@ -4,6 +4,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
+use crate::notifier::PHONE_NOTIFICATIONS_SETTING;
 use crate::worktrees::WORK_IN_WORKTREES_SETTING;
 
 const MAX_KEY_LENGTH: usize = 64;
@@ -27,6 +28,8 @@ const CHOICES: &[(&str, &[&str])] = &[
     ("pullRequestMergeMethod", &["merge", "squash", "rebase"]),
     ("prAuthorFilter", &["everyone", "mine", "review-requested"]),
     ("inAppNotifications", TOGGLE_VALUES),
+    ("systemNotifications", TOGGLE_VALUES),
+    (PHONE_NOTIFICATIONS_SETTING, TOGGLE_VALUES),
     (WORK_IN_WORKTREES_SETTING, TOGGLE_VALUES),
     (START_FROM_REMOTE_SETTING, TOGGLE_VALUES),
     (REMOTE_ACCESS_SETTING, TOGGLE_VALUES),

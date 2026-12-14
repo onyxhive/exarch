@@ -315,12 +315,22 @@ fn announce(hive: &Hive, chat_id: &str, event: AgentEvent) {
 }
 
 fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
+    record_state(hive, chat_id, state, None);
+}
+
+fn ask_permission(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id: &str) {
+    let tool = process.permission(request_id).map(|request| request.tool_name).ok();
+    record_state(hive, chat_id, ChatState::Permission, tool.as_deref());
+}
+
+fn record_state(hive: &Hive, chat_id: &str, state: ChatState, tool: Option<&str>) {
     let connection = hive.db().connection();
     if chats::update_state(&connection, chat_id, state).is_err() {
         return;
     }
     if let Ok(chat) = chats::chat(&connection, chat_id) {
         hive.emit(CHAT_UPDATED, &chat);
+        hive.notifier().notify(&connection, &chat, tool);
     }
 }
 
@@ -443,7 +453,7 @@ fn apply_activity(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &Ag
 fn apply_event(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
     match event {
         AgentEvent::Session { session_id } => remember_session(hive, chat_id, session_id),
-        AgentEvent::PermissionRequested { .. } => change_state(hive, chat_id, ChatState::Permission),
+        AgentEvent::PermissionRequested { request_id, .. } => ask_permission(hive, chat_id, process, request_id),
         AgentEvent::QuestionAsked { .. } => change_state(hive, chat_id, ChatState::Question),
         AgentEvent::TitleChanged { title } => rename_chat(hive, chat_id, title),
         AgentEvent::PermissionCancelled { request_id } => {
