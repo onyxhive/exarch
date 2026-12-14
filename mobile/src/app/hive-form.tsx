@@ -1,55 +1,36 @@
 import { useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DEFAULT_PORT } from "@/hive/client";
 import { disconnect } from "@/hive/connections";
 import { newHiveId, removeHive, saveHive, useSavedHives } from "@/hive/savedHives";
-import { colors } from "@/ui/theme";
-
-interface FieldProps {
-  label: string;
-  value: string;
-  placeholder: string;
-  isSecret?: boolean;
-  onChange: (value: string) => void;
-}
-
-function Field({ label, value, placeholder, isSecret, onChange }: FieldProps) {
-  return (
-    <>
-      <Text style={styles.label}>{label}</Text>
-      <TextInput
-        style={styles.input}
-        value={value}
-        onChangeText={onChange}
-        placeholder={placeholder}
-        placeholderTextColor={colors.placeholder}
-        autoCapitalize="none"
-        autoCorrect={false}
-        secureTextEntry={isSecret}
-        accessibilityLabel={label}
-      />
-    </>
-  );
-}
+import { Button } from "@/ui/Button";
+import { TextField } from "@/ui/TextField";
+import { space } from "@/ui/theme";
 
 export default function HiveFormScreen() {
   const { hiveId } = useLocalSearchParams<{ hiveId?: string }>();
   const existing = useSavedHives().find((hive) => hive.id === hiveId);
+  const headerHeight = useHeaderHeight();
+  const insets = useSafeAreaInsets();
   const [name, setName] = useState(existing?.name ?? "");
   const [address, setAddress] = useState(existing?.address ?? "");
   const [token, setToken] = useState(existing?.token ?? "");
+  const [isSaving, setIsSaving] = useState(false);
   const isComplete = [name, address, token].every((field) => field.trim() !== "");
 
   async function save() {
     const hive = { id: existing?.id ?? newHiveId(), name: name.trim(), address: address.trim(), token: token.trim() };
+    setIsSaving(true);
     await saveHive(hive);
     router.back();
   }
 
   function confirmRemove() {
     if (!existing) return;
-    Alert.alert(`Remove ${existing.name}?`, undefined, [
+    Alert.alert(`Remove ${existing.name}?`, "The phone forgets its address and token.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -64,48 +45,60 @@ export default function HiveFormScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: existing ? "Edit hive" : "Add hive" }} />
-      <Field label="Name" value={name} placeholder="Mac studio" onChange={setName} />
-      <Field
-        label="Address"
-        value={address}
-        placeholder={`100.x.y.z or mac.tailnet.ts.net (port ${DEFAULT_PORT})`}
-        onChange={setAddress}
-      />
-      <Field label="Token" value={token} placeholder="Bearer token" isSecret onChange={setToken} />
-      <Pressable
-        style={[styles.save, !isComplete && styles.disabled]}
-        disabled={!isComplete}
-        onPress={save}
-        accessibilityRole="button"
+      <ScrollView
+        contentContainerStyle={[styles.form, { paddingBottom: insets.bottom + space.xl }]}
+        keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.saveLabel}>Save</Text>
-      </Pressable>
-      {existing && (
-        <Pressable style={styles.remove} onPress={confirmRemove} accessibilityRole="button">
-          <Text style={styles.removeLabel}>Remove hive</Text>
-        </Pressable>
-      )}
-    </ScrollView>
+        <TextField
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          placeholder="Mac Studio"
+          autoCapitalize="words"
+          returnKeyType="next"
+        />
+        <TextField
+          label="Address"
+          value={address}
+          onChangeText={setAddress}
+          placeholder="mac.tailnet.ts.net"
+          hint={`Tailscale name or 100.x address. Port ${DEFAULT_PORT} is used if you leave it out.`}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          autoComplete="off"
+          returnKeyType="next"
+        />
+        <TextField
+          label="Token"
+          value={token}
+          onChangeText={setToken}
+          placeholder="Paste the token"
+          hint="On the Mac: Onyx Hive settings, Remote access."
+          autoCapitalize="none"
+          autoCorrect={false}
+          secureTextEntry
+          autoComplete="off"
+          returnKeyType="done"
+        />
+        <Button
+          label={existing ? "Save changes" : "Add hive"}
+          tone="primary"
+          isDisabled={!isComplete}
+          isBusy={isSaving}
+          style={styles.save}
+          onPress={save}
+        />
+        {existing && <Button label="Remove hive" tone="danger" onPress={confirmRemove} />}
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  form: { gap: 8, padding: 16 },
-  label: { marginTop: 8, color: colors.mutedForeground, fontSize: 13 },
-  input: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.input,
-    color: colors.foreground,
-    fontSize: 16,
-  },
-  save: { marginTop: 16, alignItems: "center", padding: 12, borderRadius: 8, backgroundColor: colors.primary },
-  saveLabel: { color: colors.primaryForeground, fontSize: 16, fontWeight: "600" },
-  disabled: { opacity: 0.4 },
-  remove: { alignItems: "center", padding: 12 },
-  removeLabel: { color: colors.error, fontSize: 15 },
+  screen: { flex: 1 },
+  form: { gap: space.lg + space.xs, padding: space.lg },
+  save: { marginTop: space.sm },
 });

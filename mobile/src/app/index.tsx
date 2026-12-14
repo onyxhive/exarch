@@ -1,48 +1,73 @@
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { Link, Stack, router } from "expo-router";
+import { Stack, router } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { clientFor, useHiveStatus } from "@/hive/connections";
 import { useSavedHives, type SavedHive } from "@/hive/savedHives";
+import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
-import { colors, HIVE_STATUS_COLOR, HIVE_STATUS_LABEL } from "@/ui/theme";
+import { colors, HIVE_STATUS_COLOR, HIVE_STATUS_LABEL, sizes, space, type } from "@/ui/theme";
+
+function openHiveForm(hiveId?: string) {
+  router.push(hiveId ? { pathname: "/hive-form", params: { hiveId } } : "/hive-form");
+}
 
 function HiveRow({ hive }: { hive: SavedHive }) {
   const client = clientFor(hive);
   const status = useHiveStatus(client);
   const identity = client.hiveIdentity();
+  const version = status === "online" && identity ? identity.version : null;
 
   return (
-    <Pressable
-      style={styles.row}
-      onPress={() => router.push({ pathname: "/[hiveId]", params: { hiveId: hive.id } })}
-      accessibilityRole="button"
-    >
-      <Dot color={HIVE_STATUS_COLOR[status]} />
-      <View style={styles.rowText}>
-        <Text style={styles.name}>{hive.name}</Text>
-        <Text style={styles.detail} numberOfLines={1}>
-          {hive.address} · {HIVE_STATUS_LABEL[status]}
-          {identity ? ` · ${identity.name} ${identity.version}` : ""}
-        </Text>
-      </View>
-      <Link href={{ pathname: "/hive-form", params: { hiveId: hive.id } }} style={styles.edit}>
-        Edit
-      </Link>
-    </Pressable>
+    <View style={styles.rowFrame}>
+      <Pressable
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        onPress={() => router.push({ pathname: "/[hiveId]", params: { hiveId: hive.id } })}
+        accessibilityRole="button"
+        accessibilityHint="Opens this hive's sessions"
+      >
+        <Dot color={HIVE_STATUS_COLOR[status]} />
+        <View style={styles.rowText}>
+          <Text style={styles.name} numberOfLines={1}>
+            {hive.name}
+          </Text>
+          <Text style={styles.detail} numberOfLines={1}>
+            <Text style={{ color: HIVE_STATUS_COLOR[status] }}>{HIVE_STATUS_LABEL[status]}</Text>
+            {`  ${hive.address}`}
+            {version ? `  v${version}` : ""}
+          </Text>
+        </View>
+      </Pressable>
+      <IconButton
+        icon="pencil"
+        label={`Edit ${hive.name}`}
+        color={colors.mutedForeground}
+        onPress={() => openHiveForm(hive.id)}
+      />
+    </View>
+  );
+}
+
+function NoHives() {
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyTitle}>Connect your Mac</Text>
+      <Text style={styles.emptyBody}>
+        Turn on Remote access in Onyx Hive settings on your Mac, then add its address and token here.
+      </Text>
+      <Button label="Add hive" tone="primary" style={styles.emptyAction} onPress={() => openHiveForm()} />
+    </View>
   );
 }
 
 export default function HivesScreen() {
   const hives = useSavedHives();
+  const insets = useSafeAreaInsets();
   return (
     <>
       <Stack.Screen
         options={{
           title: "Hives",
-          headerRight: () => (
-            <Link href="/hive-form" style={styles.headerAction}>
-              Add
-            </Link>
-          ),
+          headerRight: () => <IconButton icon="plus" label="Add hive" onPress={() => openHiveForm()} />,
         }}
       />
       <FlatList
@@ -50,21 +75,33 @@ export default function HivesScreen() {
         keyExtractor={(hive) => hive.id}
         renderItem={({ item }) => <HiveRow hive={item} />}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
-        ListEmptyComponent={
-          <Text style={styles.empty}>Add a hive: its Tailscale address and the token from Onyx Hive.</Text>
-        }
+        ListEmptyComponent={<NoHives />}
+        contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.lg }]}
       />
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 14 },
+  list: { flexGrow: 1, paddingTop: space.sm },
+  rowFrame: { flexDirection: "row", alignItems: "center", paddingRight: space.xs },
+  row: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.md,
+    minHeight: sizes.listRow,
+    paddingLeft: space.lg,
+    paddingRight: space.sm,
+    paddingVertical: space.md,
+  },
+  pressed: { backgroundColor: colors.pressed },
   rowText: { flex: 1, gap: 2 },
-  name: { color: colors.foreground, fontSize: 16, fontWeight: "600" },
-  detail: { color: colors.mutedForeground, fontSize: 13 },
-  edit: { color: colors.primary, fontSize: 15, padding: 4 },
-  headerAction: { color: colors.primary, fontSize: 16 },
-  separator: { height: StyleSheet.hairlineWidth, marginLeft: 36, backgroundColor: colors.border },
-  empty: { padding: 24, color: colors.mutedForeground, fontSize: 15, textAlign: "center" },
+  name: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  detail: { ...type.label, color: colors.secondaryLabel },
+  separator: { height: StyleSheet.hairlineWidth, marginLeft: space.lg + space.sm + space.md, backgroundColor: colors.border },
+  empty: { flex: 1, justifyContent: "center", gap: space.sm, paddingHorizontal: space.xl, paddingBottom: space.xl * 3 },
+  emptyTitle: { ...type.title, color: colors.foreground, fontWeight: "600" },
+  emptyBody: { ...type.body, color: colors.mutedForeground },
+  emptyAction: { alignSelf: "flex-start", marginTop: space.md },
 });

@@ -1,8 +1,10 @@
 import { useRef, useState } from "react";
 import {
+  ActivityIndicator,
   FlatList,
   KeyboardAvoidingView,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -25,11 +27,14 @@ import { Banner } from "@/ui/Banner";
 import { Dropdown } from "@/ui/Dropdown";
 import { FeedItemView } from "@/ui/FeedItemView";
 import { HiveGate } from "@/ui/HiveGate";
+import { Icon } from "@/ui/Icon";
 import { EFFORT_OPTIONS, PERMISSION_MODE_OPTIONS } from "@/ui/options";
-import { colors } from "@/ui/theme";
+import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
+import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
 
 const NEAR_BOTTOM_PX = 80;
 const SCROLL_THROTTLE_MS = 100;
+const COMPOSER_MAX_HEIGHT = 160;
 
 function isScrolledNearBottom(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
   const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
@@ -41,6 +46,55 @@ function optionsOf(chat: Chat): ChatOptions {
   return { command, model, effort, permissionMode, fastMode, ultracode };
 }
 
+function WorkingRow({ activity }: { activity: string | null }) {
+  return (
+    <View style={styles.working}>
+      <ActivityIndicator size="small" color={colors.working} accessibilityLabel="Agent is working" />
+      <Text style={styles.workingText} numberOfLines={1}>
+        Working{activity ? <Text style={styles.workingActivity}>{`  ${activity}`}</Text> : null}
+      </Text>
+    </View>
+  );
+}
+
+interface SendButtonProps {
+  canSend: boolean;
+  canStop: boolean;
+  onSend: () => void;
+  onStop: () => void;
+}
+
+function SendButton({ canSend, canStop, onSend, onStop }: SendButtonProps) {
+  if (canStop) {
+    return (
+      <Pressable
+        style={({ pressed }) => [styles.roundButton, styles.stop, pressed && styles.roundPressed]}
+        onPress={onStop}
+        accessibilityRole="button"
+        accessibilityLabel="Stop the agent"
+      >
+        <Icon name="stop" color={colors.window} />
+      </Pressable>
+    );
+  }
+  return (
+    <Pressable
+      style={({ pressed }) => [
+        styles.roundButton,
+        canSend ? styles.send : styles.sendIdle,
+        pressed && styles.roundPressed,
+      ]}
+      onPress={onSend}
+      disabled={!canSend}
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
+      accessibilityState={{ disabled: !canSend }}
+    >
+      <Icon name="arrowUp" color={canSend ? colors.primaryForeground : colors.secondaryLabel} />
+    </Pressable>
+  );
+}
+
 function Conversation({ client }: HiveConnection) {
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
   const status = useHiveStatus(client);
@@ -48,13 +102,16 @@ function Conversation({ client }: HiveConnection) {
   const { feed, error, dismissError, send, stop, decide, answer } = useChatFeed(client, chatId);
   const [optionError, setOptionError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [isAwayFromLatest, setIsAwayFromLatest] = useState(false);
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
+  const isKeyboardVisible = useKeyboardVisible();
   const list = useRef<FlatList<FeedItem>>(null);
   const isNearBottom = useRef(true);
   const chat = chats.find((candidate) => candidate.id === chatId);
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
+  const hasDraft = draft.trim() !== "";
 
   async function changeOptions(change: OptionChange) {
     if (!chat) return;
@@ -70,11 +127,17 @@ function Conversation({ client }: HiveConnection) {
     }
   }
 
+  function jumpToLatest() {
+    isNearBottom.current = true;
+    setIsAwayFromLatest(false);
+    list.current?.scrollToEnd({ animated: true });
+  }
+
   function submit() {
     const text = draft.trim();
     if (!text) return;
     setDraft("");
-    isNearBottom.current = true;
+    jumpToLatest();
     void send(text);
   }
 
@@ -87,61 +150,73 @@ function Conversation({ client }: HiveConnection) {
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: chat ? displayTitle(chat.title) : "Session" }} />
       <Banner status={status} error={optionError ?? error} onDismiss={dismissErrors} />
-      <FlatList
-        ref={list}
-        data={feed.items}
-        keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <FeedItemView item={item} onDecide={decide} onAnswer={answer} />}
-        contentContainerStyle={styles.feed}
-        scrollEventThrottle={SCROLL_THROTTLE_MS}
-        onScroll={(event) => {
-          isNearBottom.current = isScrolledNearBottom(event);
-        }}
-        onContentSizeChange={() => isNearBottom.current && list.current?.scrollToEnd({ animated: false })}
-        ListFooterComponent={
-          isRunning ? <Text style={styles.working}>Working{activity ? ` · ${activity}` : "…"}</Text> : undefined
-        }
-      />
-      {chat && (
-        <View style={styles.options}>
-          <Dropdown
-            label="Effort"
-            value={chat.effort}
-            options={EFFORT_OPTIONS}
-            onChange={(effort) => changeOptions({ effort })}
-          />
-          <Dropdown<PermissionMode>
-            label="Permissions"
-            value={chat.permissionMode}
-            options={PERMISSION_MODE_OPTIONS}
-            onChange={(permissionMode) => changeOptions({ permissionMode })}
-          />
-        </View>
-      )}
-      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        <TextInput
-          style={styles.input}
-          value={draft}
-          onChangeText={setDraft}
-          placeholder="Message the agent"
-          placeholderTextColor={colors.placeholder}
-          multiline
-          accessibilityLabel="Message"
+      <View style={styles.screen}>
+        <FlatList
+          ref={list}
+          data={feed.items}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <FeedItemView item={item} onDecide={decide} onAnswer={answer} />}
+          contentContainerStyle={styles.feed}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          scrollEventThrottle={SCROLL_THROTTLE_MS}
+          onScroll={(event) => {
+            isNearBottom.current = isScrolledNearBottom(event);
+            setIsAwayFromLatest(!isNearBottom.current);
+          }}
+          onContentSizeChange={(_, height) => isNearBottom.current && list.current?.scrollToOffset({ offset: height, animated: false })}
+          ListFooterComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
         />
-        {isRunning && !draft.trim() ? (
-          <Pressable style={styles.stop} onPress={stop} accessibilityRole="button">
-            <Text style={styles.actionLabel}>Stop</Text>
-          </Pressable>
-        ) : (
+        {isAwayFromLatest && (
           <Pressable
-            style={[styles.send, !draft.trim() && styles.disabled]}
-            onPress={submit}
-            disabled={!draft.trim()}
+            style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
+            onPress={jumpToLatest}
             accessibilityRole="button"
+            accessibilityLabel="Jump to latest"
           >
-            <Text style={styles.actionLabel}>Send</Text>
+            <Icon name="chevronDown" size={SMALL_ICON_SIZE} />
+            <Text style={styles.latestLabel}>Latest</Text>
           </Pressable>
         )}
+      </View>
+      <View style={[styles.dock, { paddingBottom: isKeyboardVisible ? space.sm : Math.max(insets.bottom, space.sm) }]}>
+        {chat && (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.options}
+          >
+            <Dropdown
+              look="chip"
+              label="Effort"
+              value={chat.effort}
+              options={EFFORT_OPTIONS}
+              onChange={(effort) => changeOptions({ effort })}
+            />
+            <Dropdown<PermissionMode>
+              look="chip"
+              label="Permissions"
+              value={chat.permissionMode}
+              options={PERMISSION_MODE_OPTIONS}
+              onChange={(permissionMode) => changeOptions({ permissionMode })}
+            />
+          </ScrollView>
+        )}
+        <View style={styles.composer}>
+          <TextInput
+            style={styles.input}
+            value={draft}
+            onChangeText={setDraft}
+            placeholder="Message the agent"
+            placeholderTextColor={colors.placeholder}
+            selectionColor={colors.primary}
+            cursorColor={colors.foreground}
+            multiline
+            accessibilityLabel="Message"
+          />
+          <SendButton canSend={hasDraft} canStop={isRunning && !hasDraft} onSend={submit} onStop={stop} />
+        </View>
       </View>
     </KeyboardAvoidingView>
   );
@@ -153,24 +228,57 @@ export default function ChatScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
-  feed: { gap: 12, padding: 16 },
-  working: { color: colors.working, fontSize: 13 },
-  options: { flexDirection: "row", gap: 8, paddingHorizontal: 12, paddingTop: 8 },
-  composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, paddingHorizontal: 12, paddingTop: 8 },
+  feed: { gap: space.lg, paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.xl },
+  working: { flexDirection: "row", alignItems: "center", gap: space.sm, minHeight: TOUCH_TARGET - space.md },
+  workingText: { flex: 1, ...type.label, color: colors.working, fontWeight: "500" },
+  workingActivity: { color: colors.secondaryLabel, fontWeight: "400" },
+  latest: {
+    position: "absolute",
+    alignSelf: "center",
+    bottom: space.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.xs,
+    height: TOUCH_TARGET - space.sm,
+    paddingHorizontal: space.lg,
+    borderRadius: radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.input,
+    backgroundColor: colors.message,
+  },
+  latestPressed: { backgroundColor: colors.card },
+  latestLabel: { ...type.label, color: colors.foreground, fontWeight: "500" },
+  dock: {
+    gap: space.sm,
+    paddingTop: space.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    backgroundColor: colors.background,
+  },
+  options: { gap: space.sm, paddingHorizontal: space.md },
+  composer: { flexDirection: "row", alignItems: "flex-end", gap: space.sm, paddingHorizontal: space.md },
   input: {
     flex: 1,
-    maxHeight: 160,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
+    minHeight: TOUCH_TARGET,
+    maxHeight: COMPOSER_MAX_HEIGHT,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderRadius: TOUCH_TARGET / 2,
+    borderWidth: 1,
     borderColor: colors.input,
     backgroundColor: colors.card,
     color: colors.foreground,
-    fontSize: 16,
+    fontSize: type.reading.fontSize,
   },
-  send: { paddingHorizontal: 14, paddingVertical: 11, borderRadius: 10, backgroundColor: colors.primary },
-  stop: { paddingHorizontal: 14, paddingVertical: 11, borderRadius: 10, backgroundColor: colors.failed },
-  actionLabel: { color: colors.primaryForeground, fontSize: 15, fontWeight: "600" },
-  disabled: { opacity: 0.4 },
+  roundButton: {
+    width: TOUCH_TARGET,
+    height: TOUCH_TARGET,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+  },
+  send: { backgroundColor: colors.primary },
+  sendIdle: { backgroundColor: colors.message },
+  stop: { backgroundColor: colors.foreground },
+  roundPressed: { opacity: 0.8 },
 });

@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatDraft } from "@desktop/api";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "@desktop/agentOptions";
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@desktop/permissionModes";
@@ -10,15 +12,20 @@ import type { Chat, Workspace } from "@desktop/types";
 import { useChats } from "@/hive/chats";
 import { errorMessage, useHiveQuery, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { Banner } from "@/ui/Banner";
+import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { EFFORT_OPTIONS, PERMISSION_MODE_OPTIONS } from "@/ui/options";
-import { colors } from "@/ui/theme";
+import { TextField } from "@/ui/TextField";
+import { colors, radii, space, type } from "@/ui/theme";
 
 const NO_PROJECT = "";
+const PROMPT_MIN_HEIGHT = 140;
 
 function NewChat({ hive, client }: HiveConnection) {
   const status = useHiveStatus(client);
+  const headerHeight = useHeaderHeight();
+  const insets = useSafeAreaInsets();
   const { chats } = useChats(client);
   const workspaces = useHiveQuery<Workspace[]>(client, "list_workspaces").data ?? [];
   const commands = commandsByRecentUse(chats);
@@ -68,12 +75,24 @@ function NewChat({ hive, client }: HiveConnection) {
   }
 
   return (
-    <>
+    <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: "New session" }} />
       <Banner status={status} error={error} onDismiss={() => setError(null)} />
-      <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-        <View style={styles.pickers}>
-          {workspace && (
+      <ScrollView
+        contentContainerStyle={[styles.form, { paddingBottom: insets.bottom + space.xl }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <TextField
+          value={text}
+          onChangeText={setText}
+          placeholder={project ? `What should we build in ${project.name}?` : "Add a project on the hive first"}
+          multiline
+          autoFocus
+          minHeight={PROMPT_MIN_HEIGHT}
+          accessibilityLabel="Prompt"
+        />
+        <View style={styles.group}>
+          {workspaces.length > 1 && workspace && (
             <Dropdown
               label="Workspace"
               value={workspace.id}
@@ -98,29 +117,22 @@ function NewChat({ hive, client }: HiveConnection) {
             label="Permissions"
             value={permissionMode}
             options={PERMISSION_MODE_OPTIONS}
+            isLast
             onChange={setPermissionMode}
           />
         </View>
-        <TextInput
-          style={styles.prompt}
-          value={text}
-          onChangeText={setText}
-          placeholder={project ? `What should we build in ${project.name}?` : "Add a project on the hive first"}
-          placeholderTextColor={colors.placeholder}
-          multiline
-          autoFocus
-          accessibilityLabel="Prompt"
-        />
-        <Pressable
-          style={[styles.start, !canStart && styles.disabled]}
-          disabled={!canStart}
+        {!project && status === "online" ? (
+          <Text style={styles.hint}>Add a project to this workspace in Onyx Hive on your Mac to start here.</Text>
+        ) : null}
+        <Button
+          label={isStarting ? "Starting…" : "Start session"}
+          tone="primary"
+          isDisabled={!canStart && !isStarting}
+          isBusy={isStarting}
           onPress={start}
-          accessibilityRole="button"
-        >
-          <Text style={styles.startLabel}>{isStarting ? "Starting…" : "Start"}</Text>
-        </Pressable>
+        />
       </ScrollView>
-    </>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -129,20 +141,14 @@ export default function NewChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  form: { gap: 12, padding: 16 },
-  pickers: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  prompt: {
-    minHeight: 140,
-    padding: 12,
-    borderRadius: 10,
+  screen: { flex: 1 },
+  form: { gap: space.lg, padding: space.lg },
+  group: {
+    overflow: "hidden",
+    borderRadius: radii.card,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.input,
+    borderColor: colors.border,
     backgroundColor: colors.card,
-    color: colors.foreground,
-    fontSize: 16,
-    textAlignVertical: "top",
   },
-  start: { alignItems: "center", padding: 12, borderRadius: 8, backgroundColor: colors.primary },
-  startLabel: { color: colors.primaryForeground, fontSize: 16, fontWeight: "600" },
-  disabled: { opacity: 0.4 },
+  hint: { ...type.label, color: colors.secondaryLabel },
 });
