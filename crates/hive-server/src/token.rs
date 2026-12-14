@@ -40,6 +40,12 @@ pub fn rotate_remote_token(data_dir: &Path) -> io::Result<String> {
     Ok(token)
 }
 
+pub(crate) fn stored_token(data_dir: &Path) -> Option<String> {
+    let stored = fs::read_to_string(token_path(data_dir)).ok()?;
+    let token = stored.trim();
+    is_well_formed(token).then(|| token.to_string())
+}
+
 pub(crate) fn is_well_formed(token: &str) -> bool {
     token.len() == TOKEN_LENGTH && token.bytes().all(|byte| byte.is_ascii_hexdigit())
 }

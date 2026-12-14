@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::http::HeaderMap;
@@ -7,7 +9,7 @@ use hive_core::Hive;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 
-use crate::token::tokens_match;
+use crate::token::{stored_token, tokens_match};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
 pub const REMOTE_COMMANDS: [&str; 14] = [
@@ -38,7 +40,7 @@ const RESYNC_REASON: &str = "fell behind, reconnect";
 #[derive(Clone)]
 pub(crate) struct ServerState {
     pub hive: Hive,
-    pub token: String,
+    pub data_dir: PathBuf,
     pub hello: Utf8Bytes,
     pub events: broadcast::Sender<Utf8Bytes>,
 }
@@ -50,7 +52,7 @@ struct Call {
 }
 
 pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap, ws: WebSocketUpgrade) -> Response {
-    let is_authorized = presented_token(&headers).is_some_and(|token| tokens_match(token, &state.token));
+    let is_authorized = presented_token(&headers).is_some_and(|token| is_current_token(&state.data_dir, token));
     ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
         if !is_authorized {
             return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await;
@@ -61,6 +63,10 @@ pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap
 
 fn presented_token(headers: &HeaderMap) -> Option<&str> {
     headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix(BEARER_PREFIX)
+}
+
+fn is_current_token(data_dir: &Path, presented: &str) -> bool {
+    stored_token(data_dir).is_some_and(|stored| tokens_match(presented, &stored))
 }
 
 async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {

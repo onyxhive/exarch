@@ -37,7 +37,7 @@ fn is_enabled(hive: &Hive) -> AppResult<bool> {
 
 fn launched(hive: &Hive) -> io::Result<ServerHandle> {
     let address = SocketAddr::new(IpAddr::V4(tailscale_ipv4()?), DEFAULT_PORT);
-    hive_server::start(hive.clone(), address, remote_token(hive.data_dir())?)
+    hive_server::start(hive.clone(), address)
 }
 
 impl RemoteAccess {

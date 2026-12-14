@@ -76,8 +76,7 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     };
     let hive = Hive::open(data_dir)?;
     hive.start_reaper();
-    let token = remote_token(data_dir)?;
-    let server = hive_server::start(hive, SocketAddr::new(ip, options.port), token)?;
+    let server = hive_server::start(hive, SocketAddr::new(ip, options.port))?;
     println!("Onyx Hive is listening on {}", server.socket_url());
     println!("Pair the phone app with that address and the token in {}", token_path(data_dir).display());
     println!("Print the token with: onyxhive token");

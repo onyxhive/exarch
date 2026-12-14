@@ -28,7 +28,7 @@ fn started_server() -> (Hive, ServerHandle, String) {
     let hive = Hive::open(&folder).unwrap();
     let token = remote_token(&folder).unwrap();
     let address: SocketAddr = LOOPBACK.parse().unwrap();
-    let server = hive_server::start(hive.clone(), address, token.clone()).unwrap();
+    let server = hive_server::start(hive.clone(), address).unwrap();
     (hive, server, token)
 }
 

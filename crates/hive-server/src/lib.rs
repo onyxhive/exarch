@@ -24,7 +24,6 @@ const SOCKET_ROUTE: &str = "/ws";
 const EVENT_BACKLOG: usize = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 const THREAD_NAME: &str = "hive-server";
-const MALFORMED_TOKEN: &str = "the remote token must be 64 hex characters";
 const FORWARDED_EVENTS: [&str; 4] = ["chat-event", "chat-updated", "chat-option-rejected", "usage-updated"];
 
 pub struct ServerHandle {
@@ -65,16 +64,15 @@ impl Drop for ServerHandle {
     }
 }
 
-pub fn start(hive: Hive, addr: SocketAddr, token: String) -> io::Result<ServerHandle> {
-    if !token::is_well_formed(&token) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, MALFORMED_TOKEN));
-    }
+pub fn start(hive: Hive, addr: SocketAddr) -> io::Result<ServerHandle> {
+    remote_token(hive.data_dir())?;
     let listener = TcpListener::bind(addr)?;
     listener.set_nonblocking(true)?;
     let address = listener.local_addr()?;
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
     let (events, _) = broadcast::channel(EVENT_BACKLOG);
-    let state = ServerState { hive: hive.clone(), token, hello: hello_message(), events: events.clone() };
+    let data_dir = hive.data_dir().to_path_buf();
+    let state = ServerState { hive: hive.clone(), data_dir, hello: hello_message(), events: events.clone() };
     let (shutdown, stopped) = oneshot::channel();
     let thread = thread::Builder::new().name(THREAD_NAME.into()).spawn(move || {
         runtime.block_on(serve(listener, state, stopped));
