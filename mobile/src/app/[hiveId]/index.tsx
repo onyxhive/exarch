@@ -2,10 +2,10 @@ import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } fro
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EMPTY_FEED } from "@desktop/feed";
-import { useEffect } from "react";
+import { memo, useCallback, useEffect } from "react";
 import { STATUS_GROUPS, STATUS_LABEL, taskLabel } from "@desktop/status";
 import { toTask } from "@desktop/tasks";
-import type { Task, Workspace } from "@desktop/types";
+import type { Chat, Task, Workspace } from "@desktop/types";
 import {
   ACTIVE_SECTION_IDS,
   FINISHED_SECTION_IDS,
@@ -20,6 +20,7 @@ import {
 } from "@/hive/board";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { useSessionBoard, useWorkspaces } from "@/hive/sessionBoard";
+import { stableTasks } from "@/hive/stableTasks";
 import { Banner } from "@/ui/Banner";
 import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
@@ -32,15 +33,17 @@ import { colors, radii, SMALL_ICON_SIZE, space, STATUS_COLOR, STATUS_TEXT_COLOR,
 interface SessionCardProps {
   task: Task;
   projectName: string;
-  onOpen: () => void;
+  onOpen: (chatId: string) => void;
 }
 
-function SessionCard({ task, projectName, onOpen }: SessionCardProps) {
+const taskOf = stableTasks((chat: Chat, now: number) => toTask(chat, EMPTY_FEED, now));
+
+const SessionCard = memo(function SessionCard({ task, projectName, onOpen }: SessionCardProps) {
   const statusLabel = STATUS_LABEL[task.status];
   return (
     <Pressable
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
-      onPress={onOpen}
+      onPress={() => onOpen(task.id)}
       accessibilityRole="button"
     >
       <View style={styles.cardTitleRow}>
@@ -80,7 +83,7 @@ function SessionCard({ task, projectName, onOpen }: SessionCardProps) {
       </Text>
     </Pressable>
   );
-}
+});
 
 interface BoardSection {
   id: SectionId;
@@ -132,7 +135,7 @@ function boardSectionsOf(board: Board, fetching: ReadonlySet<SectionId>, now: nu
   return SECTION_IDS.map((id) => {
     const section = board.sections[id];
     const isCollapsible = FINISHED_SECTION_IDS.includes(id);
-    const tasks = section.chats.map((chat) => toTask(chat, EMPTY_FEED, now));
+    const tasks = section.chats.map((chat) => taskOf(chat, now));
     return {
       id,
       title: titleOf(id),
@@ -229,6 +232,10 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
   const sections = boardSectionsOf(board, fetchingSections, Date.now());
   const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
   const currentScopeKey = scopeKey(board.scope);
+  const openSession = useCallback(
+    (chatId: string) => router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId } }),
+    [hive.id],
+  );
 
   useEffect(() => {
     if (workspaces.workspaces) changeScope(scopeWithin(board.scope, workspaces.workspaces));
@@ -292,7 +299,7 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
           <SessionCard
             task={item}
             projectName={projectNames.get(item.projectId) ?? ""}
-            onOpen={() => router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId: item.id } })}
+            onOpen={openSession}
           />
         )}
         onEndReached={loadMoreAtTheEnd}
