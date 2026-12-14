@@ -134,6 +134,26 @@ async fn serves_allowed_commands_and_events_to_a_paired_phone_only() {
 }
 
 #[tokio::test]
+async fn pages_sessions_remotely_and_pushes_workspace_changes() {
+    let (hive, server, token) = started_server("pages", HEARTBEAT);
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+
+    let page = call(&mut client, "1", "list_chats_page", json!({"states": ["running", "review"]})).await;
+    assert_eq!(page["data"], json!({"chats": [], "nextCursor": null}));
+    let counts = call(&mut client, "2", "chat_counts", json!({})).await;
+    assert_eq!(counts["data"]["done"], 0);
+
+    let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+    hive.rename_workspace(&workspace_id, "Renamed on the Mac").unwrap();
+    let event = next_json(&mut client).await;
+    assert_eq!(event, json!({"type": "event", "name": "workspaces-updated", "payload": null}));
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn rotating_the_token_file_signs_out_every_phone() {
     let (hive, server, token) = started_server("rotate", QUICK_HEARTBEAT);
     let mut phone = connect(&server, &token).await;
