@@ -136,3 +136,32 @@ test("reconnects with backoff, resets after hello, and stops on 4401", () => {
     mock.timers.reset();
   }
 });
+
+test("reconnectNow skips the backoff while offline but not after 4401 or while online", () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const hive = fakeHive();
+    hive.client.start();
+    hive.greet();
+    hive.client.reconnectNow();
+    assert.equal(hive.sockets.length, 1);
+
+    hive.latest().handlers.onClose(1006);
+    mock.timers.tick(500);
+    hive.latest().handlers.onClose(1006);
+    assert.equal(hive.sockets.length, 2);
+    hive.client.reconnectNow();
+    assert.equal(hive.sockets.length, 3);
+    assert.equal(hive.client.currentStatus(), "connecting");
+    mock.timers.tick(20000);
+    assert.equal(hive.sockets.length, 3);
+
+    hive.latest().handlers.onClose(4401);
+    hive.client.reconnectNow();
+    mock.timers.tick(20000);
+    assert.equal(hive.sockets.length, 3);
+    assert.equal(hive.client.currentStatus(), "unauthorized");
+  } finally {
+    mock.timers.reset();
+  }
+});

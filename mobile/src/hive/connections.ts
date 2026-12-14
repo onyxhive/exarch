@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
 import { useSavedHives, type SavedHive } from "./savedHives";
 
@@ -13,6 +14,10 @@ export interface HiveConnection {
 }
 
 const connections = new Map<string, Connection>();
+
+AppState.addEventListener("change", (state) => {
+  if (state === "active") connections.forEach(({ client }) => client.reconnectNow());
+});
 
 function connectionKey(hive: SavedHive): string {
   return `${hive.address}\n${hive.token}`;

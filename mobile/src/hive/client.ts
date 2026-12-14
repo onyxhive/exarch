@@ -129,6 +129,13 @@ export class HiveClient {
     this.setStatus("offline");
   }
 
+  reconnectNow(): void {
+    if (!this.retryTimer) return;
+    clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.open();
+  }
+
   currentStatus = (): HiveStatus => this.status;
 
   hiveIdentity(): HiveIdentity | null {
