@@ -58,7 +58,13 @@ function FolderListing({ hive, client }: HiveConnection) {
           {path}
         </Text>
       )}
-      {isLoading && <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />}
+      {isLoading && (
+        <ActivityIndicator
+          style={styles.loading}
+          color={colors.mutedForeground}
+          accessibilityLabel="Loading files"
+        />
+      )}
       <FlatList
         data={listing.data ?? []}
         keyExtractor={(entry) => entry.name}

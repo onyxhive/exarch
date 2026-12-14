@@ -134,6 +134,8 @@ function Workspaces({ hive, client, connectionId }: HiveConnection) {
         </View>
         {workspaces === null ? (
           <ActivityIndicator color={colors.mutedForeground} accessibilityLabel="Loading workspaces" />
+        ) : shown.length === 0 ? (
+          <Text style={styles.empty}>No workspaces yet. Name one above to create it.</Text>
         ) : (
           <View style={styles.group}>
             {shown.map((workspace, index) => (
@@ -185,4 +187,5 @@ const styles = StyleSheet.create({
   rowTitle: { ...type.body, color: colors.foreground, fontWeight: "500" },
   rowDetail: { ...type.label, color: colors.secondaryLabel },
   hint: { ...type.label, color: colors.secondaryLabel },
+  empty: { ...type.body, color: colors.mutedForeground },
 });

@@ -49,13 +49,23 @@ function ProjectPicker({ hive, client, connectionId }: HiveConnection) {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: TITLE }} />
       <Banner status={status} error={error} />
-      {workspaces === null && <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />}
+      {workspaces === null && (
+        <ActivityIndicator
+          style={styles.loading}
+          color={colors.mutedForeground}
+          accessibilityLabel="Loading projects"
+        />
+      )}
       <SectionList
         sections={sections}
         keyExtractor={(project) => project.id}
         stickySectionHeadersEnabled={false}
         contentContainerStyle={{ paddingBottom: insets.bottom + space.lg }}
-        renderSectionHeader={({ section }) => <Text style={styles.section}>{section.title}</Text>}
+        renderSectionHeader={({ section }) => (
+          <Text style={styles.section} accessibilityRole="header">
+            {section.title}
+          </Text>
+        )}
         renderItem={({ item }) => <ProjectRow project={item} onPress={() => open(item)} />}
         ListEmptyComponent={
           workspaces ? (
@@ -77,6 +87,7 @@ const styles = StyleSheet.create({
   section: {
     ...type.label,
     color: colors.secondaryLabel,
+    fontWeight: "600",
     paddingHorizontal: space.lg,
     paddingTop: space.lg,
     paddingBottom: space.xs,

@@ -269,7 +269,11 @@ function ScheduleScreenBody({ connection }: { connection: HiveConnection }) {
   const saved = schedules?.find((schedule) => schedule.id === scheduleId) ?? null;
   const isReady = workspaces !== null && (isNew || schedules !== null);
   if (error) return <Text style={styles.missing}>{error}</Text>;
-  if (!isReady) return <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />;
+  if (!isReady) {
+    return (
+      <ActivityIndicator style={styles.loading} color={colors.mutedForeground} accessibilityLabel="Loading schedule" />
+    );
+  }
   if (!isNew && !saved) return <Text style={styles.missing}>This schedule was deleted.</Text>;
   return (
     <ScheduleEditor key={saved?.id ?? NEW_SCHEDULE_ID} connection={connection} saved={saved} workspaces={workspaces} />

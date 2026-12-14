@@ -75,7 +75,13 @@ function FileViewer({ client }: HiveConnection) {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: nameOf(path) }} />
       <Banner status={status} error={isSecretRefused ? null : file.error} />
-      {isLoading && <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />}
+      {isLoading && (
+        <ActivityIndicator
+          style={styles.loading}
+          color={colors.mutedForeground}
+          accessibilityLabel="Loading file"
+        />
+      )}
       {isSecretRefused && !isRevealed && <SecretNotice onReveal={() => setIsRevealed(true)} />}
       {file.data && <FileBody content={file.data} bottomInset={insets.bottom} />}
     </View>

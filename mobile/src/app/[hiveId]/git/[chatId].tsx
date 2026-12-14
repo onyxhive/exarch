@@ -58,7 +58,7 @@ function FileDiff({ client, chatId, path }: { client: HiveClient; chatId: string
   const diff = useFileDiff(client, chatId, path);
   if (isSecretRefusal(diff.error)) return <Text style={styles.note}>Hidden because this file may hold secrets.</Text>;
   if (diff.error) return <Text style={styles.error}>{diff.error}</Text>;
-  if (!diff.data) return <ActivityIndicator color={colors.mutedForeground} />;
+  if (!diff.data) return <ActivityIndicator color={colors.mutedForeground} accessibilityLabel="Loading diff" />;
   const hunks = hunksFromDiff(diff.data.text);
   if (hunks.length === 0) return <Text style={styles.note}>No text changes to show.</Text>;
   return <DiffHunks hunks={hunks} isClipped={diff.data.isTruncated} />;
@@ -253,7 +253,9 @@ function GitPage({ client }: HiveConnection) {
     <View style={styles.screen}>
       <Stack.Screen options={{ title: "Git" }} />
       <Banner status={hiveStatus} error={error} onDismiss={() => setActionError(null)} />
-      {!status.data && !status.error && <ActivityIndicator style={styles.loading} color={colors.mutedForeground} />}
+      {!status.data && !status.error && (
+        <ActivityIndicator style={styles.loading} color={colors.mutedForeground} accessibilityLabel="Loading git" />
+      )}
       {status.data && (
         <ScrollView
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xl }]}
