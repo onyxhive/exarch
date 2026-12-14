@@ -116,6 +116,10 @@ function openNewSession(hiveId: string) {
   router.push({ pathname: "/[hiveId]/new", params: { hiveId } });
 }
 
+function openWorkspaces(hiveId: string) {
+  router.push({ pathname: "/[hiveId]/workspaces", params: { hiveId } });
+}
+
 function titleOf(id: SectionId): string {
   return STATUS_GROUPS.find((group) => group.id === id)?.title ?? id;
 }
@@ -252,7 +256,12 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
       <Stack.Screen
         options={{
           title: hive.name,
-          headerRight: () => <IconButton icon="plus" label="New session" onPress={() => openNewSession(hive.id)} />,
+          headerRight: () => (
+            <View style={styles.headerActions}>
+              <IconButton icon="layers" label="Workspaces" onPress={() => openWorkspaces(hive.id)} />
+              <IconButton icon="plus" label="New session" onPress={() => openNewSession(hive.id)} />
+            </View>
+          ),
         }}
       />
       <Banner
@@ -304,6 +313,7 @@ const styles = StyleSheet.create({
   sectionCount: { ...type.label, color: colors.mutedForeground, fontVariant: ["tabular-nums"] },
   headerPressed: { opacity: 0.6 },
   chevron: { marginLeft: "auto", alignSelf: "center" },
+  headerActions: { flexDirection: "row" },
   scopeRow: { flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingTop: space.sm },
   footer: { marginTop: space.xs },
   card: {

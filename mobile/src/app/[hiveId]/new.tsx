@@ -24,6 +24,10 @@ import { colors, radii, space, type } from "@/ui/theme";
 const NO_PROJECT = "";
 const PROMPT_MIN_HEIGHT = 140;
 
+function openWorkspace(hiveId: string, workspaceId: string) {
+  router.push({ pathname: "/[hiveId]/workspaces/[workspaceId]", params: { hiveId, workspaceId } });
+}
+
 function NewChat({ hive, client, connectionId }: HiveConnection) {
   const status = useHiveStatus(client);
   const headerHeight = useHeaderHeight();
@@ -127,8 +131,11 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
             onChange={setPermissionMode}
           />
         </View>
-        {!project && status === "online" ? (
-          <Text style={styles.hint}>Add a project to this workspace in Onyx Hive on your Mac to start here.</Text>
+        {!project && workspace && status === "online" ? (
+          <View style={styles.missingProject}>
+            <Text style={styles.hint}>{workspace.name} has no projects yet.</Text>
+            <Button label="Add a project" onPress={() => openWorkspace(hive.id, workspace.id)} />
+          </View>
         ) : null}
         <Button
           label={isStarting ? "Starting…" : "Start session"}
@@ -157,4 +164,5 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   hint: { ...type.label, color: colors.secondaryLabel },
+  missingProject: { gap: space.sm },
 });
