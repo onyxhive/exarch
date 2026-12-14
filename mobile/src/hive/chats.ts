@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CHAT_EVENT,
   CHAT_OPTION_REJECTED,
@@ -16,11 +16,12 @@ import {
 } from "@desktop/feed";
 import type { Chat, PermissionDecision, RuleScope } from "@desktop/types";
 import type { HiveClient } from "./client";
-import { errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
+import { cacheKeyOf, errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
+import { readCached, writeCached } from "./deviceCache";
 import {
   FULL_HISTORY_COMMAND,
   HISTORY_PAGE_COMMAND,
-  lacksHistoryPages,
+  lacksCommand,
   OlderPages,
   wholeHistory,
   withOlderItems,
@@ -28,8 +29,27 @@ import {
 } from "./historyPages";
 import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
+import { persistLater } from "./persistLater";
+import { saveTranscript, savedTranscript } from "./savedTranscripts";
+import { withLiveEvents, withNewestPage, type CachedTranscript } from "./transcriptCache";
 
 const LIVE_FLUSH_MS = 40;
+const CHAT_LIST_SAVE_DELAY_MS = 5000;
+const TRANSCRIPT_SAVE_DELAY_MS = 3000;
+
+function isChatList(value: unknown): value is Chat[] {
+  return Array.isArray(value);
+}
+
+function chatListKey(cacheKey: string): string {
+  return `${cacheKey}:chats`;
+}
+
+function olderPagesBefore(transcript: CachedTranscript | null): OlderPages {
+  const pages = new OlderPages();
+  pages.reset(transcript?.beforeCursor ?? null);
+  return pages;
+}
 
 function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
   const current = chats ?? [];
@@ -39,28 +59,52 @@ function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
 }
 
 export function useChats(client: HiveClient) {
+  const [cacheKey] = useState(() => cacheKeyOf(client));
+  const [saved] = useState(() => readCached(chatListKey(cacheKey), isChatList));
   const { data, error, setData } = useHiveQuery<Chat[]>(client, "list_chats");
-  const upsertChat = (chat: Chat) => setData((current) => upsert(current, chat));
+  const [saver] = useState(() =>
+    persistLater<Chat[]>({
+      write: (chats) => writeCached(chatListKey(cacheKey), JSON.stringify(chats)),
+      delayMs: CHAT_LIST_SAVE_DELAY_MS,
+      timer: TIMEOUT_FLUSH_TIMER,
+    }),
+  );
+  useEffect(() => {
+    if (data) saver.push(data);
+  }, [data, saver]);
+  useEffect(() => () => saver.flush(), [saver]);
+  const upsertChat = (chat: Chat) => setData((current) => upsert(current ?? saved, chat));
   useHiveEvent<Chat>(client, CHAT_UPDATED, upsertChat);
-  return { chats: data ?? [], isLoaded: data !== null, error, upsertChat };
+  return { chats: data ?? saved ?? [], isLoaded: data !== null, error, upsertChat };
 }
 
 async function newestHistoryPage(client: HiveClient, chatId: string): Promise<HistoryPage> {
   try {
     return await client.call<HistoryPage>(HISTORY_PAGE_COMMAND, { chatId });
   } catch (failure) {
-    if (!lacksHistoryPages(failure)) throw failure;
+    if (!lacksCommand(failure)) throw failure;
     return wholeHistory(await client.call<LineEvent[]>(FULL_HISTORY_COMMAND, { chatId }));
   }
 }
 
 export function useChatFeed(client: HiveClient, chatId: string) {
   const status = useHiveStatus(client);
-  const [feed, setFeed] = useState<ChatFeed>(EMPTY_FEED);
+  const [cacheKey] = useState(() => cacheKeyOf(client));
+  const [saved] = useState(() => savedTranscript(cacheKey, chatId));
+  const transcript = useRef(saved);
+  const [isShowingSaved, setIsShowingSaved] = useState(saved !== null);
+  const [feed, setFeed] = useState<ChatFeed>(() => (saved ? feedFromHistory(saved.events) : EMPTY_FEED));
   const [error, setError] = useState<string | null>(null);
   const [liveDuringLoad] = useState(() => new LoadBuffer<LineEvent>());
   const [loadedHistory] = useState(() => new LoadedHistory());
-  const [olderPages] = useState(() => new OlderPages());
+  const [olderPages] = useState(() => olderPagesBefore(saved));
+  const [saver] = useState(() =>
+    persistLater<CachedTranscript>({
+      write: (latest) => saveTranscript(cacheKey, chatId, latest),
+      delayMs: TRANSCRIPT_SAVE_DELAY_MS,
+      timer: TIMEOUT_FLUSH_TIMER,
+    }),
+  );
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [liveBatch] = useState(
     () =>
@@ -71,6 +115,18 @@ export function useChatFeed(client: HiveClient, chatId: string) {
         timer: TIMEOUT_FLUSH_TIMER,
       }),
   );
+
+  const rememberLive = useCallback(
+    (events: readonly LineEvent[]) => {
+      if (!transcript.current) return;
+      transcript.current = withLiveEvents(transcript.current, events);
+      saver.push(transcript.current);
+      if (events.some((event) => event.kind === "turnEnded")) saver.flush();
+    },
+    [saver],
+  );
+
+  useEffect(() => () => saver.flush(), [saver]);
 
   useEffect(() => {
     if (status !== "online") return;
@@ -83,13 +139,19 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       const live = liveDuringLoad.heldItems().filter((event) => !loadedHistory.contains(event));
       liveDuringLoad.end();
       setFeed((current) => live.reduce(reduceLiveFeed, base(current)));
+      rememberLive(live);
     };
     newestHistoryPage(client, chatId).then(
       (page) => {
         if (!isCurrent) return;
-        loadedHistory.record(page.events);
-        olderPages.reset(page.beforeCursor);
-        settleLoad(() => feedFromHistory(page.events));
+        const merged = withNewestPage(transcript.current, page);
+        transcript.current = merged;
+        saver.push(merged);
+        loadedHistory.record(merged.events);
+        olderPages.reset(merged.beforeCursor);
+        settleLoad(() => feedFromHistory(merged.events));
+        saver.flush();
+        setIsShowingSaved(false);
       },
       (failure) => {
         if (!isCurrent) return;
@@ -102,9 +164,10 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       liveBatch.discard();
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch]);
+  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive]);
 
   function loadOlder() {
+    if (status !== "online") return;
     const request = olderPages.nextRequest();
     if (!request) return;
     olderPages.start(request);
@@ -130,6 +193,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     if (liveDuringLoad.isHolding()) return liveDuringLoad.hold(payload.event);
     if (loadedHistory.contains(payload.event)) return;
     liveBatch.push(payload.event);
+    rememberLive([payload.event]);
   });
   useHiveEvent<OptionRejectedPayload>(client, CHAT_OPTION_REJECTED, (payload) => {
     if (payload.chatId === chatId) setError(payload.message);
@@ -169,5 +233,16 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     [perform],
   );
 
-  return { feed, error, dismissError: () => setError(null), send, stop, decide, answer, loadOlder, isLoadingOlder };
+  return {
+    feed,
+    error,
+    isShowingSaved,
+    dismissError: () => setError(null),
+    send,
+    stop,
+    decide,
+    answer,
+    loadOlder,
+    isLoadingOlder,
+  };
 }

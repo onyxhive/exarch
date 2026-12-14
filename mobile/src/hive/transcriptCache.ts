@@ -2,7 +2,7 @@ import type { HistoryPage } from "./historyPages.ts";
 import type { LineEvent } from "./loadBuffer.ts";
 
 export interface CachedTranscript {
-  readonly events: readonly LineEvent[];
+  readonly events: LineEvent[];
   readonly beforeCursor: string | null;
 }
 
