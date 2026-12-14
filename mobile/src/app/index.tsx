@@ -52,7 +52,7 @@ function NoHives() {
     <View style={styles.empty}>
       <Text style={styles.emptyTitle}>Connect your Mac</Text>
       <Text style={styles.emptyBody}>
-        Turn on Remote access in Onyx Hive settings on your Mac, then add its address and token here.
+        Turn on Remote access in Onyx Hive settings on your Mac, then add its machine name here.
       </Text>
       <Button label="Add hive" tone="primary" style={styles.emptyAction} onPress={() => openHiveForm()} />
     </View>

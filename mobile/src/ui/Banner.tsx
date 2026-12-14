@@ -1,5 +1,5 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import type { HiveStatus } from "@/hive/client";
+import { isRefused, type HiveStatus } from "@/hive/client";
 import { IconButton } from "./Button";
 import { Dot } from "./Dot";
 import { colors, HIVE_STATUS_COLOR, HIVE_STATUS_LABEL, radii, sizes, space, TOUCH_TARGET, type } from "./theme";
@@ -16,6 +16,7 @@ const STATUS_DETAIL: Record<HiveStatus, string> = {
   online: "",
   offline: "Check that the Mac is awake and on your tailnet",
   unauthorized: "Edit the hive and paste the current token",
+  notAllowed: "This hive does not let this device in. Edit the hive and add a token",
 };
 
 export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
@@ -28,7 +29,7 @@ export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
           <Text style={[styles.title, { color }]}>{HIVE_STATUS_LABEL[status]}</Text>
           <Text style={styles.detail}>{`  ${STATUS_DETAIL[status]}`}</Text>
         </Text>
-        {status === "unauthorized" && onEditHive && (
+        {isRefused(status) && onEditHive && (
           <Pressable
             style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
             onPress={onEditHive}

@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
-import { HiveClient, reconnectDelayMs, socketUrlOf, type SocketHandlers } from "./client.ts";
+import {
+  authorizationHeaders,
+  HiveClient,
+  reconnectDelayMs,
+  socketUrlOf,
+  type SocketHandlers,
+} from "./client.ts";
 
 interface FakeSocket {
   url: string;
@@ -10,11 +16,11 @@ interface FakeSocket {
   isClosed: boolean;
 }
 
-function fakeHive() {
+function fakeHive(token = "secret") {
   const sockets: FakeSocket[] = [];
   const client = new HiveClient({
     address: "100.64.0.1",
-    token: "secret",
+    token,
     openSocket: (url, token, handlers) => {
       const socket: FakeSocket = { url, token, sent: [], handlers, isClosed: false };
       sockets.push(socket);
@@ -164,4 +170,18 @@ test("reconnectNow skips the backoff while offline but not after 4401 or while o
   } finally {
     mock.timers.reset();
   }
+});
+
+test("sends the bearer header only when there is a token", () => {
+  assert.deepEqual(authorizationHeaders("secret"), { Authorization: "Bearer secret" });
+  assert.deepEqual(authorizationHeaders(""), {});
+  assert.deepEqual(authorizationHeaders("  "), {});
+});
+
+test("a 4401 without a token means the hive does not let this device in", () => {
+  const hive = fakeHive("");
+  hive.client.start();
+  assert.equal(hive.latest().token, "");
+  hive.latest().handlers.onClose(4401);
+  assert.equal(hive.client.currentStatus(), "notAllowed");
 });

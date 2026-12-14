@@ -3,7 +3,7 @@ export interface HiveIdentity {
   version: string;
 }
 
-export type HiveStatus = "connecting" | "online" | "offline" | "unauthorized";
+export type HiveStatus = "connecting" | "online" | "offline" | "unauthorized" | "notAllowed";
 
 export interface SocketHandlers {
   onMessage: (text: string) => void;
@@ -86,9 +86,18 @@ function parseServerMessage(text: string): ServerMessage | null {
   }
 }
 
+export function authorizationHeaders(token: string): Record<string, string> {
+  const trimmed = token.trim();
+  return trimmed === "" ? {} : { Authorization: `Bearer ${trimmed}` };
+}
+
+export function isRefused(status: HiveStatus): boolean {
+  return status === "unauthorized" || status === "notAllowed";
+}
+
 export const openWebSocket: SocketOpener = (url, token, handlers) => {
   const AuthorizedWebSocket = WebSocket as unknown as HeaderWebSocket;
-  const socket = new AuthorizedWebSocket(url, undefined, { headers: { Authorization: `Bearer ${token}` } });
+  const socket = new AuthorizedWebSocket(url, undefined, { headers: authorizationHeaders(token) });
   socket.onmessage = (message) => handlers.onMessage(String(message.data));
   socket.onclose = (closed) => handlers.onClose(closed.code);
   return { send: (text) => socket.send(text), close: () => socket.close() };
@@ -215,7 +224,7 @@ export class HiveClient {
     this.disconnect();
     if (code === UNAUTHORIZED_CLOSE_CODE) {
       this.isRunning = false;
-      this.setStatus("unauthorized");
+      this.setStatus(this.token.trim() === "" ? "notAllowed" : "unauthorized");
       return;
     }
     this.setStatus("offline");

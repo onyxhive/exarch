@@ -19,7 +19,7 @@ export default function HiveFormScreen() {
   const [address, setAddress] = useState(existing?.address ?? "");
   const [token, setToken] = useState(existing?.token ?? "");
   const [isSaving, setIsSaving] = useState(false);
-  const isComplete = [name, address, token].every((field) => field.trim() !== "");
+  const isComplete = [name, address].every((field) => field.trim() !== "");
 
   async function save() {
     const hive = { id: existing?.id ?? newHiveId(), name: name.trim(), address: address.trim(), token: token.trim() };
@@ -63,8 +63,8 @@ export default function HiveFormScreen() {
           label="Address"
           value={address}
           onChangeText={setAddress}
-          placeholder="mac.tailnet.ts.net"
-          hint={`Tailscale name or 100.x address. Port ${DEFAULT_PORT} is used if you leave it out.`}
+          placeholder="my-macbook"
+          hint={`The machine's Tailscale name. Port ${DEFAULT_PORT} is used if you leave it out.`}
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
@@ -72,11 +72,11 @@ export default function HiveFormScreen() {
           returnKeyType="next"
         />
         <TextField
-          label="Token"
+          label="Token (optional)"
           value={token}
           onChangeText={setToken}
           placeholder="Paste the token"
-          hint="On the Mac: Onyx Hive settings, Remote access."
+          hint="Leave empty to sign in with Tailscale."
           autoCapitalize="none"
           autoCorrect={false}
           secureTextEntry
