@@ -29,6 +29,7 @@ import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { useVoiceMessage } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
+import { ChatShortcuts } from "@/ui/ChatShortcuts";
 import { FeedItemView } from "@/ui/FeedItemView";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
@@ -106,7 +107,7 @@ function SendButton({ canSend, canStop, onSend, onStop }: SendButtonProps) {
   );
 }
 
-function Conversation({ client }: HiveConnection) {
+function Conversation({ hive, client }: HiveConnection) {
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
   const status = useHiveStatus(client);
   const { chat, updateChat } = useChat(client, chatId);
@@ -205,7 +206,12 @@ function Conversation({ client }: HiveConnection) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
-      <Stack.Screen options={{ title: chat ? displayTitle(chat.title) : "Session" }} />
+      <Stack.Screen
+        options={{
+          title: chat ? displayTitle(chat.title) : "Session",
+          headerRight: () => <ChatShortcuts hiveId={hive.id} chatId={chatId} />,
+        }}
+      />
       <Banner
         status={status}
         error={optionError ?? error}
