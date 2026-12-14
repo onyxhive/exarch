@@ -148,7 +148,7 @@ pub fn chat_changes(connection: &Connection, query: &ChatChangesQuery, as_of: i6
     let mut statement = connection.prepare(&format!(
         "SELECT {CHAT_COLUMNS} FROM chats \
          WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) \
-         AND (updated_at >= ?3 OR last_user_message_at >= ?3) \
+         AND (updated_at >= ?3 OR last_user_message_at >= ?3 OR changed_at >= ?3) \
          ORDER BY updated_at DESC, id DESC LIMIT ?4"
     ))?;
     let mut chats = statement
@@ -193,6 +193,7 @@ impl Hive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chats::{AgentCommand, ChatOptions, PermissionMode, update_branch, update_options, update_title};
     use crate::db::Db;
 
     fn seeded() -> Db {
@@ -366,5 +367,30 @@ mod tests {
             ChatChangesQuery { since: 0, workspace_id: Some("w1".into()), ..ChatChangesQuery::default() };
         let scoped = chat_changes(&connection, &in_workspace, 1_000).unwrap();
         assert_eq!(scoped.chats.iter().map(|chat| chat.id.as_str()).collect::<Vec<_>>(), ["here"]);
+    }
+
+    #[test]
+    fn lists_chats_renamed_or_reconfigured_since_a_moment() {
+        let db = seeded();
+        let connection = db.connection();
+        for id in ["renamed", "reconfigured", "rebranched", "untouched"] {
+            insert(&connection, id, "p1", ChatState::Done, 100);
+        }
+        assert!(changes(&connection, 200, None).chats.is_empty());
+        update_title(&connection, "renamed", "A better name").unwrap();
+        update_branch(&connection, "rebranched", Some("onyx/new")).unwrap();
+        let options = ChatOptions {
+            command: AgentCommand::Claude,
+            model: "opus".into(),
+            effort: "max".into(),
+            permission_mode: PermissionMode::Plan,
+            is_fast_mode: false,
+            is_ultracode: false,
+            agent: String::new(),
+        };
+        update_options(&connection, "reconfigured", &options).unwrap();
+        let mut changed: Vec<String> = changes(&connection, 200, None).chats.into_iter().map(|chat| chat.id).collect();
+        changed.sort();
+        assert_eq!(changed, ["rebranched", "reconfigured", "renamed"]);
     }
 }

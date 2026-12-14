@@ -375,7 +375,7 @@ pub fn update_options(connection: &Connection, chat_id: &str, options: &ChatOpti
     }
     let changed = connection.execute(
         "UPDATE chats SET command = ?2, model = ?3, effort = ?4, permission_mode = ?5, fast_mode = ?6, ultracode = ?7, \
-         agent = ?8 WHERE id = ?1",
+         agent = ?8, changed_at = ?9 WHERE id = ?1",
         params![
             chat_id,
             options.command.as_str(),
@@ -384,7 +384,8 @@ pub fn update_options(connection: &Connection, chat_id: &str, options: &ChatOpti
             options.permission_mode.as_str(),
             options.is_fast_mode,
             options.is_ultracode,
-            options.agent
+            options.agent,
+            now_millis()
         ],
     )?;
     if changed == 0 {
@@ -426,8 +427,10 @@ fn cleaned_title(raw: &str) -> Option<String> {
 
 pub fn update_title(connection: &Connection, chat_id: &str, raw_title: &str) -> AppResult<bool> {
     let title = cleaned_title(raw_title).ok_or_else(|| AppError::Invalid("title is empty".into()))?;
-    let changed =
-        connection.execute("UPDATE chats SET title = ?2 WHERE id = ?1 AND title <> ?2", params![chat_id, title])?;
+    let changed = connection.execute(
+        "UPDATE chats SET title = ?2, changed_at = ?3 WHERE id = ?1 AND title <> ?2",
+        params![chat_id, title, now_millis()],
+    )?;
     Ok(changed > 0)
 }
 
@@ -440,8 +443,10 @@ pub fn settle_orphaned_turns(connection: &Connection) -> AppResult<()> {
 }
 
 pub fn update_branch(connection: &Connection, chat_id: &str, branch: Option<&str>) -> AppResult<bool> {
-    let changed = connection
-        .execute("UPDATE chats SET branch = ?2 WHERE id = ?1 AND branch IS NOT ?2", params![chat_id, branch])?;
+    let changed = connection.execute(
+        "UPDATE chats SET branch = ?2, changed_at = ?3 WHERE id = ?1 AND branch IS NOT ?2",
+        params![chat_id, branch, now_millis()],
+    )?;
     Ok(changed > 0)
 }
 

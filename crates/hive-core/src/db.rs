@@ -73,6 +73,8 @@ CREATE TABLE workspace_tags (
      UPDATE chats SET last_user_message_at = updated_at;",
     "CREATE INDEX IF NOT EXISTS chats_by_activity ON chats (updated_at, id);",
     "ALTER TABLE chats ADD COLUMN agent TEXT NOT NULL DEFAULT '';",
+    "ALTER TABLE chats ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0; \
+     UPDATE chats SET changed_at = MAX(updated_at, last_user_message_at);",
 ];
 
 pub struct Db(Mutex<Connection>);
@@ -113,4 +115,32 @@ pub fn now_millis() -> i64 {
 
 pub fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backfills_the_change_moment_of_existing_chats_from_their_latest_activity() {
+        let connection = Connection::open_in_memory().unwrap();
+        let before_change_moment = MIGRATIONS.len() - 1;
+        for (index, migration) in MIGRATIONS.iter().take(before_change_moment).enumerate() {
+            connection.execute_batch(&format!("{migration} PRAGMA user_version = {};", index + 1)).unwrap();
+        }
+        connection
+            .execute_batch(
+                "INSERT INTO workspaces (id, name, position) VALUES ('w', 'W', 0); \
+                 INSERT INTO projects (id, workspace_id, path, name) VALUES ('p', 'w', '/p', 'p'); \
+                 INSERT INTO chats (id, workspace_id, project_id, provider, command, model, effort, session_id, \
+                 title, state, created_at, updated_at, last_user_message_at) VALUES \
+                 ('a', 'w', 'p', 'Claude Code', 'claude', 'default', '', 's', 't', 'done', 1, 10, 30), \
+                 ('b', 'w', 'p', 'Claude Code', 'claude', 'default', '', 's', 't', 'done', 1, 50, 20);",
+            )
+            .unwrap();
+        migrate(&connection).unwrap();
+        let mut statement = connection.prepare("SELECT changed_at FROM chats ORDER BY id").unwrap();
+        let backfilled = statement.query_map([], |row| row.get::<_, i64>(0)).unwrap();
+        assert_eq!(backfilled.collect::<Result<Vec<_>, _>>().unwrap(), [30, 50]);
+    }
 }
