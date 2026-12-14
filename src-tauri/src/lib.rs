@@ -49,6 +49,7 @@ pub fn run() {
             let hive = open_hive(app)?;
             forward_events_to_window(app.handle().clone(), &hive);
             hive.start_reaper();
+            hive.start_search_indexer();
             resume_remote_access(app, &hive);
             app.manage(hive);
             app.manage(voice::VoiceRecorder::default());
