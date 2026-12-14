@@ -91,8 +91,10 @@ export function formatTokens(tokens: number): string {
   return `${scaled >= 100 ? Math.round(scaled) : Number(scaled.toFixed(1))}${suffix}`;
 }
 
+function windowSummary(spend: WindowSpend, window: SpendWindow): string {
+  return `${formatCost(spend[window].costUsd)} ${SPEND_WINDOW_LABEL[window].toLowerCase()}`;
+}
+
 export function spendSummary(spend: WindowSpend): string {
-  return SPEND_WINDOWS.map((window) => `${formatCost(spend[window].costUsd)} ${SPEND_WINDOW_LABEL[window].toLowerCase()}`).join(
-    " · ",
-  );
+  return SPEND_WINDOWS.map((window) => windowSummary(spend, window)).join(" · ");
 }

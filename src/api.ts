@@ -4,6 +4,7 @@ import type { ColorTone } from "./colorTones";
 import type { GitTarget } from "./gitApi";
 import type { PermissionMode } from "./permissionModes";
 import type { UsageReport } from "./planUsage";
+import type { UsageCosts } from "./usageCosts";
 import type { PresetDraft, SessionPreset } from "./presets";
 import type { Schedule, ScheduleDraft } from "./schedules";
 import type {
@@ -115,6 +116,7 @@ export const api = {
   listProjectFiles: (target: GitTarget) => invoke<string[]>("list_project_files", { target }),
   planUsage: (command: string) => invoke<UsageReport>("plan_usage", { command }),
   refreshPlanUsage: (command: string) => invoke<UsageReport>("refresh_plan_usage", { command }),
+  usageCosts: () => invoke<UsageCosts>("usage_costs"),
   remoteStatus: () => invoke<RemoteStatus>("remote_status"),
   setRemoteEnabled: (enabled: boolean) => invoke<RemoteStatus>("set_remote_enabled", { enabled }),
   rotateRemoteToken: () => invoke<RemoteStatus>("rotate_remote_token"),

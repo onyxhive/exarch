@@ -1,6 +1,8 @@
 import { ChartNoAxesColumn, RotateCw } from "lucide-react";
 import type { ExtraUsage, PlanUsage, UsageWindow } from "../planUsage";
+import { COST_SOURCE_NOTE, spendSummary, type WindowSpend } from "../usageCosts";
 import { usePlanUsage, type AccountUsage } from "../usePlanUsage";
+import { useUsageCosts } from "../useUsageCosts";
 import { SIDEBAR_UTILITY_BUTTON } from "./Sidebar";
 import { cn, ICON_BUTTON, MENU_POPUP, MenuLabel, MenuSeparator } from "./ui";
 import { useNow } from "./useNow";
@@ -163,7 +165,14 @@ function AccountBody({ account, now }: { account: AccountUsage; now: number }) {
   return <UsageDetails usage={account.report.usage} now={now} />;
 }
 
-function AccountSection({ command, account, now }: { command: string; account: AccountUsage; now: number }) {
+interface AccountSectionProps {
+  command: string;
+  account: AccountUsage;
+  spend: WindowSpend | undefined;
+  now: number;
+}
+
+function AccountSection({ command, account, spend, now }: AccountSectionProps) {
   const plan = planLabel(account.report?.usage.subscriptionType ?? null);
   return (
     <section aria-label={command} aria-busy={account.isLoading}>
@@ -173,6 +182,11 @@ function AccountSection({ command, account, now }: { command: string; account: A
           {plan && <span className="shrink-0 font-normal">{plan}</span>}
         </span>
       </MenuLabel>
+      {spend && (
+        <p title={COST_SOURCE_NOTE} className="px-2 pb-1 text-xs text-muted-foreground tabular-nums">
+          {spendSummary(spend)}
+        </p>
+      )}
       <AccountBody account={account} now={now} />
     </section>
   );
@@ -181,6 +195,7 @@ function AccountSection({ command, account, now }: { command: string; account: A
 export function UsageCenter({ commands }: { commands: string[] }) {
   const popup = usePopup();
   const usage = usePlanUsage(commands, popup.isOpen);
+  const spends = useUsageCosts(popup.isOpen);
   const now = useNow(popup.isOpen);
 
   return (
@@ -229,7 +244,7 @@ export function UsageCenter({ commands }: { commands: string[] }) {
             {usage.accounts.map(({ command, account }, index) => (
               <div key={command}>
                 {index > 0 && <MenuSeparator />}
-                <AccountSection command={command} account={account} now={now} />
+                <AccountSection command={command} account={account} spend={spends.get(command)} now={now} />
               </div>
             ))}
           </div>
