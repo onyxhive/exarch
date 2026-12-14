@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Bot,
   ChevronDown,
@@ -16,7 +16,9 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { fileEditsOf } from "../editDiff";
 import type { PermissionDecision, Step } from "../types";
+import { EditedFiles } from "./EditDiffs";
 import { useShortPaths } from "./projectPaths";
 import { cn } from "./ui";
 
@@ -119,6 +121,7 @@ export function WorkGroup({ steps, time, liveStepId }: WorkGroupProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const liveStep = steps.find((step) => step.id === liveStepId);
   const hasFailure = steps.some((step) => step.isFailed);
+  const editedFiles = useMemo(() => fileEditsOf(steps), [steps]);
   const Chevron = isExpanded ? ChevronDown : ChevronRight;
 
   return (
@@ -150,6 +153,7 @@ export function WorkGroup({ steps, time, liveStepId }: WorkGroupProps) {
           <StepRow step={liveStep} isLive />
         </div>
       )}
+      <EditedFiles files={editedFiles} />
     </div>
   );
 }

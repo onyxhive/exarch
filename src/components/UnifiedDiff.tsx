@@ -1,7 +1,7 @@
 import type { DiffHunk, DiffLine, DiffLineKind, ParsedFileDiff } from "../diffText";
 import { cn } from "./ui";
 
-const LINE_SURFACE: Record<DiffLineKind, string> = {
+export const LINE_SURFACE: Record<DiffLineKind, string> = {
   context: "",
   addition: "bg-diff-addition-surface/8",
   deletion: "bg-diff-deletion-surface/8",
@@ -13,13 +13,13 @@ const GUTTER_SURFACE: Record<DiffLineKind, string> = {
   deletion: "bg-diff-deletion-surface/14 text-diff-deletion",
 };
 
-const SIGN: Record<DiffLineKind, string> = {
+export const SIGN: Record<DiffLineKind, string> = {
   context: " ",
   addition: "+",
   deletion: "-",
 };
 
-const SIGN_TONE: Record<DiffLineKind, string> = {
+export const SIGN_TONE: Record<DiffLineKind, string> = {
   context: "text-muted-foreground/50",
   addition: "text-diff-addition",
   deletion: "text-diff-deletion",
