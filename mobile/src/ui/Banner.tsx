@@ -9,6 +9,7 @@ interface BannerProps {
   error?: string | null;
   onDismiss?: () => void;
   onEditHive?: () => void;
+  isShowingSaved?: boolean;
 }
 
 const STATUS_DETAIL: Record<HiveStatus, string> = {
@@ -19,7 +20,25 @@ const STATUS_DETAIL: Record<HiveStatus, string> = {
   notAllowed: "This machine doesn't recognize your device",
 };
 
-export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
+const SAVED_COPY_DETAIL = "Showing the copy saved on this phone";
+
+function detailOf(status: HiveStatus, isShowingSaved: boolean): string {
+  return isShowingSaved ? `${STATUS_DETAIL[status]}. ${SAVED_COPY_DETAIL}` : STATUS_DETAIL[status];
+}
+
+function UpdatingBanner() {
+  return (
+    <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="polite">
+      <ActivityIndicator size="small" color={colors.secondaryLabel} accessibilityLabel="Updating" />
+      <Text style={styles.text}>
+        <Text style={[styles.title, styles.updatingTitle]}>Updating</Text>
+        <Text style={styles.detail}>{`  ${SAVED_COPY_DETAIL}`}</Text>
+      </Text>
+    </View>
+  );
+}
+
+export function Banner({ status, error, onDismiss, onEditHive, isShowingSaved = false }: BannerProps) {
   if (status !== "online") {
     const color = HIVE_STATUS_COLOR[status];
     return (
@@ -27,7 +46,7 @@ export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
         {status === "connecting" ? <ActivityIndicator size="small" color={color} accessibilityLabel="Connecting" /> : <Dot color={color} />}
         <Text style={styles.text}>
           <Text style={[styles.title, { color }]}>{HIVE_STATUS_LABEL[status]}</Text>
-          <Text style={styles.detail}>{`  ${STATUS_DETAIL[status]}`}</Text>
+          <Text style={styles.detail}>{`  ${detailOf(status, isShowingSaved)}`}</Text>
         </Text>
         {isRefused(status) && onEditHive && (
           <Pressable
@@ -41,7 +60,7 @@ export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
       </View>
     );
   }
-  if (!error) return null;
+  if (!error) return isShowingSaved ? <UpdatingBanner /> : null;
   return (
     <View style={[styles.banner, styles.errorBanner]} accessibilityRole="alert" accessibilityLiveRegion="polite">
       <Dot color={colors.error} />
@@ -69,6 +88,7 @@ const styles = StyleSheet.create({
   errorBanner: { paddingVertical: 0 },
   text: { flex: 1, paddingVertical: space.sm, ...type.label },
   title: { fontWeight: "600" },
+  updatingTitle: { color: colors.foreground },
   detail: { color: colors.secondaryLabel },
   errorText: { color: colors.error },
   action: {

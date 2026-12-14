@@ -220,7 +220,7 @@ function ScopePicker({ workspaces, scope, onChange }: ScopePickerProps) {
 function Sessions({ hive, client, connectionId }: HiveConnection) {
   const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
-  const { board, fetchingSections, error, changeScope, toggleSection, loadMore } = useSessionBoard(
+  const { board, fetchingSections, error, isShowingSaved, changeScope, toggleSection, loadMore } = useSessionBoard(
     connectionId,
     client,
   );
@@ -267,6 +267,7 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
       <Banner
         status={status}
         error={error ?? workspaces.error}
+        isShowingSaved={isShowingSaved}
         onEditHive={() => router.push({ pathname: "/hive-form", params: { hiveId: hive.id, advanced: "open" } })}
       />
       <SectionList

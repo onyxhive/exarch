@@ -39,6 +39,7 @@ const SCROLL_THROTTLE_MS = 100;
 const COMPOSER_MAX_HEIGHT = 160;
 const OLDER_PAGE_THRESHOLD_SCREENS = 0.5;
 const KEEP_READING_POSITION = { minIndexForVisible: 1 };
+const OFFLINE_PLACEHOLDER = "Offline. You can read but not send";
 
 function distanceFromLatest(event: NativeSyntheticEvent<NativeScrollEvent>): number {
   return event.nativeEvent.contentOffset.y;
@@ -106,10 +107,8 @@ function Conversation({ client }: HiveConnection) {
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
   const status = useHiveStatus(client);
   const { chats, upsertChat } = useChats(client);
-  const { feed, error, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } = useChatFeed(
-    client,
-    chatId,
-  );
+  const { feed, error, isShowingSaved, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } =
+    useChatFeed(client, chatId);
   const [optionError, setOptionError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [follow] = useState(() => new FollowLatest(NEAR_BOTTOM_PX));
@@ -123,6 +122,7 @@ function Conversation({ client }: HiveConnection) {
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
+  const isOnline = status === "online";
   const { capabilities } = useHiveCapabilities(client, chat?.command ?? "", chat?.projectId);
   const isUltracodeAvailable = useHiveUltracode(client, chat?.command ?? "", chat?.projectId, chat?.model ?? "");
   const optionLists = {
@@ -182,7 +182,7 @@ function Conversation({ client }: HiveConnection) {
 
   function submit() {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || !isOnline) return;
     setDraft("");
     jumpToLatest();
     void send(text);
@@ -196,7 +196,12 @@ function Conversation({ client }: HiveConnection) {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <Stack.Screen options={{ title: chat ? displayTitle(chat.title) : "Session" }} />
-      <Banner status={status} error={optionError ?? error} onDismiss={dismissErrors} />
+      <Banner
+        status={status}
+        error={optionError ?? error}
+        onDismiss={dismissErrors}
+        isShowingSaved={isShowingSaved}
+      />
       <View style={styles.screen}>
         <FlatList
           ref={list}
@@ -251,14 +256,19 @@ function Conversation({ client }: HiveConnection) {
             style={styles.input}
             value={draft}
             onChangeText={setDraft}
-            placeholder="Message the agent"
+            placeholder={isOnline ? "Message the agent" : OFFLINE_PLACEHOLDER}
             placeholderTextColor={colors.placeholder}
             selectionColor={colors.primary}
             cursorColor={colors.foreground}
             multiline
             accessibilityLabel="Message"
           />
-          <SendButton canSend={hasDraft} canStop={isRunning && !hasDraft} onSend={submit} onStop={stop} />
+          <SendButton
+            canSend={hasDraft && isOnline}
+            canStop={isRunning && !hasDraft && isOnline}
+            onSend={submit}
+            onStop={stop}
+          />
         </View>
       </View>
     </KeyboardAvoidingView>
