@@ -13,11 +13,12 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
 use tokio::time::{self, Instant};
 
+use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
 use crate::token::{stored_token, tokens_match};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 14] = [
+pub const REMOTE_COMMANDS: [&str; 15] = [
     "list_chats",
     "list_workspaces",
     "list_tags",
@@ -32,9 +33,11 @@ pub const REMOTE_COMMANDS: [&str; 14] = [
     "list_subagents",
     "plan_usage",
     "discover_capabilities",
+    LIST_MACHINES,
 ];
 pub const NOT_ALLOWED_REMOTELY: &str = "not allowed remotely";
 const MALFORMED_CALL: &str = "malformed call";
+const LIST_MACHINES: &str = "list_machines";
 const BEARER_PREFIX: &str = "Bearer ";
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const REPLY_BACKLOG: usize = 64;
@@ -185,7 +188,15 @@ async fn run_call(hive: Hive, command: Option<String>, args: Value) -> Result<Va
     if !REMOTE_COMMANDS.contains(&command.as_str()) {
         return Err(NOT_ALLOWED_REMOTELY.to_string());
     }
+    if command == LIST_MACHINES {
+        return list_machines().await;
+    }
     tokio::task::spawn_blocking(move || hive.dispatch(&command, &args)).await.map_err(|error| error.to_string())?
+}
+
+async fn list_machines() -> Result<Value, String> {
+    let machines = tokio::task::spawn_blocking(tailnet_machines).await.map_err(|error| error.to_string())??;
+    serde_json::to_value(machines).map_err(|error| error.to_string())
 }
 
 fn result_message(id: &str, outcome: Result<Value, String>) -> Utf8Bytes {

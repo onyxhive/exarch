@@ -6,6 +6,7 @@ use std::time::Duration;
 use hive_core::subprocess::{self, Limits};
 
 use crate::identity::{TailnetNode, tailnet_node_of};
+use crate::machines::{Machine, machines_of};
 
 pub const DEFAULT_PORT: u16 = 7878;
 const QUICK_LIMITS: Limits = Limits { timeout: Duration::from_secs(5), max_output: 4096, label: "host lookup" };
@@ -50,6 +51,11 @@ pub fn tailnet_node() -> io::Result<TailnetNode> {
     let status = tailscale_answer(&["status", "--json", "--peers=false"])
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))?;
     tailnet_node_of(&status).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+pub(crate) fn tailnet_machines() -> Result<Vec<Machine>, String> {
+    let status = tailscale_answer(&["status", "--json"]).ok_or(TAILSCALE_MISSING)?;
+    machines_of(&status).map_err(|error| error.to_string())
 }
 
 pub(crate) fn machine_name() -> String {

@@ -1,6 +1,7 @@
 mod connection;
 mod host;
 mod identity;
+mod machines;
 mod token;
 
 use std::collections::BTreeSet;
