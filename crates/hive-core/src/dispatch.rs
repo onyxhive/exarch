@@ -39,7 +39,9 @@ fn route_library(hive: &Hive, command: &str, args: &Value) -> Routed {
         "set_workspace_logo" => {
             reply(hive.set_workspace_logo(&text(args, "workspaceId")?, arg::<Option<_>>(args, "logo")?.as_ref()))
         }
+        "add_project_path" => reply(hive.add_project_path(&text(args, "workspaceId")?, &text(args, "path")?)),
         "remove_project" => reply(hive.remove_project(&text(args, "projectId")?)),
+        "list_folders" => reply(hive.list_folders(arg::<Option<String>>(args, "path")?.as_deref())),
         "list_tags" => reply(hive.list_tags()),
         "create_tag" => reply(hive.create_tag(&text(args, "name")?, arg(args, "color")?)),
         "set_tag_color" => reply(hive.set_tag_color(&text(args, "tagId")?, arg(args, "color")?)),
@@ -258,6 +260,53 @@ mod tests {
         hive.dispatch("attach_tag", &json!({"workspaceId": workspace, "tagId": tag["id"]})).unwrap();
         hive.dispatch("detach_tag", &json!({"workspaceId": workspace, "tagId": tag["id"]})).unwrap();
         assert_eq!(*seen.lock().unwrap(), vec![format!("{WORKSPACES_UPDATED}=null"); 2]);
+    }
+
+    #[test]
+    fn announces_project_paths_tags_and_tag_colors() {
+        let (hive, folder) = scratch_hive();
+        let workspace = first_workspace_id(&hive);
+        let seen = recorded_events(&hive);
+        hive.dispatch("add_project_path", &json!({"workspaceId": workspace, "path": folder})).unwrap();
+        let tag = hive.dispatch("create_tag", &json!({"name": "client", "color": "sky"})).unwrap();
+        hive.dispatch("set_tag_color", &json!({"tagId": tag["id"], "color": "rose"})).unwrap();
+        assert!(hive.dispatch("add_project_path", &json!({"workspaceId": workspace, "path": "relative"})).is_err());
+        assert!(hive.dispatch("set_tag_color", &json!({"tagId": "ghost", "color": "rose"})).is_err());
+        assert_eq!(*seen.lock().unwrap(), vec![format!("{WORKSPACES_UPDATED}=null"); 3]);
+    }
+
+    #[test]
+    fn adds_projects_only_from_absolute_existing_folders_by_their_canonical_path() {
+        let (hive, folder) = scratch_hive();
+        let workspace = first_workspace_id(&hive);
+        let file = folder.join("notes.txt");
+        std::fs::write(&file, "hi").unwrap();
+        std::fs::create_dir(folder.join("inner")).unwrap();
+        for path in [json!("relative/path"), json!(folder.join("missing")), json!(file), json!("")] {
+            let refused = hive.dispatch("add_project_path", &json!({"workspaceId": workspace, "path": path}));
+            assert!(refused.unwrap_err().starts_with("invalid input"), "{path}");
+        }
+        let roundabout = folder.join("inner").join("..");
+        let added = hive.dispatch("add_project_path", &json!({"workspaceId": workspace, "path": roundabout})).unwrap();
+        assert_eq!(added["path"], std::fs::canonicalize(&folder).unwrap().to_string_lossy().as_ref());
+        assert!(hive.dispatch("add_project_path", &json!({"workspaceId": "ghost", "path": folder})).is_err());
+        assert_eq!(hive.list_workspaces().unwrap()[0].projects.len(), 1);
+    }
+
+    #[test]
+    fn lists_child_folders_of_a_path_or_the_home_folder() {
+        let (hive, folder) = scratch_hive();
+        std::fs::create_dir(folder.join("api")).unwrap();
+        std::fs::create_dir(folder.join(".hidden")).unwrap();
+        std::fs::write(folder.join("notes.txt"), "hi").unwrap();
+        let listing = hive.dispatch("list_folders", &json!({"path": folder})).unwrap();
+        assert_eq!(listing["folders"].as_array().unwrap().len(), 1);
+        assert_eq!(listing["folders"][0]["name"], "api");
+        let home = hive.dispatch("list_folders", &json!({})).unwrap();
+        let canonical_home = std::fs::canonicalize(dirs::home_dir().unwrap()).unwrap();
+        assert_eq!(home["path"], canonical_home.to_string_lossy().as_ref());
+        assert!(hive.dispatch("list_folders", &json!({"path": folder.join("notes.txt")})).is_err());
+        assert!(hive.dispatch("list_folders", &json!({"path": 7})).is_err());
     }
 
     #[test]

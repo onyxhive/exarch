@@ -139,11 +139,15 @@ impl Hive {
     }
 
     pub fn create_tag(&self, name: &str, color: ColorTone) -> AppResult<Tag> {
-        insert_tag(&self.db().connection(), name, color)
+        let created = insert_tag(&self.db().connection(), name, color)?;
+        self.announce_workspaces_changed();
+        Ok(created)
     }
 
     pub fn set_tag_color(&self, tag_id: &str, color: ColorTone) -> AppResult<()> {
-        recolor(&self.db().connection(), tag_id, color)
+        recolor(&self.db().connection(), tag_id, color)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 
     pub fn attach_tag(&self, workspace_id: &str, tag_id: &str) -> AppResult<()> {

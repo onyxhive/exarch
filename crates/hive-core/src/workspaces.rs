@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::attachments::{ImageMediaType, decoded_size};
 use crate::db::new_id;
 use crate::error::{AppError, AppResult};
+use crate::folders::existing_folder;
 use crate::hive::Hive;
 use crate::tags::{Tag, tags_of};
 
@@ -236,6 +237,10 @@ impl Hive {
         let added = insert_project(&self.db().connection(), workspace_id, folder)?;
         self.announce_workspaces_changed();
         Ok(added)
+    }
+
+    pub fn add_project_path(&self, workspace_id: &str, path: &str) -> AppResult<Project> {
+        self.add_project(workspace_id, &existing_folder(Path::new(path))?)
     }
 
     pub fn remove_project(&self, project_id: &str) -> AppResult<()> {
