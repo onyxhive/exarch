@@ -48,3 +48,22 @@ jobs:
 
       - name: Test
         run: cargo test --workspace
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: . -> target
+
+      - name: Lint headless crates
+        run: cargo clippy -p hive-core -p hive-server -p onyxhive --all-targets -- -D warnings
+
+      - name: Test headless crates
+        run: cargo test -p hive-core -p hive-server -p onyxhive
