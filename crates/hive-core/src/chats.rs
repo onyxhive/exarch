@@ -89,6 +89,9 @@ pub enum AgentCommand {
 }
 
 impl AgentCommand {
+    pub const CLAUDE_ACCOUNTS: [AgentCommand; 3] =
+        [AgentCommand::Claude, AgentCommand::ClaudeLyxa, AgentCommand::ClaudeLyxaTeam];
+
     pub fn as_str(self) -> &'static str {
         match self {
             AgentCommand::Claude => "claude",

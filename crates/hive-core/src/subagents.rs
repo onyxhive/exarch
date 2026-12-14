@@ -181,7 +181,7 @@ fn sidechain_activity(transcript: &Path) -> SidechainActivity {
     activity
 }
 
-fn sidechain_folder(transcript: &Path) -> PathBuf {
+pub(crate) fn sidechain_folder(transcript: &Path) -> PathBuf {
     transcript.with_extension("").join(SIDECHAIN_FOLDER)
 }
 

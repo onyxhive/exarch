@@ -729,6 +729,10 @@ impl AgentRuntime {
         locked(&self.usage).insert(report.command, report);
     }
 
+    pub(crate) fn busy_agent_count(&self) -> usize {
+        locked(&self.processes).values().filter(|process| locked(&process.activity).is_busy()).count()
+    }
+
     pub fn shutdown(&self) {
         let all: Vec<_> = locked(&self.processes).drain().map(|(_, process)| process).collect();
         close_processes(all);

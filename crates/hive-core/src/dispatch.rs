@@ -12,8 +12,16 @@ use crate::voice_audio::VoiceClip;
 type Routed = Result<Option<Value>, String>;
 type Route = fn(&Hive, &str, &Value) -> Routed;
 
-const ROUTES: [Route; 7] =
-    [route_library, route_chats, route_workdirs, route_pull_requests, route_processes, route_voice, route_schedules];
+const ROUTES: [Route; 8] = [
+    route_library,
+    route_chats,
+    route_workdirs,
+    route_pull_requests,
+    route_processes,
+    route_voice,
+    route_schedules,
+    route_machine,
+];
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     let value = args.get(key).cloned().unwrap_or(Value::Null);
@@ -208,6 +216,16 @@ fn route_schedules(hive: &Hive, command: &str, args: &Value) -> Routed {
         "set_schedule_enabled" => reply(hive.set_schedule_enabled(&text(args, "scheduleId")?, arg(args, "enabled")?)),
         "delete_schedule" => reply(hive.delete_schedule(&text(args, "scheduleId")?)),
         "run_schedule" => reply(hive.run_schedule(&text(args, "scheduleId")?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn route_machine(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "usage_costs" => reply(hive.usage_costs()),
+        "machine_health" => reply(hive.machine_health()),
+        "restart_hive" => reply(hive.restart_hive(&all_args(args)?)),
         _ => return Ok(None),
     };
     value.map(Some)
@@ -464,6 +482,30 @@ mod tests {
         assert_eq!(changes["isComplete"], true);
         assert!(changes["asOf"].as_i64().unwrap() >= chat["updatedAt"].as_i64().unwrap());
         assert!(hive.dispatch("list_chats_changed", &json!({})).unwrap_err().starts_with("invalid arguments"));
+    }
+
+    #[test]
+    fn checks_restart_requests_before_asking_the_host_to_restart() {
+        let (hive, _) = scratch_hive();
+        for args in [json!({"force": "yes"}), json!({"force": true, "now": true})] {
+            let refused = hive.dispatch("restart_hive", &args).unwrap_err();
+            assert!(refused.starts_with("invalid arguments"), "{args}: {refused}");
+        }
+        let restarts = Arc::new(Mutex::new(0));
+        let counted = restarts.clone();
+        hive.on_restart_request(move || *counted.lock().unwrap() += 1);
+        assert_eq!(hive.dispatch("restart_hive", &json!({})), Ok(Value::Null));
+        assert_eq!(*restarts.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn answers_usage_costs_for_every_claude_account() {
+        let (hive, _) = scratch_hive();
+        let costs = hive.dispatch("usage_costs", &json!({})).unwrap();
+        let accounts: Vec<&str> =
+            costs["accounts"].as_array().unwrap().iter().map(|account| account["command"].as_str().unwrap()).collect();
+        assert_eq!(accounts, vec!["claude", "claude-lyxa", "claude-lyxa-team"]);
+        assert_eq!(costs["topChats"], json!([]));
     }
 
     #[test]

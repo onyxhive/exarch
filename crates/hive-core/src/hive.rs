@@ -7,11 +7,14 @@ use crate::chats;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::events::EventBus;
+use crate::machine_health::HealthProbe;
 use crate::notifier::Notifier;
 use crate::project_files::ProjectFiles;
 use crate::prs::GitHub;
+use crate::restart::Restarter;
 use crate::runtime::AgentRuntime;
 use crate::scripts::ScriptRuns;
+use crate::spending::SpendLedger;
 use crate::terminals::Terminals;
 use crate::voice::Voice;
 use crate::workspaces;
@@ -29,6 +32,9 @@ struct Shared {
     script_runs: ScriptRuns,
     terminals: Terminals,
     voice: Voice,
+    spend_ledger: SpendLedger,
+    health_probe: HealthProbe,
+    restarter: Restarter,
 }
 
 #[derive(Clone)]
@@ -69,6 +75,9 @@ impl Hive {
             script_runs: ScriptRuns::default(),
             terminals: Terminals::default(),
             voice: Voice::default(),
+            spend_ledger: SpendLedger::default(),
+            health_probe: HealthProbe::default(),
+            restarter: Restarter::default(),
         };
         Hive { shared: Arc::new(shared) }
     }
@@ -115,6 +124,18 @@ impl Hive {
 
     pub(crate) fn voice(&self) -> &Voice {
         &self.shared.voice
+    }
+
+    pub(crate) fn spend_ledger(&self) -> &SpendLedger {
+        &self.shared.spend_ledger
+    }
+
+    pub(crate) fn health_probe(&self) -> &HealthProbe {
+        &self.shared.health_probe
+    }
+
+    pub(crate) fn restarter(&self) -> &Restarter {
+        &self.shared.restarter
     }
 
     pub fn shutdown(&self) {

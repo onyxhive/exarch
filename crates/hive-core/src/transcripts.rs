@@ -109,6 +109,17 @@ pub fn find_in(home: &Path, session_id: &str) -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
+pub fn by_session_in(home: &Path) -> HashMap<String, PathBuf> {
+    projects_dirs(home)
+        .into_iter()
+        .flat_map(|projects_dir| std::fs::read_dir(projects_dir).into_iter().flatten().flatten())
+        .flat_map(|project_dir| std::fs::read_dir(project_dir.path()).into_iter().flatten().flatten())
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == TRANSCRIPT_EXTENSION))
+        .filter_map(|path| Some((path.file_stem()?.to_str()?.to_string(), path)))
+        .collect()
+}
+
 pub fn find(session_id: &str) -> Option<PathBuf> {
     find_in(&dirs::home_dir()?, session_id)
 }
@@ -253,6 +264,18 @@ mod tests {
         std::fs::write(project.join(format!("{SESSION}.jsonl")), "{}\n").unwrap();
         assert_eq!(find_in(&home, SESSION), Some(project.canonicalize().unwrap().join(format!("{SESSION}.jsonl"))));
         assert_eq!(find_in(&home, "6a1f0a3e-0000-4000-8000-000000000000"), None);
+    }
+
+    #[test]
+    fn indexes_every_transcript_by_its_session_across_config_dirs() {
+        let home = scratch_home("by-session");
+        let project = home.join(".claude-team/projects/-tmp-probe");
+        std::fs::create_dir_all(project.join(SESSION)).unwrap();
+        std::fs::write(project.join(format!("{SESSION}.jsonl")), "{}\n").unwrap();
+        std::fs::write(project.join("notes.txt"), "x").unwrap();
+        let index = by_session_in(&home);
+        assert_eq!(index.len(), 1);
+        assert_eq!(index.get(SESSION), Some(&project.canonicalize().unwrap().join(format!("{SESSION}.jsonl"))));
     }
 
     #[test]

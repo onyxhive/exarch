@@ -87,7 +87,7 @@ fn percent_of(value: f64) -> Option<f64> {
     value.is_finite().then(|| ((value * PERCENT_PRECISION).round() / PERCENT_PRECISION).clamp(0.0, MAX_PERCENT))
 }
 
-fn epoch_millis_of(timestamp: &str) -> Option<i64> {
+pub(crate) fn epoch_millis_of(timestamp: &str) -> Option<i64> {
     let moment = OffsetDateTime::parse(timestamp, &Rfc3339).ok()?;
     i64::try_from(moment.unix_timestamp_nanos() / NANOS_PER_MILLI).ok()
 }
