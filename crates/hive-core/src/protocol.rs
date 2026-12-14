@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::attachments::Attachment;
 use crate::chats::PermissionMode;
+use crate::file_edits::{TextEdit, edits_of};
 use crate::runtime::PermissionDecision;
 use crate::usage::{self, PlanUsage, RateLimitWindows};
 
@@ -121,6 +122,8 @@ pub struct ToolSummary {
     pub detail: String,
     pub description: String,
     pub file_path: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub edits: Vec<TextEdit>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -575,6 +578,10 @@ fn mcp_summary(name: &str) -> ToolSummary {
 }
 
 pub fn describe_tool(name: &str, input: &Value) -> ToolSummary {
+    ToolSummary { edits: edits_of(name, input), ..summary_of(name, input) }
+}
+
+fn summary_of(name: &str, input: &Value) -> ToolSummary {
     match name {
         "Bash" => ToolSummary {
             description: truncated(text_field(input, "description")),
@@ -1671,6 +1678,8 @@ mod tests {
         let summary = describe_tool("Edit", &input);
         assert_eq!((summary.verb.as_str(), summary.detail.as_str()), ("Edited", "nearby.rs"));
         assert_eq!(summary.file_path.as_deref(), Some("/repo/src/nearby.rs"));
+        assert_eq!((summary.edits[0].old_text.as_str(), summary.edits[0].new_text.as_str()), ("a\nb", "a\nb\nc"));
+        assert!(serde_json::to_value(describe_tool("Read", &input)).unwrap().get("edits").is_none());
         assert_eq!(describe_tool("mcp__github__create_pr", &json!({})).detail, "github create_pr");
     }
 

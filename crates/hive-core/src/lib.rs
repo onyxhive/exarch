@@ -6,6 +6,7 @@ pub mod dispatch;
 pub mod error;
 pub mod events;
 pub mod explorer;
+pub mod file_edits;
 pub mod folders;
 pub mod git;
 pub mod hive;
