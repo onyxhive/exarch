@@ -12,8 +12,8 @@ use crate::voice_audio::VoiceClip;
 type Routed = Result<Option<Value>, String>;
 type Route = fn(&Hive, &str, &Value) -> Routed;
 
-const ROUTES: [Route; 6] =
-    [route_library, route_chats, route_workdirs, route_pull_requests, route_processes, route_voice];
+const ROUTES: [Route; 7] =
+    [route_library, route_chats, route_workdirs, route_pull_requests, route_processes, route_voice, route_schedules];
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     let value = args.get(key).cloned().unwrap_or(Value::Null);
@@ -195,6 +195,19 @@ fn route_voice(hive: &Hive, command: &str, args: &Value) -> Routed {
         "prepare_voice" => reply(hive.prepare_voice()),
         "transcribe_audio" => reply(hive.transcribe_audio(&voice_clip(args)?)),
         "send_voice_message" => reply(hive.send_voice_message(&text(args, "chatId")?, &voice_clip(args)?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn route_schedules(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "list_schedules" => reply(hive.list_schedules()),
+        "create_schedule" => reply(hive.create_schedule(&arg(args, "draft")?)),
+        "update_schedule" => reply(hive.update_schedule(&text(args, "scheduleId")?, &arg(args, "draft")?)),
+        "set_schedule_enabled" => reply(hive.set_schedule_enabled(&text(args, "scheduleId")?, arg(args, "enabled")?)),
+        "delete_schedule" => reply(hive.delete_schedule(&text(args, "scheduleId")?)),
+        "run_schedule" => reply(hive.run_schedule(&text(args, "scheduleId")?)),
         _ => return Ok(None),
     };
     value.map(Some)

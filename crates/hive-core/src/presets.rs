@@ -72,7 +72,7 @@ fn validated_prompt(prompt: Option<&str>) -> AppResult<Option<String>> {
     Ok(Some(trimmed.to_string()))
 }
 
-fn validated_options(options: &ChatOptions) -> AppResult<()> {
+pub(crate) fn validated_options(options: &ChatOptions) -> AppResult<()> {
     if !is_option_value(&options.model) || !is_option_value(&options.effort) {
         return Err(AppError::Invalid("model and effort may only hold letters, digits and -_.[]".into()));
     }

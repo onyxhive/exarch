@@ -120,6 +120,33 @@ CREATE TABLE session_presets (
     prompt TEXT
 );
 "#,
+    r#"
+CREATE TABLE schedules (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    enabled INTEGER NOT NULL,
+    timing TEXT NOT NULL,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    command TEXT NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL,
+    permission_mode TEXT NOT NULL,
+    fast_mode INTEGER NOT NULL,
+    ultracode INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    prompt TEXT NOT NULL,
+    skip_if_running INTEGER NOT NULL,
+    next_run_at INTEGER,
+    run_requested INTEGER NOT NULL DEFAULT 0,
+    last_run_at INTEGER,
+    last_outcome TEXT,
+    last_chat_id TEXT REFERENCES chats(id) ON DELETE SET NULL,
+    last_detail TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX schedules_by_next_run ON schedules (enabled, next_run_at);
+"#,
 ];
 
 pub struct Db(Mutex<Connection>);

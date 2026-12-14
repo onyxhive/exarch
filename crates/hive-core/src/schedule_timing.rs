@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
-use jiff::{Timestamp, Zoned};
 use jiff::civil::{Date, DateTime, Time, Weekday};
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{AppError, AppResult};
@@ -159,10 +159,6 @@ pub fn next_run_after(timing: &ScheduleTiming, after_ms: i64, zone: &TimeZone) -
     }
 }
 
-pub fn is_repeating(timing: &ScheduleTiming) -> bool {
-    !matches!(timing, ScheduleTiming::Once { .. })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,7 +239,6 @@ mod tests {
         let once = ScheduleTiming::Once { at: "2026-12-20T18:00".into() };
         assert_eq!(next(&once, "2026-12-14T09:00"), Some("2026-12-20T18:00 EST".into()));
         assert_eq!(next(&once, "2026-12-20T18:00"), None);
-        assert!(!is_repeating(&once));
     }
 
     #[test]

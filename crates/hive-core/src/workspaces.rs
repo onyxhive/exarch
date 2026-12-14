@@ -12,6 +12,7 @@ use crate::db::new_id;
 use crate::error::{AppError, AppResult};
 use crate::folders::existing_folder;
 use crate::hive::Hive;
+use crate::schedules::SCHEDULES_UPDATED;
 use crate::tags::{Tag, tags_of};
 
 pub const WORKSPACES_UPDATED: &str = "workspaces-updated";
@@ -236,6 +237,7 @@ impl Hive {
                 }
                 last_seen = current;
                 hive.announce_workspaces_changed();
+                hive.emit(SCHEDULES_UPDATED, &());
             }
         });
     }
