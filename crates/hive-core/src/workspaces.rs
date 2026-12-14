@@ -10,6 +10,7 @@ use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::tags::{Tag, tags_of};
 
+pub const WORKSPACES_UPDATED: &str = "workspaces-updated";
 const DEFAULT_WORKSPACE_NAME: &str = "Personal";
 const MAX_NAME_LENGTH: usize = 80;
 const MAX_LOGO_BYTES: usize = 1024 * 1024;
@@ -200,31 +201,46 @@ impl Hive {
         workspaces(&self.db().connection())
     }
 
+    fn announce_workspaces_changed(&self) {
+        self.emit(WORKSPACES_UPDATED, &());
+    }
+
     pub fn create_workspace(&self, name: &str) -> AppResult<Workspace> {
-        insert_workspace(&self.db().connection(), &validated_name(name)?)
+        let created = insert_workspace(&self.db().connection(), &validated_name(name)?)?;
+        self.announce_workspaces_changed();
+        Ok(created)
     }
 
     pub fn rename_workspace(&self, workspace_id: &str, name: &str) -> AppResult<()> {
-        rename(&self.db().connection(), workspace_id, &validated_name(name)?)
+        rename(&self.db().connection(), workspace_id, &validated_name(name)?)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 
     pub fn set_workspace_logo(&self, workspace_id: &str, logo: Option<&WorkspaceLogo>) -> AppResult<()> {
-        set_logo(&self.db().connection(), workspace_id, logo)
+        set_logo(&self.db().connection(), workspace_id, logo)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 
     pub fn reorder_workspaces(&self, workspace_ids: &[String]) -> AppResult<()> {
-        reorder(&self.db().connection(), workspace_ids)
+        reorder(&self.db().connection(), workspace_ids)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 
     pub fn add_project(&self, workspace_id: &str, folder: &Path) -> AppResult<Project> {
         if !folder.is_dir() {
             return Err(AppError::Invalid("the picked path is not a folder".into()));
         }
-        insert_project(&self.db().connection(), workspace_id, folder)
+        let added = insert_project(&self.db().connection(), workspace_id, folder)?;
+        self.announce_workspaces_changed();
+        Ok(added)
     }
 
     pub fn remove_project(&self, project_id: &str) -> AppResult<()> {
         self.db().connection().execute("DELETE FROM projects WHERE id = ?1", [project_id])?;
+        self.announce_workspaces_changed();
         Ok(())
     }
 }

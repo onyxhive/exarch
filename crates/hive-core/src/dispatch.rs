@@ -172,6 +172,7 @@ mod tests {
     use super::*;
     use crate::chats::Chat;
     use crate::runtime::CHAT_UPDATED;
+    use crate::workspaces::WORKSPACES_UPDATED;
 
     fn scratch_hive() -> (Hive, std::path::PathBuf) {
         let folder = std::env::temp_dir().join(format!("onyx-hive-dispatch-{}", uuid::Uuid::new_v4()));
@@ -222,6 +223,30 @@ mod tests {
             *seen.lock().unwrap(),
             vec![format!(r#"{{"name":"{CHAT_UPDATED}","payload":{}}}"#, serde_json::to_string(&expected).unwrap())]
         );
+    }
+
+    fn recorded_events(hive: &Hive) -> Arc<Mutex<Vec<String>>> {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        hive.events().subscribe(move |event| sink.lock().unwrap().push(format!("{}={}", event.name, event.payload)));
+        seen
+    }
+
+    #[test]
+    fn announces_every_workspace_and_project_change_whoever_makes_it() {
+        let (hive, folder) = scratch_hive();
+        let seen = recorded_events(&hive);
+        let created = hive.dispatch("create_workspace", &json!({"name": "Work"})).unwrap();
+        let first = first_workspace_id(&hive);
+        hive.dispatch("rename_workspace", &json!({"workspaceId": created["id"], "name": "Ops"})).unwrap();
+        hive.dispatch("reorder_workspaces", &json!({"workspaceIds": [created["id"], first]})).unwrap();
+        let logo = json!({"mediaType": "image/png", "dataBase64": "aGk="});
+        hive.dispatch("set_workspace_logo", &json!({"workspaceId": created["id"], "logo": logo})).unwrap();
+        let project = hive.add_project(&first, &folder).unwrap();
+        hive.dispatch("remove_project", &json!({"projectId": project.id})).unwrap();
+        assert!(hive.dispatch("rename_workspace", &json!({"workspaceId": "ghost", "name": "x"})).is_err());
+        hive.dispatch("list_workspaces", &json!({})).unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec![format!("{WORKSPACES_UPDATED}=null"); 6]);
     }
 
     #[test]
