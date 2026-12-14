@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use crate::attachments::Attachment;
 use crate::chats::PermissionMode;
+use crate::runtime::PermissionDecision;
 use crate::usage::{self, PlanUsage, RateLimitWindows};
 
 const ASK_USER_QUESTION: &str = "AskUserQuestion";
@@ -171,6 +172,15 @@ pub enum AgentEvent {
     PermissionCancelled {
         request_id: String,
     },
+    PermissionDecided {
+        request_id: String,
+        decision: PermissionDecision,
+    },
+    QuestionAnswered {
+        request_id: String,
+        answers: HashMap<String, String>,
+    },
+    Interrupted,
     TurnEnded {
         is_error: bool,
         cost_usd: Option<f64>,
@@ -1002,11 +1012,22 @@ pub fn interrupt_request(request_id: &str) -> String {
     json!({"type": "control_request", "request_id": request_id, "request": {"subtype": "interrupt"}}).to_string()
 }
 
-pub fn user_message(text: &str, attachments: &[Attachment]) -> String {
+pub fn user_message(text: &str, attachments: &[Attachment], uuid: &str) -> String {
     let images = attachments.iter().map(Attachment::content_block);
     let text_block = (!text.trim().is_empty()).then(|| json!({"type": "text", "text": text}));
     let content: Vec<Value> = images.chain(text_block).collect();
-    json!({"type": "user", "message": {"role": "user", "content": content}}).to_string()
+    json!({"type": "user", "uuid": uuid, "message": {"role": "user", "content": content}}).to_string()
+}
+
+pub fn sent_user_text(text: &str, attachments: &[Attachment]) -> AgentEvent {
+    let images = attachments
+        .iter()
+        .map(|attachment| UserImage {
+            media_type: attachment.media_type.as_str().to_string(),
+            data_base64: attachment.data_base64.clone(),
+        })
+        .collect();
+    AgentEvent::UserText { text: text.to_string(), images }
 }
 
 fn control_success(request_id: &str, response: Value) -> String {
@@ -1548,7 +1569,7 @@ mod tests {
         let image: Attachment =
             serde_json::from_value(json!({"mediaType": "image/jpeg", "dataBase64": "aGk=", "name": "a.jpg"})).unwrap();
         let message: Value =
-            serde_json::from_str(&user_message("what is this?", std::slice::from_ref(&image))).unwrap();
+            serde_json::from_str(&user_message("what is this?", std::slice::from_ref(&image), "u1")).unwrap();
         assert_eq!(
             message["message"]["content"],
             json!([
@@ -1556,10 +1577,34 @@ mod tests {
                 {"type": "text", "text": "what is this?"},
             ])
         );
-        let only_image: Value = serde_json::from_str(&user_message(" ", &[image])).unwrap();
+        let only_image: Value = serde_json::from_str(&user_message(" ", &[image], "u2")).unwrap();
         assert_eq!(only_image["message"]["content"].as_array().unwrap().len(), 1);
-        let only_text: Value = serde_json::from_str(&user_message("hi", &[])).unwrap();
+        let only_text: Value = serde_json::from_str(&user_message("hi", &[], "u3")).unwrap();
         assert_eq!(only_text["message"]["content"], json!([{"type": "text", "text": "hi"}]));
+    }
+
+    #[test]
+    fn announces_a_sent_message_exactly_as_its_transcript_line_will_read_back() {
+        let image: Attachment =
+            serde_json::from_value(json!({"mediaType": "image/png", "dataBase64": "aGk="})).unwrap();
+        let attachments = [image];
+        let sent = user_message("look", &attachments, "u1");
+        let mut transcript = StreamParser::new(Source::Transcript);
+        let read_back = transcript.parse_line_events(&sent);
+        let announced = LineEvent { event: sent_user_text("look", &attachments), line_id: Some("u1".into()) };
+        assert_eq!(read_back, vec![announced]);
+    }
+
+    #[test]
+    fn serializes_answers_and_interrupts_for_every_client() {
+        let decided = AgentEvent::PermissionDecided { request_id: "r1".into(), decision: PermissionDecision::Always };
+        let wire = json!({"kind": "permissionDecided", "requestId": "r1", "decision": "always"});
+        assert_eq!(serde_json::to_value(decided).unwrap(), wire);
+        let answers = HashMap::from([("Color?".to_string(), "Blue".to_string())]);
+        let answered = AgentEvent::QuestionAnswered { request_id: "r2".into(), answers };
+        let wire = json!({"kind": "questionAnswered", "requestId": "r2", "answers": {"Color?": "Blue"}});
+        assert_eq!(serde_json::to_value(answered).unwrap(), wire);
+        assert_eq!(serde_json::to_value(AgentEvent::Interrupted).unwrap(), json!({"kind": "interrupted"}));
     }
 
     #[test]

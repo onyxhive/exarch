@@ -196,7 +196,7 @@ struct OptionRejectedPayload<'a> {
     message: &'a str,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum PermissionDecision {
     Once,
@@ -301,6 +301,10 @@ pub struct AgentRuntime {
 
 fn emit_event(hive: &Hive, chat_id: &str, event: &LineEvent) {
     hive.emit(CHAT_EVENT, &ChatEventPayload { chat_id, event });
+}
+
+fn announce(hive: &Hive, chat_id: &str, event: AgentEvent) {
+    emit_event(hive, chat_id, &LineEvent { event, line_id: None });
 }
 
 fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
@@ -795,7 +799,10 @@ impl Hive {
             activity.last_seen = Instant::now();
             has_text && !std::mem::replace(&mut activity.has_requested_title, true)
         };
-        process.write_line(&protocol::user_message(text, &attachments))?;
+        let message_id = new_id();
+        process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
+        let sent = LineEvent { event: protocol::sent_user_text(text, &attachments), line_id: Some(message_id) };
+        emit_event(self, chat_id, &sent);
         if is_first_message {
             let description: String = text.chars().take(MAX_TITLE_DESCRIPTION_LENGTH).collect();
             process.write_line(&protocol::title_request(&new_id(), &description))?;
@@ -836,7 +843,9 @@ impl Hive {
         let process = self.runtime().running_process(chat_id)?;
         locked(&process.activity).was_interrupted = true;
         locked(&process.permissions).clear();
-        process.write_line(&protocol::interrupt_request(&new_id()))
+        process.write_line(&protocol::interrupt_request(&new_id()))?;
+        announce(self, chat_id, AgentEvent::Interrupted);
+        Ok(())
     }
 
     pub fn answer_permission(&self, chat_id: &str, answer: &PermissionAnswer) -> AppResult<()> {
@@ -852,6 +861,8 @@ impl Hive {
             _ => protocol::allow_once(&request),
         };
         process.write_line(&reply)?;
+        let request_id = answer.request_id.clone();
+        announce(self, chat_id, AgentEvent::PermissionDecided { request_id, decision: answer.decision });
         resume_running(self, chat_id);
         Ok(())
     }
@@ -860,6 +871,8 @@ impl Hive {
         let process = self.runtime().running_process(chat_id)?;
         let request = process.take_permission(request_id)?;
         process.write_line(&protocol::answer_questions(&request, answers))?;
+        let answered = AgentEvent::QuestionAnswered { request_id: request_id.to_string(), answers: answers.clone() };
+        announce(self, chat_id, answered);
         resume_running(self, chat_id);
         Ok(())
     }
@@ -1142,6 +1155,110 @@ mod tests {
             assert!(is_turn_running(&runtime, &chat));
         }
     }
+
+    type ChatEvents = Arc<Mutex<Vec<serde_json::Value>>>;
+
+    fn scratch_hive() -> (Hive, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("onyx-hive-runtime-{}", new_id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        (Hive::in_memory(&folder).unwrap(), folder)
+    }
+
+    fn created_chat_id(hive: &Hive, folder: &Path) -> String {
+        let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+        let project = hive.add_project(&workspace_id, folder).unwrap();
+        let draft = serde_json::json!({"projectId": project.id, "provider": "Claude Code", "command": "claude",
+            "model": "default", "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &serde_json::json!({"draft": draft})).unwrap();
+        chat["id"].as_str().unwrap().to_string()
+    }
+
+    fn stand_in_agent(hive: &Hive, chat_id: &str) -> (Arc<AgentProcess>, BufReader<ChildStdout>) {
+        let mut child = std::process::Command::new("cat")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let written = BufReader::new(child.stdout.take().unwrap());
+        let process = Arc::new(AgentProcess {
+            child: Mutex::new(child),
+            stdin: Mutex::new(stdin),
+            activity: Mutex::new(Activity::new()),
+            permissions: Mutex::new(HashMap::new()),
+            pending_undos: Mutex::new(HashMap::new()),
+            stderr_tail: Arc::default(),
+        });
+        locked(&hive.runtime().processes).insert(chat_id.to_string(), process.clone());
+        (process, written)
+    }
+
+    fn stop_stand_in(process: &AgentProcess) {
+        let mut child = locked(&process.child);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+
+    fn recorded_chat_events(hive: &Hive) -> ChatEvents {
+        let seen = ChatEvents::default();
+        let sink = seen.clone();
+        hive.events().subscribe(move |event| {
+            if event.name == CHAT_EVENT {
+                let payload: serde_json::Value = serde_json::from_str(event.payload.get()).unwrap();
+                locked(&sink).push(payload["event"].clone());
+            }
+        });
+        seen
+    }
+
+    fn pending_request(request_id: &str, tool_name: &str, input: serde_json::Value) -> PermissionRequest {
+        PermissionRequest {
+            request_id: request_id.into(),
+            tool_use_id: None,
+            tool_name: tool_name.into(),
+            input,
+            suggestions: Vec::new(),
+            is_rule_suppressed: false,
+        }
+    }
+
+    #[test]
+    fn announces_each_sent_message_under_the_uuid_claude_stores_it_with() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, mut written) = stand_in_agent(&hive, &chat_id);
+        let seen = recorded_chat_events(&hive);
+        hive.send_message(&chat_id, "hello", None).unwrap();
+        let mut first_line = String::new();
+        written.read_line(&mut first_line).unwrap();
+        stop_stand_in(&process);
+        let sent: serde_json::Value = serde_json::from_str(&first_line).unwrap();
+        let expected = serde_json::json!({"kind": "userText", "text": "hello", "images": [], "lineId": sent["uuid"]});
+        assert!(sent["uuid"].is_string());
+        assert_eq!(*locked(&seen), vec![expected]);
+    }
+
+    #[test]
+    fn announces_answers_and_interrupts_so_every_client_settles_them() {
+        let (hive, _) = scratch_hive();
+        let (process, _written) = stand_in_agent(&hive, "c1");
+        let questions = serde_json::json!({"questions": [{"question": "Color?"}]});
+        locked(&process.permissions).insert("r1".into(), pending_request("r1", "Bash", serde_json::json!({})));
+        locked(&process.permissions).insert("r2".into(), pending_request("r2", "AskUserQuestion", questions));
+        let seen = recorded_chat_events(&hive);
+        let denial = PermissionAnswer { request_id: "r1".into(), decision: PermissionDecision::Deny, suggestion: None };
+        hive.answer_permission("c1", &denial).unwrap();
+        let answers = HashMap::from([("Color?".to_string(), "Blue".to_string())]);
+        hive.answer_question("c1", "r2", &answers).unwrap();
+        hive.interrupt_chat("c1").unwrap();
+        stop_stand_in(&process);
+        let expected = vec![
+            serde_json::json!({"kind": "permissionDecided", "requestId": "r1", "decision": "deny"}),
+            serde_json::json!({"kind": "questionAnswered", "requestId": "r2", "answers": {"Color?": "Blue"}}),
+            serde_json::json!({"kind": "interrupted"}),
+        ];
+        assert_eq!(*locked(&seen), expected);
+    }
 }
 
 #[cfg(test)]
@@ -1193,7 +1310,7 @@ mod live_tests {
         text: &str,
         mut on_permission: impl FnMut(&PermissionRequest) -> String,
     ) -> Vec<AgentEvent> {
-        chat.process.write_line(&protocol::user_message(text, &[])).unwrap();
+        chat.process.write_line(&protocol::user_message(text, &[], &new_id())).unwrap();
         let mut seen = Vec::new();
         let deadline = Instant::now() + TURN_TIMEOUT;
         while Instant::now() < deadline {
@@ -1285,7 +1402,9 @@ mod live_tests {
     fn live_interrupt_ends_the_turn() {
         let cwd = scratch_dir();
         let chat = start(AgentCommand::Claude, SessionFlag::Start(new_id()), &cwd);
-        chat.process.write_line(&protocol::user_message("Count from 1 to 300, one number per line.", &[])).unwrap();
+        chat.process
+            .write_line(&protocol::user_message("Count from 1 to 300, one number per line.", &[], &new_id()))
+            .unwrap();
         let mut seen = Vec::new();
         while let Ok((event, _)) = chat.events.recv_timeout(TURN_TIMEOUT) {
             eprintln!("event: {}", serde_json::to_string(&event).unwrap());
