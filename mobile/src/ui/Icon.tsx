@@ -33,6 +33,13 @@ const GLYPHS = {
     </>
   ),
   mic: <Path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3" />,
+  clock: (
+    <>
+      <Circle cx={12} cy={12} r={9} />
+      <Path d="M12 7v5l3 2" />
+    </>
+  ),
+  play: <Path d="M8 5.5v13l10.5-6.5L8 5.5z" />,
   image: (
     <>
       <Rect x={3} y={4} width={18} height={16} rx={2} />

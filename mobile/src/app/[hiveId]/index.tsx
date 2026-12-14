@@ -133,6 +133,10 @@ function openWorkspaces(hiveId: string) {
   router.push({ pathname: "/[hiveId]/workspaces", params: { hiveId } });
 }
 
+function openSchedules(hiveId: string) {
+  router.push({ pathname: "/[hiveId]/schedules", params: { hiveId } });
+}
+
 function titleOf(id: SectionId): string {
   return STATUS_GROUPS.find((group) => group.id === id)?.title ?? id;
 }
@@ -325,6 +329,7 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
           title: hive.name,
           headerRight: () => (
             <View style={styles.headerActions}>
+              <IconButton icon="clock" label="Schedules" onPress={() => openSchedules(hive.id)} />
               <IconButton icon="layers" label="Workspaces" onPress={() => openWorkspaces(hive.id)} />
               <IconButton icon="plus" label="New session" onPress={() => openNewSession(hive.id)} />
             </View>
