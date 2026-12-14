@@ -294,6 +294,34 @@ async fn lets_a_phone_save_switch_edit_and_delete_schedules_and_announces_each_c
 }
 
 #[tokio::test]
+async fn lets_a_phone_read_usage_costs_and_restart_the_hive_after_announcing_it() {
+    let (hive, server, token) = started_server("restart", HEARTBEAT);
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+    assert!(["usage_costs", "machine_health", "restart_hive"].iter().all(|command| REMOTE_COMMANDS.contains(command)));
+
+    let costs = call(&mut client, "1", "usage_costs", json!({})).await;
+    assert_eq!(costs["data"]["accounts"].as_array().map(Vec::len), Some(3), "{costs}");
+
+    let unsupported = call(&mut client, "2", "restart_hive", json!({})).await;
+    assert!(unsupported["error"].as_str().unwrap().contains("can't restart itself"), "{unsupported}");
+    let malformed = call(&mut client, "3", "restart_hive", json!({"force": 1})).await;
+    assert!(malformed["error"].as_str().unwrap().starts_with("invalid arguments"), "{malformed}");
+
+    let (restarts, restarted) = std::sync::mpsc::channel();
+    hive.on_restart_request(move || {
+        let _ = restarts.send(());
+    });
+    let (result, event) = sent(&mut client, "4", "restart_hive", json!({"force": false})).await;
+    assert_eq!(result, json!({"type": "result", "id": "4", "ok": true, "data": null}));
+    assert_eq!(event, json!({"type": "event", "name": "hive-restarting", "payload": {"stoppedAgents": 0}}));
+    assert!(restarted.recv_timeout(WAIT).is_ok());
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn lets_a_phone_check_voice_and_announces_voice_preparation() {
     let (hive, server, token) = started_server("voice", HEARTBEAT);
     let mut client = connect(&server, &token).await;
