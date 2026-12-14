@@ -40,6 +40,7 @@ import { MERGE_METHOD_LABELS, MERGE_METHODS, useMergeMethod } from "../useMergeM
 import { useEditors } from "../useProjectTools";
 import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls";
 import { OnyxMark } from "./OnyxMark";
+import { RemoteAccessSection } from "./RemoteAccessSection";
 import { Segmented } from "./Segmented";
 import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
 import { cn, Kbd, TEXT_INPUT } from "./ui";
@@ -450,6 +451,7 @@ export function SettingsPage(props: SettingsPageProps) {
           <EditorRow settings={settings} onRemember={onRemember} />
         </SettingsSection>
         <SourceControlSection projectId={firstProjectId} />
+        <RemoteAccessSection />
         <SettingsSection title="Keybindings">
           <KeybindingRows />
         </SettingsSection>

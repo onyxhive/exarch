@@ -40,6 +40,13 @@ export interface ChatOptions {
 
 export type Settings = Record<string, string>;
 
+export interface RemoteStatus {
+  isEnabled: boolean;
+  address: string | null;
+  token: string | null;
+  error: string | null;
+}
+
 export const api = {
   listWorkspaces: () => invoke<Workspace[]>("list_workspaces"),
   createWorkspace: (name: string) => invoke<Workspace>("create_workspace", { name }),
@@ -74,4 +81,7 @@ export const api = {
   listProjectFiles: (target: GitTarget) => invoke<string[]>("list_project_files", { target }),
   planUsage: (command: string) => invoke<UsageReport>("plan_usage", { command }),
   refreshPlanUsage: (command: string) => invoke<UsageReport>("refresh_plan_usage", { command }),
+  remoteStatus: () => invoke<RemoteStatus>("remote_status"),
+  setRemoteEnabled: (enabled: boolean) => invoke<RemoteStatus>("set_remote_enabled", { enabled }),
+  rotateRemoteToken: () => invoke<RemoteStatus>("rotate_remote_token"),
 };
