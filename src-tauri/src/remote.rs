@@ -51,6 +51,12 @@ fn launched(hive: &Hive) -> io::Result<Remote> {
     Ok(Remote { server: Some(server), tailnet, error: None })
 }
 
+fn needs_relaunch(remote: &Remote, fresh_tailnet: Option<TailnetNode>) -> bool {
+    let has_tailnet_changed =
+        remote.server.is_some() && fresh_tailnet.is_some_and(|fresh| remote.tailnet.as_ref() != Some(&fresh));
+    remote.error.is_some() || has_tailnet_changed
+}
+
 fn relaunch(remote: &mut Remote, hive: &Hive) {
     remote.server = None;
     match launched(hive) {
@@ -70,19 +76,20 @@ impl RemoteAccess {
         }
     }
 
-    pub fn keep_retrying_failed_starts(&self, hive: Hive) {
+    pub fn keep_current(&self, hive: Hive) {
         let remote = self.clone();
         thread::spawn(move || {
             loop {
                 thread::sleep(RETRY_INTERVAL);
-                remote.retry_failed_start(&hive);
+                remote.retry_or_refresh(&hive);
             }
         });
     }
 
-    fn retry_failed_start(&self, hive: &Hive) {
+    fn retry_or_refresh(&self, hive: &Hive) {
+        let fresh_tailnet = if self.is_running() { tailnet_node().ok() } else { None };
         let mut remote = self.locked();
-        if remote.error.is_some() {
+        if needs_relaunch(&remote, fresh_tailnet) {
             relaunch(&mut remote, hive);
         }
     }
