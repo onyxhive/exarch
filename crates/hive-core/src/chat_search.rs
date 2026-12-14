@@ -26,12 +26,14 @@ const BEST_ROW_PER_CHAT: &str = "\
         FROM matched JOIN chat_search_rows rows ON rows.id = matched.row_id GROUP BY rows.chat_id \
     ) \
     SELECT best.row_id FROM best JOIN chats ON chats.id = best.chat_id \
+    WHERE ?5 IS NULL OR chats.workspace_id = ?5 \
     ORDER BY best.score, chats.updated_at DESC, chats.id LIMIT ?3 OFFSET ?4";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatSearchQuery {
     pub query: String,
+    pub workspace_id: Option<String>,
     pub limit: Option<i64>,
     pub cursor: Option<String>,
 }
@@ -111,11 +113,17 @@ fn decoded_offset(cursor: &str) -> AppResult<i64> {
         .ok_or_else(|| AppError::Invalid("the cursor is not one this hive handed out".into()))
 }
 
-fn best_rows(connection: &Connection, expression: &str, limit: i64, offset: i64) -> AppResult<Vec<i64>> {
+struct SearchWindow<'a> {
+    expression: &'a str,
+    workspace_id: Option<&'a str>,
+    limit: i64,
+    offset: i64,
+}
+
+fn best_rows(connection: &Connection, window: &SearchWindow<'_>) -> AppResult<Vec<i64>> {
     let mut statement = connection.prepare(BEST_ROW_PER_CHAT)?;
-    let row_ids = statement
-        .query_map(params![expression, TITLE_WEIGHT, limit, offset], |row| row.get(0))?
-        .collect::<Result<Vec<i64>, _>>()?;
+    let bound = params![window.expression, TITLE_WEIGHT, window.limit, window.offset, window.workspace_id];
+    let row_ids = statement.query_map(bound, |row| row.get(0))?.collect::<Result<Vec<i64>, _>>()?;
     Ok(row_ids)
 }
 
@@ -151,7 +159,9 @@ pub fn search_chats(connection: &Connection, query: &ChatSearchQuery) -> AppResu
     let Some(expression) = match_expression(&query.query)? else {
         return Ok(ChatSearchPage { hits: Vec::new(), next_cursor: None });
     };
-    let mut row_ids = best_rows(connection, &expression, limit + 1, offset)?;
+    let window =
+        SearchWindow { expression: &expression, workspace_id: query.workspace_id.as_deref(), limit: limit + 1, offset };
+    let mut row_ids = best_rows(connection, &window)?;
     let has_more = row_ids.len() as i64 > limit;
     row_ids.truncate(limit as usize);
     let hits = row_ids.iter().map(|row_id| hit(connection, &query.query, *row_id)).collect::<AppResult<Vec<_>>>()?;
@@ -284,21 +294,47 @@ mod tests {
         for index in 0..5 {
             add_chat(&connection, &format!("chat-{index}"), "deploy notes", index);
         }
-        let first =
-            search_chats(&connection, &ChatSearchQuery { query: "deploy".into(), limit: Some(2), cursor: None })
-                .unwrap();
+        let first = search_chats(
+            &connection,
+            &ChatSearchQuery { query: "deploy".into(), limit: Some(2), ..ChatSearchQuery::default() },
+        )
+        .unwrap();
         let mut seen = chat_ids(&first).into_iter().map(String::from).collect::<Vec<_>>();
         let mut cursor = first.next_cursor;
         while let Some(next) = cursor {
             let page = search_chats(
                 &connection,
-                &ChatSearchQuery { query: "deploy".into(), limit: Some(2), cursor: Some(next) },
+                &ChatSearchQuery {
+                    query: "deploy".into(),
+                    limit: Some(2),
+                    cursor: Some(next),
+                    ..ChatSearchQuery::default()
+                },
             )
             .unwrap();
             seen.extend(chat_ids(&page).into_iter().map(String::from));
             cursor = page.next_cursor;
         }
         assert_eq!(seen, ["chat-4", "chat-3", "chat-2", "chat-1", "chat-0"]);
+    }
+
+    #[test]
+    fn narrows_hits_to_one_workspace_when_asked() {
+        let db = seeded();
+        let connection = db.connection();
+        connection
+            .execute_batch(
+                "INSERT INTO workspaces (id, name, position) VALUES ('w2', 'W2', 1); \
+                 INSERT INTO projects (id, workspace_id, path, name) VALUES ('p2', 'w2', '/p2', 'p2');",
+            )
+            .unwrap();
+        add_chat(&connection, "here", "Release checklist", 1);
+        add_chat(&connection, "there", "Release notes", 2);
+        connection.execute("UPDATE chats SET workspace_id = 'w2', project_id = 'p2' WHERE id = 'there'", []).unwrap();
+        let scoped =
+            ChatSearchQuery { query: "release".into(), workspace_id: Some("w".into()), ..ChatSearchQuery::default() };
+        assert_eq!(chat_ids(&search_chats(&connection, &scoped).unwrap()), ["here"]);
+        assert_eq!(chat_ids(&search(&connection, "release")), ["there", "here"]);
     }
 
     #[test]
