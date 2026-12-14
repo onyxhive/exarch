@@ -55,6 +55,7 @@ export const type = {
   label: { fontSize: 13, lineHeight: 18 },
   body: { fontSize: 15, lineHeight: 21 },
   reading: { fontSize: 16, lineHeight: 24 },
+  rowTitle: { fontSize: 16, lineHeight: 21 },
   title: { fontSize: 17, lineHeight: 22 },
   subhead: { fontSize: 18, lineHeight: 24 },
   headline: { fontSize: 20, lineHeight: 26 },

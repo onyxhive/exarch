@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: colors.pressed },
   rowText: { flex: 1, gap: 2 },
-  title: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  title: { ...type.rowTitle, color: colors.foreground, fontWeight: "600" },
   detail: { ...type.label, color: colors.secondaryLabel },
   empty: { gap: space.lg, padding: space.xl },
   emptyText: { ...type.body, color: colors.mutedForeground, textAlign: "center" },

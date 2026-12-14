@@ -155,7 +155,7 @@ const styles = StyleSheet.create({
   },
   pressed: { backgroundColor: colors.pressed },
   runText: { flex: 1, gap: 2 },
-  machine: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  machine: { ...type.rowTitle, color: colors.foreground, fontWeight: "600" },
   detail: { ...type.label, color: colors.secondaryLabel },
   problem: { ...type.label, color: colors.error },
   retry: { minWidth: RETRY_MIN_WIDTH },

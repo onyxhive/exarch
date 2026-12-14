@@ -43,6 +43,6 @@ const styles = StyleSheet.create({
   preview: { ...type.label, color: colors.secondaryLabel, paddingHorizontal: space.lg, paddingBottom: space.md },
   row: { justifyContent: "center", gap: 2, minHeight: sizes.listRow, paddingHorizontal: space.lg },
   pressed: { backgroundColor: colors.pressed },
-  name: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  name: { ...type.rowTitle, color: colors.foreground, fontWeight: "600" },
   detail: { ...type.label, color: colors.secondaryLabel },
 });

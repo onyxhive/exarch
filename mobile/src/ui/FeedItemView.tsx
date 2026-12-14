@@ -346,7 +346,7 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: "row", alignItems: "center", gap: space.sm },
   cardStatus: { ...type.label, fontWeight: "600" },
   cardMeta: { flex: 1, ...type.label, color: colors.secondaryLabel, textAlign: "right" },
-  cardTitle: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  cardTitle: { ...type.rowTitle, color: colors.foreground, fontWeight: "600" },
   command: {
     padding: space.md,
     borderRadius: radii.control,

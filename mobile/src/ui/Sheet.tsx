@@ -104,7 +104,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.sm,
   },
   optionText: { flex: 1, gap: 2 },
-  optionLabel: { ...type.body, fontSize: 16, color: colors.foreground },
+  optionLabel: { ...type.rowTitle, color: colors.foreground },
   optionSelected: { fontWeight: "600" },
   optionDescription: { ...type.label, color: colors.mutedForeground },
 });

@@ -298,7 +298,7 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.pressed },
   dimmed: { opacity: 0.6 },
   rowText: { flex: 1, gap: 2 },
-  name: { ...type.body, fontSize: 16, color: colors.foreground, fontWeight: "600" },
+  name: { ...type.rowTitle, color: colors.foreground, fontWeight: "600" },
   detail: { ...type.label, color: colors.secondaryLabel },
   sectionToggle: {
     flexDirection: "row",
