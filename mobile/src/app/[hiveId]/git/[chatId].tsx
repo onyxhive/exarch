@@ -11,11 +11,13 @@ import {
   canOpenPullRequest,
   canPush,
   changeLetterOf,
+  commitPlanOf,
   committedAtMs,
   ghProblemMessage,
   hunksFromDiff,
   syncLabelOf,
   type Commit,
+  type CommitPlan,
 } from "@/hive/gitView";
 import { chatTarget, isSecretRefusal, nameOf } from "@/hive/projectFiles";
 import { Banner } from "@/ui/Banner";
@@ -100,11 +102,46 @@ function CommitRow({ commit, now }: { commit: Commit; now: number }) {
   );
 }
 
+function SecretToggle({ path, isIncluded, onToggle }: { path: string; isIncluded: boolean; onToggle: () => void }) {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.secretRow, pressed && styles.pressed]}
+      onPress={onToggle}
+      role="checkbox"
+      aria-checked={isIncluded}
+      accessibilityLabel={`Include ${path} in the commit`}
+    >
+      <Icon name="lock" size={SMALL_ICON_SIZE} color={colors.approval} />
+      <Text style={styles.fileName} numberOfLines={1}>
+        {path}
+      </Text>
+      <Text style={isIncluded ? styles.included : styles.muted}>{isIncluded ? "Included" : "Left out"}</Text>
+    </Pressable>
+  );
+}
+
+interface SecretFilesProps {
+  files: string[];
+  included: string[];
+  onToggle: (path: string) => void;
+}
+
+function SecretFiles({ files, included, onToggle }: SecretFilesProps) {
+  return (
+    <View style={styles.secrets}>
+      <Text style={styles.muted}>These may hold secrets and stay out of the commit unless you include them.</Text>
+      {files.map((path) => (
+        <SecretToggle key={path} path={path} isIncluded={included.includes(path)} onToggle={() => onToggle(path)} />
+      ))}
+    </View>
+  );
+}
+
 interface ActionsProps {
   status: GitStatus;
   busy: GitAction | null;
   pullRequest: PullRequestDetail | null;
-  onCommit: (message: string) => Promise<boolean>;
+  onCommit: (message: string, plan: CommitPlan) => Promise<boolean>;
   onPush: () => void;
   onOpenPullRequest: (title: string) => void;
 }
@@ -112,11 +149,23 @@ interface ActionsProps {
 function GitActions({ status, busy, pullRequest, onCommit, onPush, onOpenPullRequest }: ActionsProps) {
   const [message, setMessage] = useState("");
   const [title, setTitle] = useState("");
+  const [includedSecrets, setIncludedSecrets] = useState<string[]>([]);
   const hasChanges = status.files.length > 0;
   const isBusy = busy !== null;
+  const secretPaths = status.files.filter((file) => file.isSecret).map((file) => file.path);
+  const plan = commitPlanOf(status.files, includedSecrets);
+  const hasNothingToCommit = plan.files !== null && plan.files.length === 0;
+
+  function toggleSecret(path: string) {
+    setIncludedSecrets((current) =>
+      current.includes(path) ? current.filter((candidate) => candidate !== path) : [...current, path],
+    );
+  }
 
   async function commit() {
-    if (await onCommit(message.trim())) setMessage("");
+    if (!(await onCommit(message.trim(), plan))) return;
+    setMessage("");
+    setIncludedSecrets([]);
   }
 
   return (
@@ -124,10 +173,13 @@ function GitActions({ status, busy, pullRequest, onCommit, onPush, onOpenPullReq
       {hasChanges && (
         <>
           <TextField value={message} onChangeText={setMessage} placeholder="Commit message" multiline label="Commit" />
+          {secretPaths.length > 0 && (
+            <SecretFiles files={secretPaths} included={includedSecrets} onToggle={toggleSecret} />
+          )}
           <Button
-            label="Commit all changes"
+            label={secretPaths.length > 0 ? "Commit the other changes" : "Commit all changes"}
             tone="primary"
-            isDisabled={message.trim() === "" || isBusy}
+            isDisabled={message.trim() === "" || hasNothingToCommit || isBusy}
             isBusy={busy === "commit"}
             onPress={() => void commit()}
           />
@@ -181,9 +233,9 @@ function GitPage({ client }: HiveConnection) {
     }
   }
 
-  const commitAll = (message: string) =>
+  const commitAll = (message: string, plan: CommitPlan) =>
     perform("commit", async () => {
-      await client.call<CommitResult>("git_commit", { target, message, files: null });
+      await client.call<CommitResult>("git_commit", { target, message, ...plan });
     });
   const push = () =>
     void perform("push", async () => {
@@ -266,6 +318,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   fileName: { flex: 1, ...type.label, color: colors.foreground },
+  secrets: { gap: space.xs },
+  secretRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.sm,
+    minHeight: TOUCH_TARGET - space.sm,
+    borderRadius: radii.control,
+  },
+  included: { ...type.caption, color: colors.approval, fontWeight: "600" },
   commitRow: { flexDirection: "row", gap: space.md, paddingVertical: space.sm },
   oid: { ...type.caption, fontFamily: fonts.mono, color: colors.secondaryLabel, paddingTop: 2 },
   commitText: { flex: 1, gap: 2 },

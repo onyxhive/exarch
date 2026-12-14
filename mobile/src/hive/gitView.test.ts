@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { GitStatus } from "@desktop/types";
+import type { GitChangedFile, GitStatus } from "@desktop/types";
 import {
   canOpenPullRequest,
   canPush,
   changeLetterOf,
+  commitPlanOf,
   ghProblemMessage,
   hunksFromDiff,
   syncLabelOf,
@@ -56,4 +57,27 @@ test("explains a missing or signed-out GitHub CLI", () => {
   assert.match(ghProblemMessage("gh-not-logged-in: run `gh auth login`") ?? "", /gh auth login/);
   assert.equal(ghProblemMessage("git: rejected"), null);
   assert.equal(changeLetterOf("untracked"), "U");
+});
+
+function changed(path: string, isSecret: boolean, originalPath: string | null = null): GitChangedFile {
+  const base = { change: "modified" as const, isStaged: false, isUnstaged: true, added: 0, removed: 0 };
+  return { ...base, path, originalPath, isSecret };
+}
+
+test("commits everything when nothing looks secret", () => {
+  assert.deepEqual(commitPlanOf([changed("a.ts", false)], []), { files: null, allowedSecrets: [] });
+});
+
+test("leaves secret files out unless each one is included", () => {
+  const files = [
+    changed("a.ts", false),
+    changed("b.ts", false, "old.ts"),
+    changed(".env", true),
+    changed("k.pem", true),
+  ];
+  const leftOut = { files: ["a.ts", "b.ts", "old.ts"], allowedSecrets: [] };
+  assert.deepEqual(commitPlanOf(files, []), leftOut);
+  const withKey = { files: ["a.ts", "b.ts", "old.ts", "k.pem"], allowedSecrets: ["k.pem"] };
+  assert.deepEqual(commitPlanOf(files, ["k.pem"]), withKey);
+  assert.deepEqual(commitPlanOf([changed(".env", true)], []), { files: [], allowedSecrets: [] });
 });

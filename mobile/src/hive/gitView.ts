@@ -1,4 +1,4 @@
-import type { FileChange, GitStatus } from "@desktop/types";
+import type { FileChange, GitChangedFile, GitStatus } from "@desktop/types";
 import { parseUnifiedDiff } from "../../../src/diffText.ts";
 import type { EditHunk } from "./editDiff";
 
@@ -63,6 +63,25 @@ export function ghProblemMessage(error: string | null): string | null {
   if (error?.includes(GH_NOT_INSTALLED)) return GH_MISSING_MESSAGE;
   if (error?.includes(GH_NOT_LOGGED_IN)) return GH_SIGNED_OUT_MESSAGE;
   return null;
+}
+
+export interface CommitPlan {
+  files: string[] | null;
+  allowedSecrets: string[];
+}
+
+function pathsOf(file: GitChangedFile): string[] {
+  return file.originalPath ? [file.path, file.originalPath] : [file.path];
+}
+
+export function commitPlanOf(files: readonly GitChangedFile[], includedSecrets: readonly string[]): CommitPlan {
+  if (!files.some((file) => file.isSecret)) return { files: null, allowedSecrets: [] };
+  const isTaken = (file: GitChangedFile) => !file.isSecret || includedSecrets.includes(file.path);
+  const taken = files.filter(isTaken);
+  return {
+    files: taken.flatMap(pathsOf),
+    allowedSecrets: taken.filter((file) => file.isSecret).map((file) => file.path),
+  };
 }
 
 export function committedAtMs(commit: Commit): number {

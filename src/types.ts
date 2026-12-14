@@ -212,6 +212,7 @@ export interface GitChangedFile {
   isUnstaged: boolean;
   added: number;
   removed: number;
+  isSecret: boolean;
 }
 
 export interface GitStatus {
