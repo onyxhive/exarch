@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use crate::error::AppResult;
 use crate::git::NewBranch;
+use crate::git_review::GuardedCommit;
 use crate::hive::Hive;
 use crate::runtime::PermissionAnswer;
 use crate::voice_audio::VoiceClip;
@@ -117,6 +118,14 @@ fn read_file_reply(hive: &Hive, args: &Value) -> Result<Value, String> {
     reply(hive.read_file_unless_secret(&target, &rel_path))
 }
 
+fn guarded_commit(args: &Value) -> Result<GuardedCommit, String> {
+    Ok(GuardedCommit {
+        message: text(args, "message")?,
+        files: arg(args, "files")?,
+        allowed_secrets: arg::<Option<Vec<String>>>(args, "allowedSecrets")?.unwrap_or_default(),
+    })
+}
+
 fn route_workdirs(hive: &Hive, command: &str, args: &Value) -> Routed {
     let value = match command {
         "list_project_files" => reply(hive.list_project_files(&arg(args, "target")?)),
@@ -128,7 +137,7 @@ fn route_workdirs(hive: &Hive, command: &str, args: &Value) -> Routed {
         "git_branches" => reply(hive.git_branches(&arg(args, "target")?)),
         "git_checkout" => reply(hive.git_checkout(&arg(args, "target")?, &text(args, "branch")?, arg(args, "force")?)),
         "git_create_branch" => reply(hive.git_create_branch(&arg(args, "target")?, &new_branch(args)?)),
-        "git_commit" => reply(hive.git_commit(&arg(args, "target")?, &text(args, "message")?, arg(args, "files")?)),
+        "git_commit" => reply(hive.git_commit_unless_secret(&arg(args, "target")?, &guarded_commit(args)?)),
         "git_push" => reply(hive.git_push(&arg(args, "target")?)),
         _ => return Ok(None),
     };
@@ -283,6 +292,28 @@ mod tests {
         let revealed = hive.dispatch("read_file", &json!({"target": target, "relPath": ".env", "revealSecrets": true}));
         assert_eq!(revealed.unwrap()["text"], "TOKEN=1");
         assert_eq!(hive.dispatch("git_log", &json!({"target": target})), Ok(json!([])));
+    }
+
+    #[test]
+    fn refuses_to_commit_secret_files_until_each_one_is_included() {
+        let (hive, folder) = scratch_hive();
+        let Some((root, _)) = crate::git::testing::scratch_repo("dispatch-commit") else { return };
+        let project = hive.add_project(&first_workspace_id(&hive), &root).unwrap();
+        std::fs::write(root.join("app.ts"), "x").unwrap();
+        std::fs::write(root.join(".env"), "TOKEN=1").unwrap();
+        let commit = json!({"target": {"project": project.id}, "message": "add app"});
+        let refused = hive.dispatch("git_commit", &commit).unwrap_err();
+        assert!(refused.contains("secret-files") && refused.contains(".env"), "{refused}");
+        let passes_the_guard = |extra: Value| {
+            let mut call = commit.clone();
+            call.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            hive.dispatch("git_commit", &call).err().is_none_or(|error| !error.contains("secret-files"))
+        };
+        assert!(passes_the_guard(json!({"files": ["app.ts"]})));
+        assert!(!passes_the_guard(json!({"files": ["."]})));
+        assert!(passes_the_guard(json!({"allowedSecrets": [".env"]})));
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     fn recorded_events(hive: &Hive) -> Arc<Mutex<Vec<String>>> {

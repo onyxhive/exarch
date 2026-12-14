@@ -5,7 +5,8 @@ use serde::Serialize;
 use crate::error::{AppError, AppResult};
 use crate::explorer::{SECRET_FILE, is_secret_path};
 use crate::git::{
-    self, DIFF_LIMITS, Diff, Git, GitTarget, has_head, head_base, literal_pathspec, validated_path, workdir,
+    self, CommitResult, DIFF_LIMITS, Diff, Git, GitTarget, has_head, head_base, literal_pathspec, parse_status,
+    validated_path, workdir,
 };
 use crate::hive::Hive;
 
@@ -15,6 +16,14 @@ const FIELD_SEPARATOR: char = '\u{1f}';
 const RECORD_SEPARATOR: char = '\u{1e}';
 const LOG_FORMAT: &str = "--format=%H%x1f%h%x1f%an%x1f%ct%x1f%s%x1e";
 const EMPTY_FILE: &str = "/dev/null";
+pub const SECRET_FILES: &str = "secret-files";
+
+#[derive(Debug)]
+pub struct GuardedCommit {
+    pub message: String,
+    pub files: Option<Vec<String>>,
+    pub allowed_secrets: Vec<String>,
+}
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -75,7 +84,42 @@ pub fn file_diff(git: &Git, file: &str) -> AppResult<Diff> {
     git::diff_against(git, &head_base(git)?, Some(&file))
 }
 
+fn covered_by_commit(git: &Git, files: &[String]) -> AppResult<Vec<git::ChangedFile>> {
+    let pathspecs: Vec<String> = files.iter().map(|file| literal_pathspec(file)).collect();
+    let mut arguments = vec!["status", "--porcelain=v2", "-z", "--untracked-files=all"];
+    if !pathspecs.is_empty() {
+        arguments.push("--");
+        arguments.extend(pathspecs.iter().map(String::as_str));
+    }
+    Ok(parse_status(&git.output(&arguments)?).files)
+}
+
+pub fn unconfirmed_secrets(git: &Git, files: &[String], allowed_secrets: &[String]) -> AppResult<Vec<String>> {
+    let covered = covered_by_commit(git, files)?;
+    let unconfirmed = covered.into_iter().filter(|file| file.is_secret && !allowed_secrets.contains(&file.path));
+    Ok(unconfirmed.map(|file| file.path).collect())
+}
+
+fn validated_paths(files: &[String]) -> AppResult<Vec<String>> {
+    files.iter().map(|file| validated_path(file)).collect()
+}
+
+fn secret_refusal(secrets: &[String]) -> AppError {
+    let listed = secrets.join(", ");
+    AppError::Invalid(format!("{SECRET_FILES}: these files may hold secrets, include each one on purpose: {listed}"))
+}
+
 impl Hive {
+    pub fn git_commit_unless_secret(&self, target: &GitTarget, commit: &GuardedCommit) -> AppResult<CommitResult> {
+        let git = workdir(self.db(), target)?.git();
+        let files = commit.files.as_deref().map(validated_paths).transpose()?;
+        let secrets = unconfirmed_secrets(&git, files.as_deref().unwrap_or_default(), &commit.allowed_secrets)?;
+        if !secrets.is_empty() {
+            return Err(secret_refusal(&secrets));
+        }
+        self.git_commit(target, &commit.message, files)
+    }
+
     pub fn git_file_diff(&self, target: &GitTarget, file: &str) -> AppResult<Diff> {
         file_diff(&workdir(self.db(), target)?.git(), file)
     }
@@ -113,6 +157,28 @@ mod tests {
             recent_commits(&git, Some(2)).unwrap().into_iter().map(|commit| commit.summary).collect();
         assert_eq!(summaries, vec!["change 2", "change 1"]);
         assert_eq!(recent_commits(&git, Some(0)).unwrap().len(), 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn secrets_of(git: &Git, files: &[&str], allowed_secrets: &[&str]) -> Vec<String> {
+        let owned = |paths: &[&str]| paths.iter().map(|path| path.to_string()).collect::<Vec<_>>();
+        let mut secrets = unconfirmed_secrets(git, &owned(files), &owned(allowed_secrets)).unwrap();
+        secrets.sort();
+        secrets
+    }
+
+    #[test]
+    fn finds_every_secret_a_commit_would_take_unless_confirmed_file_by_file() {
+        let Some((root, git)) = scratch_repo("guarded") else { return };
+        write(&root, "src/app.ts", "x");
+        write(&root, "src/certs/server.pem", "key");
+        write(&root, "fresh/.env.local", "TOKEN=1");
+        write(&root, ".env.example", "TOKEN=");
+        assert_eq!(secrets_of(&git, &[], &[]), vec!["fresh/.env.local", "src/certs/server.pem"]);
+        assert_eq!(secrets_of(&git, &["src"], &[]), vec!["src/certs/server.pem"]);
+        assert_eq!(secrets_of(&git, &["./src/"], &[]), vec!["src/certs/server.pem"]);
+        assert!(secrets_of(&git, &["src/app.ts", ".env.example"], &[]).is_empty());
+        assert_eq!(secrets_of(&git, &[], &["src/certs/server.pem"]), vec!["fresh/.env.local"]);
         std::fs::remove_dir_all(root).unwrap();
     }
 

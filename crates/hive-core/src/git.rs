@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::chats;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::explorer::is_secret_path;
 use crate::hive::Hive;
 use crate::runtime;
 use crate::subprocess::{self, Limits, Output};
@@ -126,6 +127,7 @@ pub struct ChangedFile {
     pub is_unstaged: bool,
     pub added: u64,
     pub removed: u64,
+    pub is_secret: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -202,6 +204,7 @@ fn tracked_entry(rest: &str, count: usize, original_path: Option<&str>) -> Optio
         is_unstaged: worktree != '.',
         added: 0,
         removed: 0,
+        is_secret: is_secret_path(Path::new(path)) || original_path.is_some_and(|path| is_secret_path(Path::new(path))),
     })
 }
 
@@ -215,6 +218,7 @@ fn conflicted_entry(rest: &str) -> Option<ChangedFile> {
         is_unstaged: true,
         added: 0,
         removed: 0,
+        is_secret: is_secret_path(Path::new(path)),
     })
 }
 
@@ -227,6 +231,7 @@ fn untracked_entry(path: &str) -> ChangedFile {
         is_unstaged: true,
         added: 0,
         removed: 0,
+        is_secret: is_secret_path(Path::new(path)),
     }
 }
 
