@@ -19,6 +19,14 @@ function CopyableValue({ label, shown, value }: { label: string; shown: string; 
   );
 }
 
+function ProblemText({ problem }: { problem: string }) {
+  return (
+    <span role="alert" className="text-error-foreground">
+      {problem}
+    </span>
+  );
+}
+
 export function RemoteAccessSection() {
   const loaded = useLoaded("remote-status", api.remoteStatus);
   const [changed, setChanged] = useState<RemoteStatus | null>(null);
@@ -44,7 +52,7 @@ export function RemoteAccessSection() {
     <SettingsSection title="Remote access">
       <SettingsRow
         title="Remote access"
-        description={problem ? <span role="alert" className="text-error-foreground">{problem}</span> : REMOTE_ACCESS_DESCRIPTION}
+        description={problem ? <ProblemText problem={problem} /> : REMOTE_ACCESS_DESCRIPTION}
         control={
           <Switch
             label="Remote access"
