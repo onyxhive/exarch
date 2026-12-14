@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -9,6 +9,7 @@ import {
   Text,
   TextInput,
   View,
+  type ListRenderItemInfo,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
@@ -40,6 +41,10 @@ const PINNED_TO_NEWEST = { minIndexForVisible: 0, autoscrollToTopThreshold: NEAR
 
 function isScrolledNearBottom(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
   return event.nativeEvent.contentOffset.y < NEAR_BOTTOM_PX;
+}
+
+function feedItemKey(item: FeedItem): string {
+  return item.id;
 }
 
 function optionsOf(chat: Chat): ChatOptions {
@@ -117,6 +122,18 @@ function Conversation({ client }: HiveConnection) {
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
 
+  const renderFeedItem = useCallback(
+    ({ item }: ListRenderItemInfo<FeedItem>) => (
+      <FeedItemView
+        item={item}
+        isStreaming={isRunning && item.kind === "agent" && !item.isFinal}
+        onDecide={decide}
+        onAnswer={answer}
+      />
+    ),
+    [isRunning, decide, answer],
+  );
+
   async function changeOptions(change: OptionChange) {
     if (!chat) return;
     const current = optionsOf(chat);
@@ -158,8 +175,8 @@ function Conversation({ client }: HiveConnection) {
           ref={list}
           inverted
           data={newestFirst}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <FeedItemView item={item} onDecide={decide} onAnswer={answer} />}
+          keyExtractor={feedItemKey}
+          renderItem={renderFeedItem}
           contentContainerStyle={styles.feed}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"

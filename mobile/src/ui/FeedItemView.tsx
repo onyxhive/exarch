@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { FeedItem, PermissionDecision, Question, RuleScope, Step } from "@desktop/types";
-import { AgentMarkdown } from "./AgentMarkdown";
+import { AgentMessage } from "./AgentMarkdown";
 import { Button } from "./Button";
 import { Dot } from "./Dot";
 import { Icon } from "./Icon";
@@ -245,7 +245,12 @@ function QuestionView({ item, onAnswer }: { item: ItemOf<"question">; onAnswer: 
   );
 }
 
-export function FeedItemView({ item, onDecide, onAnswer }: { item: FeedItem } & FeedActions) {
+interface FeedItemViewProps extends FeedActions {
+  item: FeedItem;
+  isStreaming: boolean;
+}
+
+export const FeedItemView = memo(function FeedItemView({ item, isStreaming, onDecide, onAnswer }: FeedItemViewProps) {
   switch (item.kind) {
     case "user":
       return (
@@ -256,7 +261,7 @@ export function FeedItemView({ item, onDecide, onAnswer }: { item: FeedItem } & 
         </View>
       );
     case "agent":
-      return <AgentMarkdown markdown={item.markdown} />;
+      return <AgentMessage markdown={item.markdown} isStreaming={isStreaming} />;
     case "steps":
       return <StepsView item={item} />;
     case "subagent":
@@ -274,7 +279,7 @@ export function FeedItemView({ item, onDecide, onAnswer }: { item: FeedItem } & 
         </Text>
       );
   }
-}
+});
 
 const styles = StyleSheet.create({
   body: { ...type.body, color: colors.foreground },

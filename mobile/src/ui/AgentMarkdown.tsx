@@ -1,6 +1,11 @@
+import { useMemo } from "react";
 import { View } from "react-native";
-import { useMarkdown, type MarkedStyles } from "react-native-marked";
+import { Renderer, useMarkdown, type MarkedStyles } from "react-native-marked";
+import { streamingMarkdown } from "@/hive/streamingMarkdown";
 import { colors, fonts, radii, space, type } from "./theme";
+import { useThrottledValue } from "./useThrottledValue";
+
+const STREAMING_RENDER_MS = 150;
 
 const theme = {
   colors: { text: colors.foreground, link: colors.link, code: colors.codeBackground, border: colors.border },
@@ -42,6 +47,12 @@ const styles: MarkedStyles = {
 };
 
 export function AgentMarkdown({ markdown }: { markdown: string }) {
-  const elements = useMarkdown(markdown, { colorScheme: "dark", theme, styles });
+  const renderer = useMemo(() => new Renderer(), [markdown]);
+  const elements = useMarkdown(markdown, { colorScheme: "dark", theme, styles, renderer });
   return <View>{elements}</View>;
+}
+
+export function AgentMessage({ markdown, isStreaming }: { markdown: string; isStreaming: boolean }) {
+  const throttled = useThrottledValue(markdown, STREAMING_RENDER_MS);
+  return <AgentMarkdown markdown={isStreaming ? streamingMarkdown(throttled) : markdown} />;
 }
