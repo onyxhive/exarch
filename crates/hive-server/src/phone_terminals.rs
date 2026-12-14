@@ -371,7 +371,7 @@ impl Drop for TerminalLease {
 
 #[cfg(test)]
 mod tests {
-    use std::net::SocketAddr;
+    use std::net::{IpAddr, SocketAddr};
 
     use futures_util::{SinkExt, StreamExt};
     use tokio::sync::broadcast;
@@ -383,6 +383,7 @@ mod tests {
     use crate::connection::tests::served_on_loopback;
     use crate::identity::tests::{FakeTailnet, OWNER_WHOIS, owner_only};
     use crate::identity::{IdentityGate, Tailnet};
+    use crate::own_hosts::OwnHosts;
 
     type Phone = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -405,6 +406,7 @@ mod tests {
         std::fs::create_dir_all(&project_folder).unwrap();
         let project = hive.add_project(&hive.list_workspaces().unwrap()[0].id, &project_folder).unwrap();
         let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let own_hosts = OwnHosts::new(IpAddr::from([127, 0, 0, 1]), Arc::clone(&tailnet) as Arc<dyn Tailnet>);
         let identity = IdentityGate::with_tailnet(owner_only(), tailnet as Arc<dyn Tailnet>, Duration::ZERO);
         let (events, _) = broadcast::channel(16);
         let phone_terminals = PhoneTerminals::new(hive.clone(), QUICK_GRACE);
@@ -416,6 +418,7 @@ mod tests {
             events,
             heartbeat: HEARTBEAT,
             identity,
+            own_hosts,
             phone_terminals,
         };
         Served { hive, address: served_on_loopback(state).await, project: json!({"project": project.id}) }

@@ -3,6 +3,7 @@ mod host;
 mod identity;
 mod image_refs;
 mod machines;
+mod own_hosts;
 mod phone_approval;
 mod phone_terminals;
 mod token;
@@ -11,6 +12,7 @@ mod watch;
 use std::collections::BTreeSet;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
+use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -22,7 +24,9 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot};
 
 use connection::ServerState;
+use host::InstalledTailscale;
 use identity::IdentityGate;
+use own_hosts::OwnHosts;
 use phone_terminals::{PhoneTerminals, TERMINAL_GRACE};
 use watch::ForwardedEvent;
 
@@ -111,6 +115,7 @@ pub fn start(hive: Hive, options: ServerOptions) -> io::Result<ServerHandle> {
         events: events.clone(),
         heartbeat: options.heartbeat,
         identity: IdentityGate::new(options.allowed_logins),
+        own_hosts: OwnHosts::new(address.ip(), Arc::new(InstalledTailscale)),
         phone_terminals: phone_terminals.clone(),
     };
     let (shutdown, stopped) = oneshot::channel();

@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{ConnectInfo, DefaultBodyLimit, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
 use hive_core::{AppError, Hive};
 
@@ -26,8 +26,12 @@ pub(crate) fn with_phone_approvals(router: Router<ServerState>) -> Router<Server
 async fn decide(
     State(state): State<ServerState>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     body: Bytes,
 ) -> StatusCode {
+    if !state.own_hosts.admits_host_of(&headers).await {
+        return StatusCode::FORBIDDEN;
+    }
     if !state.identity.admits(peer.ip()).await {
         return StatusCode::FORBIDDEN;
     }
@@ -54,6 +58,7 @@ mod tests {
     use super::*;
     use crate::identity::tests::{FakeTailnet, OWNER_WHOIS, STRANGER_WHOIS, owner_only};
     use crate::identity::{IdentityGate, Tailnet};
+    use crate::own_hosts::OwnHosts;
     use crate::phone_terminals::{PhoneTerminals, TERMINAL_GRACE};
 
     const LOOPBACK: &str = "127.0.0.1:0";
@@ -64,13 +69,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
         let hive = Hive::open(&folder).unwrap();
         let tailnet = FakeTailnet::answering(Some(whois));
+        let own_hosts = OwnHosts::new(address_ip(), Arc::clone(&tailnet) as Arc<dyn Tailnet>);
         let identity = IdentityGate::with_tailnet(owner_only(), tailnet as Arc<dyn Tailnet>, Duration::ZERO);
         let (events, _) = broadcast::channel(1);
         let hello = "{}".into();
         let heartbeat = Duration::from_secs(30);
         let phone_terminals = PhoneTerminals::new(hive.clone(), TERMINAL_GRACE);
-        let state =
-            ServerState { hive: hive.clone(), data_dir: folder, hello, events, heartbeat, identity, phone_terminals };
+        let state = ServerState {
+            hive: hive.clone(),
+            data_dir: folder,
+            hello,
+            events,
+            heartbeat,
+            identity,
+            own_hosts,
+            phone_terminals,
+        };
         let listener = tokio::net::TcpListener::bind(LOOPBACK).await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = with_phone_approvals(Router::new()).with_state(state);
@@ -80,10 +94,18 @@ mod tests {
         (hive, address)
     }
 
+    fn address_ip() -> std::net::IpAddr {
+        LOOPBACK.parse::<SocketAddr>().unwrap().ip()
+    }
+
     async fn status_of_post(address: SocketAddr, body: &str) -> u16 {
+        status_of_post_to_host(address, &address.to_string(), body).await
+    }
+
+    async fn status_of_post_to_host(address: SocketAddr, host: &str, body: &str) -> u16 {
         let mut stream = TcpStream::connect(address).await.unwrap();
         let request = format!(
-            "POST {PHONE_APPROVAL_ROUTE} HTTP/1.1\r\nHost: hive\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            "POST {PHONE_APPROVAL_ROUTE} HTTP/1.1\r\nHost: {host}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         stream.write_all(request.as_bytes()).await.unwrap();
@@ -106,6 +128,14 @@ mod tests {
         assert_eq!(status_of_post(address, UNKNOWN_TOKEN).await, 410);
         assert_eq!(status_of_post(address, "garbage").await, 400);
         assert_eq!(status_of_post(address, &"a".repeat(MAX_BODY_BYTES + 1)).await, 413);
+        hive.shutdown();
+    }
+
+    #[tokio::test]
+    async fn refuses_an_owner_device_that_reached_the_hive_through_a_rebound_domain() {
+        let (hive, address) = served("rebinding", OWNER_WHOIS).await;
+        let rebound_host = format!("evil.example:{}", address.port());
+        assert_eq!(status_of_post_to_host(address, &rebound_host, UNKNOWN_TOKEN).await, 403);
         hive.shutdown();
     }
 }

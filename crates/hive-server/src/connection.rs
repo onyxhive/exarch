@@ -5,9 +5,9 @@ use std::time::Duration;
 use axum::body::Bytes;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::extract::{ConnectInfo, State};
-use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
-use axum::response::Response;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use hive_core::Hive;
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc};
@@ -16,6 +16,7 @@ use tokio::time::{self, Instant};
 use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
 use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS};
+use crate::own_hosts::OwnHosts;
 use crate::phone_terminals::{PhoneTerminals, TerminalLease};
 use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
@@ -101,6 +102,7 @@ pub(crate) struct ServerState {
     pub events: broadcast::Sender<ForwardedEvent>,
     pub heartbeat: Duration,
     pub identity: IdentityGate,
+    pub own_hosts: OwnHosts,
     pub phone_terminals: PhoneTerminals,
 }
 
@@ -127,6 +129,9 @@ pub(crate) async fn upgrade(
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
+    if !state.own_hosts.admits_socket_request(&headers).await {
+        return StatusCode::FORBIDDEN.into_response();
+    }
     let admission = admission(&state, &headers, peer.ip()).await;
     ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
         let Some(admission) = admission else {
@@ -293,9 +298,12 @@ pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::Router;
+    use axum::http::header::{HOST, ORIGIN};
     use axum::routing::get;
     use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Error as PhoneError;
     use tokio_tungstenite::tungstenite::Message as PhoneMessage;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
     use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
     use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
@@ -309,6 +317,7 @@ pub(crate) mod tests {
     const QUICK_HEARTBEAT: Duration = Duration::from_millis(100);
     const WAIT: Duration = Duration::from_secs(10);
     const LOOPBACK: &str = "127.0.0.1:0";
+    const LOOPBACK_IP: [u8; 4] = [127, 0, 0, 1];
     const HELLO: &str = r#"{"type":"hello"}"#;
 
     pub(crate) async fn served_on_loopback(state: ServerState) -> SocketAddr {
@@ -338,26 +347,51 @@ pub(crate) mod tests {
         time::timeout(WAIT, closed).await.expect("server kept the phone signed in")
     }
 
-    #[tokio::test]
-    async fn an_identity_session_is_signed_out_once_tailscale_stops_vouching_for_it() {
-        let folder = std::env::temp_dir().join(format!("hive-server-identity-recheck-{}", std::process::id()));
+    fn owner_state(label: &str, tailnet: &Arc<FakeTailnet>) -> ServerState {
+        let folder = std::env::temp_dir().join(format!("hive-server-{label}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let hive = Hive::open(&folder).unwrap();
-        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
         let identity =
-            IdentityGate::with_tailnet(owner_only(), Arc::clone(&tailnet) as Arc<dyn Tailnet>, Duration::ZERO);
+            IdentityGate::with_tailnet(owner_only(), Arc::clone(tailnet) as Arc<dyn Tailnet>, Duration::ZERO);
+        let own_hosts = OwnHosts::new(IpAddr::from(LOOPBACK_IP), Arc::clone(tailnet) as Arc<dyn Tailnet>);
         let (events, _) = broadcast::channel(1);
         let hello = Utf8Bytes::from_static(HELLO);
         let phone_terminals = PhoneTerminals::new(hive.clone(), TERMINAL_GRACE);
-        let state = ServerState {
-            hive: hive.clone(),
+        ServerState {
+            hive,
             data_dir: folder,
             hello,
             events,
             heartbeat: QUICK_HEARTBEAT,
             identity,
+            own_hosts,
             phone_terminals,
-        };
+        }
+    }
+
+    async fn dialed(address: SocketAddr, host: &str, origin: Option<&str>) -> Result<Phone, u16> {
+        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+        request.headers_mut().insert(HOST, host.parse().unwrap());
+        if let Some(origin) = origin {
+            request.headers_mut().insert(ORIGIN, origin.parse().unwrap());
+        }
+        match tokio_tungstenite::connect_async(request).await {
+            Ok((phone, _)) => Ok(phone),
+            Err(PhoneError::Http(response)) => Err(response.status().as_u16()),
+            Err(other) => panic!("unexpected handshake failure {other:?}"),
+        }
+    }
+
+    async fn is_greeted(dialed: Result<Phone, u16>) -> bool {
+        let Ok(mut phone) = dialed else { return false };
+        next_message(&mut phone).await == PhoneMessage::text(HELLO)
+    }
+
+    #[tokio::test]
+    async fn an_identity_session_is_signed_out_once_tailscale_stops_vouching_for_it() {
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let state = owner_state("identity-recheck", &tailnet);
+        let hive = state.hive.clone();
         let address = served_on_loopback(state).await;
 
         let (mut phone, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws")).await.unwrap();
@@ -366,6 +400,66 @@ pub(crate) mod tests {
 
         tailnet.answer(Some(STRANGER_WHOIS));
         assert_eq!(next_close_code(&mut phone).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+
+        hive.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_web_page_on_an_owner_device_is_refused_before_the_upgrade() {
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let state = owner_state("browser-origin", &tailnet);
+        let hive = state.hive.clone();
+        let address = served_on_loopback(state).await;
+        let host = address.to_string();
+
+        assert_eq!(dialed(address, &host, Some("https://evil.example")).await.err(), Some(403));
+        assert_eq!(dialed(address, &host, Some("http://127.0.0.1:1")).await.err(), Some(403));
+        assert_eq!(dialed(address, &host, Some("null")).await.err(), Some(403));
+
+        hive.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_rebound_domain_is_refused_even_when_its_origin_matches_its_host() {
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let state = owner_state("rebinding", &tailnet);
+        let hive = state.hive.clone();
+        let address = served_on_loopback(state).await;
+        let rebound_host = format!("evil.example:{}", address.port());
+        let rebound_origin = format!("http://{rebound_host}");
+
+        assert_eq!(dialed(address, &rebound_host, Some(&rebound_origin)).await.err(), Some(403));
+        assert_eq!(dialed(address, &rebound_host, None).await.err(), Some(403));
+
+        hive.shutdown();
+    }
+
+    #[tokio::test]
+    async fn the_react_native_phone_client_is_admitted_by_address_and_by_magic_dns_name() {
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let state = owner_state("phone-shape", &tailnet);
+        let hive = state.hive.clone();
+        let address = served_on_loopback(state).await;
+        let by_address = address.to_string();
+        let by_name = format!("my-macbook.tail.ts.net:{}", address.port());
+        let by_tailscale_ip = format!("100.64.0.1:{}", address.port());
+
+        for host in [&by_address, &by_name, &by_tailscale_ip] {
+            let origin = format!("http://{host}");
+            assert!(is_greeted(dialed(address, host, Some(&origin)).await).await, "{host}");
+        }
+
+        hive.shutdown();
+    }
+
+    #[tokio::test]
+    async fn a_client_without_an_origin_is_admitted() {
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let state = owner_state("no-origin", &tailnet);
+        let hive = state.hive.clone();
+        let address = served_on_loopback(state).await;
+
+        assert!(is_greeted(dialed(address, &address.to_string(), None).await).await);
 
         hive.shutdown();
     }
