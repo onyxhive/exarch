@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hive_core::Hive;
+use hive_core::notifier::NtfyTarget;
 use hive_core::workspaces::Project;
 use hive_server::{
     DEFAULT_PORT, HEARTBEAT, ServerOptions, TailnetNode, remote_token, rotate_remote_token, tailnet_node,
@@ -18,9 +19,11 @@ type Outcome = Result<(), Box<dyn Error>>;
 const DATA_DIR_NAME: &str = "onyx-hive";
 const ALLOW_LOGIN_VARIABLE: &str = "ONYXHIVE_ALLOW_LOGIN";
 const LOGIN_SEPARATOR: char = ',';
+const NTFY_URL_VARIABLE: &str = "ONYXHIVE_NTFY_URL";
+const NTFY_TOKEN_VARIABLE: &str = "ONYXHIVE_NTFY_TOKEN";
 const USAGE: &str = "\
 Usage:
-  onyxhive serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--data-dir DIR]
+  onyxhive serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--ntfy-url URL] [--data-dir DIR]
   onyxhive token [--rotate] [--data-dir DIR]
   onyxhive workspace list [--data-dir DIR]
   onyxhive workspace add <name> [--data-dir DIR]
@@ -31,6 +34,8 @@ Usage:
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
 Devices signed in to Tailscale as this machine's owner connect without a token.
 --allow-login, or ONYXHIVE_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
+--ntfy-url, or ONYXHIVE_NTFY_URL=https://ntfy.example/topic, sends phone notifications there,
+with the access token in ONYXHIVE_NTFY_TOKEN.
 The default port is 7878 and the default data dir is ~/.local/share/onyx-hive on Linux.";
 
 struct Options {
@@ -39,6 +44,7 @@ struct Options {
     bind: Option<IpAddr>,
     port: u16,
     allowed_logins: Vec<String>,
+    ntfy_url: Option<String>,
     is_rotation: bool,
     is_help: bool,
 }
@@ -54,6 +60,7 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
         bind: None,
         port: DEFAULT_PORT,
         allowed_logins: Vec::new(),
+        ntfy_url: None,
         is_rotation: false,
         is_help: false,
     };
@@ -69,6 +76,7 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
                 options.port = port.parse().map_err(|_| format!("{port} is not a port number"))?;
             }
             "--allow-login" => options.allowed_logins.push(flag_value(&argument, &mut arguments)?),
+            "--ntfy-url" => options.ntfy_url = Some(flag_value(&argument, &mut arguments)?),
             "--rotate" => options.is_rotation = true,
             "-h" | "--help" => options.is_help = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
@@ -90,6 +98,21 @@ fn allowed_logins(options: &Options, node: Option<&TailnetNode>) -> BTreeSet<Str
     let explicit = from_environment.split(LOGIN_SEPARATOR).chain(options.allowed_logins.iter().map(String::as_str));
     let owner = node.and_then(|node| node.owner_login.as_deref());
     owner.into_iter().chain(explicit).map(str::trim).filter(|login| !login.is_empty()).map(str::to_string).collect()
+}
+
+fn ntfy_target(options: &Options) -> Result<Option<NtfyTarget>, String> {
+    let url = options.ntfy_url.clone().or_else(|| std::env::var(NTFY_URL_VARIABLE).ok());
+    let Some(url) = url.filter(|url| !url.trim().is_empty()) else { return Ok(None) };
+    let token = std::env::var(NTFY_TOKEN_VARIABLE).unwrap_or_default();
+    NtfyTarget::new(&url, &token).map(Some).map_err(|error| error.to_string())
+}
+
+fn send_phone_notifications(hive: &Hive, options: &Options, node: Option<&TailnetNode>) -> Outcome {
+    let Some(target) = ntfy_target(options)? else { return Ok(()) };
+    println!("Phone notifications go to {}", target.url());
+    hive.link_phone_notifications_to(node.and_then(|node| node.magic_dns_name.clone()));
+    hive.send_phone_notifications_to(target);
+    Ok(())
 }
 
 fn print_pairing(ip: IpAddr, node: Option<&TailnetNode>, allowed_logins: &BTreeSet<String>) {
@@ -115,6 +138,7 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     let node = tailnet_node().ok();
     let allowed_logins = allowed_logins(options, node.as_ref());
     let hive = Hive::open(data_dir)?;
+    send_phone_notifications(&hive, options, node.as_ref())?;
     hive.start_reaper();
     let server_options = ServerOptions {
         address: SocketAddr::new(ip, options.port),

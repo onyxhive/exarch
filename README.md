@@ -37,6 +37,17 @@ sudo loginctl enable-linger "$USER"
 
 Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every phone that uses the token within 30 seconds, even while `serve` is running. Phones signed in through Tailscale stay connected. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
 
+To get phone notifications when a chat needs you, finishes or fails, point the hive at an [ntfy](https://ntfy.sh) topic and subscribe to it in the ntfy phone app. Tapping a notification opens that chat in the Onyx Hive app. Set the topic URL with `--ntfy-url` or `ONYXHIVE_NTFY_URL`, and the access token in `ONYXHIVE_NTFY_TOKEN`. The systemd unit reads both from `~/.config/onyxhive/env`, so the token stays out of the unit file:
+
+```sh
+mkdir -p ~/.config/onyxhive
+printf 'ONYXHIVE_NTFY_URL=%s\nONYXHIVE_NTFY_TOKEN=%s\n' 'https://ntfy.example/hive' 'tk_...' > ~/.config/onyxhive/env
+chmod 600 ~/.config/onyxhive/env
+systemctl --user restart onyxhive
+```
+
+On the Mac app, the same settings live under **Settings > Phone notifications**.
+
 ## Phone app
 
 The Expo app in `mobile/` pairs with a hive by its machine name. Type the name, done:
