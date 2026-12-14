@@ -12,7 +12,9 @@ import { commandsByRecentUse } from "@desktop/planUsage";
 import { titleFrom } from "@desktop/tasks";
 import type { Chat } from "@desktop/types";
 import { useChats } from "@/hive/chats";
-import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { cacheKeyOf, errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { readCached, writeCached } from "@/hive/deviceCache";
+import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { useWorkspaces } from "@/hive/sessionBoard";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
@@ -46,9 +48,11 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const { chats } = useChats(client);
   const workspaces = useWorkspaces(connectionId, client).workspaces ?? [];
   const commands = commandsByRecentUse(chats);
-  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
-  const [projectId, setProjectId] = useState<string | null>(null);
-  const [picks, setPicks] = useState<Partial<ChatOptions>>({});
+  const [picksKey] = useState(() => newSessionPicksKey(cacheKeyOf(client)));
+  const [remembered] = useState(() => rememberedPicks(readCached(picksKey, isStoredRecord)));
+  const [workspaceId, setWorkspaceId] = useState<string | null>(remembered.workspaceId);
+  const [projectId, setProjectId] = useState<string | null>(remembered.projectId);
+  const [picks, setPicks] = useState<Partial<ChatOptions>>(remembered.options);
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -84,6 +88,11 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
     setProjectId(null);
   }
 
+  function rememberPicks(startedProjectId: string) {
+    const startedWith = { workspaceId: workspace?.id ?? null, projectId: startedProjectId, options };
+    writeCached(picksKey, JSON.stringify(startedWith));
+  }
+
   async function start() {
     if (!project) return;
     const prompt = text.trim();
@@ -91,6 +100,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
     setIsStarting(true);
     try {
       const chat = await client.call<Chat>("create_chat", { draft });
+      rememberPicks(project.id);
       await client.call("send_message", { chatId: chat.id, text: prompt, attachments: [] });
       router.replace({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId: chat.id } });
     } catch (failure) {
