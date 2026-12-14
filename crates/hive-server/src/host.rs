@@ -19,6 +19,7 @@ const TAILSCALE_PROGRAMS: [&str; 4] = [
     "/opt/homebrew/bin/tailscale",
     "/usr/local/bin/tailscale",
 ];
+const CLI_MODE_VARIABLE: &str = "TAILSCALE_BE_CLI";
 const SELF_STATUS_ARGS: [&str; 3] = ["status", "--json", "--peers=false"];
 const TAILSCALE_MISSING: &str =
     "Tailscale is not installed or not connected. Start Tailscale, or pass an explicit bind address";
@@ -31,16 +32,22 @@ fn first_line_of(command: &mut Command) -> Option<String> {
     (!line.is_empty()).then_some(line)
 }
 
+fn tailscale_command(program: &str, args: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command.args(args).env(CLI_MODE_VARIABLE, "1");
+    command
+}
+
 pub fn tailscale_ipv4() -> io::Result<Ipv4Addr> {
     TAILSCALE_PROGRAMS
         .iter()
-        .find_map(|program| first_line_of(Command::new(program).args(["ip", "-4"]))?.parse().ok())
+        .find_map(|program| first_line_of(&mut tailscale_command(program, &["ip", "-4"]))?.parse().ok())
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))
 }
 
 fn first_installed_tailscale_run(args: &[&str]) -> Option<AppResult<Output>> {
     TAILSCALE_PROGRAMS.iter().find_map(|program| {
-        match subprocess::run(Command::new(program).args(args), TAILSCALE_LIMITS) {
+        match subprocess::run(&mut tailscale_command(program, args), TAILSCALE_LIMITS) {
             Err(AppError::Io(_)) => None,
             outcome => Some(outcome),
         }
@@ -77,4 +84,20 @@ pub(crate) fn tailnet_machines() -> Result<Vec<Machine>, String> {
 
 pub(crate) fn machine_name() -> String {
     first_line_of(&mut Command::new(HOSTNAME_PROGRAM)).unwrap_or_else(|| UNNAMED_MACHINE.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::*;
+
+    #[test]
+    fn a_tailscale_command_asks_the_app_binary_for_cli_mode() {
+        let command = tailscale_command(TAILSCALE_PROGRAMS[1], &SELF_STATUS_ARGS);
+
+        let cli_mode = command.get_envs().find(|(name, _)| *name == OsStr::new(CLI_MODE_VARIABLE));
+
+        assert_eq!(cli_mode, Some((OsStr::new(CLI_MODE_VARIABLE), Some(OsStr::new("1")))));
+    }
 }
