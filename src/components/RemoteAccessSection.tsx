@@ -6,7 +6,8 @@ import { SettingsRow, SettingsSection, Switch } from "./settingsControls";
 import { GHOST_BUTTON } from "./ui";
 
 const REMOTE_ACCESS_DESCRIPTION = "Lets the Onyx Hive phone app run chats on this Mac over Tailscale.";
-const OWNER_DEVICES_DESCRIPTION = "Your Tailscale devices can connect without a token. Type this name in the phone app.";
+const OWNER_DEVICES_DESCRIPTION =
+  "Your Tailscale devices can connect without a token. Type this name in the phone app.";
 const ADDRESS_DESCRIPTION = "Enter this address in the phone app.";
 const TOKEN_PREVIEW_LENGTH = 8;
 
