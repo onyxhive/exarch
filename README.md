@@ -35,6 +35,8 @@ systemctl --user enable --now onyxhive
 sudo loginctl enable-linger "$USER"
 ```
 
+The phone can restart a hive from its machine page. `onyxhive serve` then stops its agents and exits with status 75, which the unit's `Restart=on-failure` brings back after `RestartSec`. A hive run by hand just stops. The Mac app relaunches itself.
+
 Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every phone that uses the token within 30 seconds, even while `serve` is running. Phones signed in through Tailscale stay connected. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
 
 To get phone notifications when a chat needs you, finishes or fails, point the hive at an [ntfy](https://ntfy.sh) topic and subscribe to it in the ntfy phone app. Tapping a notification opens that chat in the Onyx Hive app. Set the topic URL with `--ntfy-url` or `ONYXHIVE_NTFY_URL`, and the access token in `ONYXHIVE_NTFY_TOKEN`. The systemd unit reads both from `~/.config/onyxhive/env`, so the token stays out of the unit file:

@@ -4,6 +4,9 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use hive_core::Hive;
 use hive_core::notifier::NtfyTarget;
@@ -13,6 +16,7 @@ use hive_server::{
     tailscale_ipv4,
 };
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::Notify;
 
 mod schedule_commands;
 
@@ -25,6 +29,8 @@ const ALLOW_LOGIN_VARIABLE: &str = "ONYXHIVE_ALLOW_LOGIN";
 const LOGIN_SEPARATOR: char = ',';
 const NTFY_URL_VARIABLE: &str = "ONYXHIVE_NTFY_URL";
 const NTFY_TOKEN_VARIABLE: &str = "ONYXHIVE_NTFY_TOKEN";
+const RESTART_EXIT_CODE: u8 = 75;
+const RESTART_GRACE: Duration = Duration::from_secs(1);
 const USAGE: &str = "\
 Usage:
   onyxhive serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--ntfy-url URL] [--data-dir DIR]
@@ -46,6 +52,20 @@ with the access token in ONYXHIVE_NTFY_TOKEN.
 Schedule timing is every:30m, every:2h, daily:09:30, weekly:mon,fri@09:30 or once:2026-12-31T09:30
 in this machine's time zone. schedule run asks the running onyxhive serve to start it now.
 The default port is 7878 and the default data dir is ~/.local/share/onyx-hive on Linux.";
+
+enum Stop {
+    Signal,
+    Restart,
+}
+
+impl Stop {
+    fn exit_code(&self) -> ExitCode {
+        match self {
+            Stop::Signal => ExitCode::SUCCESS,
+            Stop::Restart => ExitCode::from(RESTART_EXIT_CODE),
+        }
+    }
+}
 
 struct Options {
     words: Vec<String>,
@@ -139,7 +159,7 @@ fn print_pairing(ip: IpAddr, node: Option<&TailnetNode>, allowed_logins: &BTreeS
     println!("Other devices need the token, print it with: onyxhive token");
 }
 
-fn serve(options: &Options, data_dir: &Path) -> Outcome {
+fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
     let ip = match options.bind {
         Some(ip) => ip,
         None => IpAddr::V4(tailscale_ipv4()?),
@@ -152,6 +172,9 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     hive.start_outside_write_watcher();
     hive.start_search_indexer();
     hive.start_scheduler();
+    let restart = Arc::new(Notify::new());
+    let requested = Arc::clone(&restart);
+    hive.on_restart_request(move || requested.notify_one());
     let server_options = ServerOptions {
         address: SocketAddr::new(ip, options.port),
         heartbeat: HEARTBEAT,
@@ -160,23 +183,34 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     let server = hive_server::start(hive.clone(), server_options)?;
     println!("Onyx Hive is listening on {}", server.socket_url());
     print_pairing(ip, node.as_ref(), &allowed_logins);
-    wait_for_stop_signal()?;
-    println!("Stopping Onyx Hive");
+    let stop = wait_for_stop(&restart)?;
+    announce_stop(&stop);
     server.stop();
     hive.shutdown();
-    Ok(())
+    Ok(stop)
 }
 
-fn wait_for_stop_signal() -> io::Result<()> {
+fn announce_stop(stop: &Stop) {
+    match stop {
+        Stop::Signal => println!("Stopping Onyx Hive"),
+        Stop::Restart => {
+            println!("Restarting Onyx Hive");
+            thread::sleep(RESTART_GRACE);
+        }
+    }
+}
+
+fn wait_for_stop(restart: &Notify) -> io::Result<Stop> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
     runtime.block_on(async {
         let mut interrupt = signal(SignalKind::interrupt())?;
         let mut terminate = signal(SignalKind::terminate())?;
-        tokio::select! {
-            _ = interrupt.recv() => {}
-            _ = terminate.recv() => {}
-        }
-        Ok(())
+        let stop = tokio::select! {
+            _ = interrupt.recv() => Stop::Signal,
+            _ = terminate.recv() => Stop::Signal,
+            () = restart.notified() => Stop::Restart,
+        };
+        Ok(stop)
     })
 }
 
@@ -261,18 +295,25 @@ fn run_schedule_command(data_dir: &Path, words: &[&str]) -> Outcome {
     }
 }
 
-fn run(options: &Options) -> Outcome {
+fn run(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     let data_dir = data_dir(options)?;
     let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
-    match words.as_slice() {
-        ["serve"] => serve(options, &data_dir),
-        ["token"] => print_token(options, &data_dir),
-        ["workspace", "list"] => list_workspaces(&data_dir),
-        ["workspace", "add", name] => add_workspace(&data_dir, name),
-        ["workspace", "rename", workspace, name] => rename_workspace(&data_dir, workspace, name),
-        ["project", "add", workspace, folder] => add_project(&data_dir, workspace, folder),
-        ["project", "remove", project] => remove_project(&data_dir, project),
-        ["schedule", rest @ ..] => run_schedule_command(&data_dir, rest),
+    if words.as_slice() == ["serve"] {
+        return Ok(serve(options, &data_dir)?.exit_code());
+    }
+    run_command(options, &data_dir, &words)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+fn run_command(options: &Options, data_dir: &Path, words: &[&str]) -> Outcome {
+    match words {
+        ["token"] => print_token(options, data_dir),
+        ["workspace", "list"] => list_workspaces(data_dir),
+        ["workspace", "add", name] => add_workspace(data_dir, name),
+        ["workspace", "rename", workspace, name] => rename_workspace(data_dir, workspace, name),
+        ["project", "add", workspace, folder] => add_project(data_dir, workspace, folder),
+        ["project", "remove", project] => remove_project(data_dir, project),
+        ["schedule", rest @ ..] => run_schedule_command(data_dir, rest),
         _ => Err(USAGE.into()),
     }
 }
@@ -289,9 +330,26 @@ fn main() -> ExitCode {
         println!("{USAGE}");
         return ExitCode::SUCCESS;
     }
-    if let Err(problem) = run(&options) {
-        eprintln!("onyxhive: {problem}");
-        return ExitCode::FAILURE;
+    match run(&options) {
+        Ok(code) => code,
+        Err(problem) => {
+            eprintln!("onyxhive: {problem}");
+            ExitCode::FAILURE
+        }
     }
-    ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const UNIT: &str = include_str!("../onyxhive.service");
+    const RESTARTING_POLICIES: [&str; 2] = ["Restart=on-failure", "Restart=always"];
+
+    #[test]
+    fn exits_a_restart_with_a_status_the_systemd_unit_restarts() {
+        assert_eq!(Stop::Signal.exit_code(), ExitCode::SUCCESS);
+        assert_ne!(Stop::Restart.exit_code(), ExitCode::SUCCESS);
+        assert!(UNIT.lines().any(|line| RESTARTING_POLICIES.contains(&line.trim())), "{UNIT}");
+    }
 }
