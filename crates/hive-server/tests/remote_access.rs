@@ -215,6 +215,40 @@ async fn lets_a_phone_manage_workspaces_and_projects_and_announces_each_change()
 }
 
 #[tokio::test]
+async fn lets_a_phone_save_rename_and_delete_session_presets_and_announces_each_change() {
+    let (hive, server, token) = started_server("presets", HEARTBEAT);
+    let folder = scratch_dir("presets-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+    let project = hive.add_project(&workspace_id, &folder).unwrap();
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+    let changed = json!({"type": "event", "name": "presets-updated", "payload": null});
+    let options = json!({"command": "claude", "model": "opus", "effort": "high", "permissionMode": "plan",
+        "fastMode": false, "ultracode": false, "agent": ""});
+    let draft = json!({"name": "Review", "projectId": project.id, "options": options, "prompt": "Review the PR"});
+
+    let (created, event) = sent(&mut client, "1", "create_preset", json!({"draft": draft})).await;
+    assert_eq!(created["data"]["workspaceId"], workspace_id.as_str());
+    assert_eq!(event, changed);
+    let listed = call(&mut client, "2", "list_presets", json!({})).await;
+    assert_eq!(listed["data"], json!([created["data"]]));
+
+    let rename = json!({"presetId": created["data"]["id"], "name": "Triage"});
+    let (renamed, event) = sent(&mut client, "3", "rename_preset", rename).await;
+    assert_eq!(renamed["data"]["name"], "Triage");
+    assert_eq!(event, changed);
+
+    let (deleted, event) = sent(&mut client, "4", "delete_preset", json!({"presetId": created["data"]["id"]})).await;
+    assert_eq!(deleted["ok"], true);
+    assert_eq!(event, changed);
+    assert!(hive.list_presets().unwrap().is_empty());
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn lets_a_phone_check_voice_and_announces_voice_preparation() {
     let (hive, server, token) = started_server("voice", HEARTBEAT);
     let mut client = connect(&server, &token).await;

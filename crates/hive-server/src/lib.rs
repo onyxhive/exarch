@@ -34,8 +34,15 @@ const SOCKET_ROUTE: &str = "/ws";
 const EVENT_BACKLOG: usize = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 const THREAD_NAME: &str = "hive-server";
-const FORWARDED_EVENTS: [&str; 6] =
-    ["chat-event", "chat-updated", "chat-option-rejected", "usage-updated", "workspaces-updated", "voice-status"];
+const FORWARDED_EVENTS: [&str; 7] = [
+    "chat-event",
+    "chat-updated",
+    "chat-option-rejected",
+    "usage-updated",
+    "workspaces-updated",
+    "presets-updated",
+    "voice-status",
+];
 
 pub struct ServerOptions {
     pub address: SocketAddr,
