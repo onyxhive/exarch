@@ -36,7 +36,10 @@ function totalBytes(images: readonly ImageAttachment[]): number {
   return images.reduce((sum, image) => sum + byteSizeOf(image), 0);
 }
 
-export function admitPhotos(current: readonly ImageAttachment[], candidates: readonly ImageAttachment[]): PhotoAdmission {
+export function admitPhotos(
+  current: readonly ImageAttachment[],
+  candidates: readonly ImageAttachment[],
+): PhotoAdmission {
   let total = totalBytes(current);
   const admitted: ImageAttachment[] = [];
   for (const candidate of candidates) {
