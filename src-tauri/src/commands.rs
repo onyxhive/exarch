@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use hive_core::attachments::Attachment;
+use hive_core::chat_search::{ChatSearchPage, ChatSearchQuery};
 use hive_core::chats::{AgentCommand, Chat, ChatOptions, ChatState, ListedChat, NewChat};
 use hive_core::error::{AppError, AppResult};
 use hive_core::explorer::{DirEntry, FileContent};
@@ -189,6 +190,11 @@ pub async fn refresh_plan_usage(hive: State<'_, Hive>, command: AgentCommand) ->
 #[tauri::command]
 pub fn load_chat_history(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<LineEvent>> {
     hive.load_chat_history(&chat_id)
+}
+
+#[tauri::command]
+pub async fn search_chats(hive: State<'_, Hive>, query: ChatSearchQuery) -> AppResult<ChatSearchPage> {
+    on_hive(&hive, move |hive| hive.search_chats(&query)).await
 }
 
 #[tauri::command]

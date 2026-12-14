@@ -69,6 +69,7 @@ pub fn run() {
             commands::attach_tag,
             commands::detach_tag,
             commands::list_chats,
+            commands::search_chats,
             commands::create_chat,
             commands::set_chat_state,
             commands::remove_chat_worktree,

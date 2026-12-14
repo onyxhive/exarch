@@ -22,6 +22,7 @@ import {
 import type { CollapsedSections } from "../collapsedSections";
 import { statusSectionsOf, type StatusGroup } from "../status";
 import type { ChatPullRequest, Task, TaskStatus, Workspace } from "../types";
+import { useMessageMatches } from "../useMessageMatches";
 import { PrBadge } from "./PrBadge";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 
@@ -336,8 +337,11 @@ function EmptyProjects({ onAddProject }: { onAddProject: () => void }) {
 export function Sidebar(props: SidebarProps) {
   const { workspace, tasks, sections, selectedTaskId, isOpen, header, actions } = props;
   const [query, setQuery] = useState("");
+  const messageMatches = useMessageMatches(query, workspace.id);
   const isSearching = query.trim().length > 0;
-  const visibleTasks = isSearching ? tasks.filter((task) => matchesQuery(task, query)) : tasks;
+  const visibleTasks = isSearching
+    ? tasks.filter((task) => matchesQuery(task, query) || messageMatches.has(task.id))
+    : tasks;
   const sectionTasks = statusSectionsOf(visibleTasks);
 
   function row(task: Task) {
