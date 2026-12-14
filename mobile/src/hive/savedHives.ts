@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import * as SecureStore from "expo-secure-store";
+import { forgetHiveCache } from "./deviceCache";
 
 export interface SavedHive {
   id: string;
@@ -53,11 +54,13 @@ export function newHiveId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export function saveHive(hive: SavedHive): Promise<void> {
-  const exists = hives.some((saved) => saved.id === hive.id);
-  return replaceHives(exists ? hives.map((saved) => (saved.id === hive.id ? hive : saved)) : [...hives, hive]);
+export async function saveHive(hive: SavedHive): Promise<void> {
+  const existing = hives.find((saved) => saved.id === hive.id);
+  if (existing && existing.address !== hive.address) await forgetHiveCache(hive.id);
+  await replaceHives(existing ? hives.map((saved) => (saved.id === hive.id ? hive : saved)) : [...hives, hive]);
 }
 
-export function removeHive(hiveId: string): Promise<void> {
-  return replaceHives(hives.filter((saved) => saved.id !== hiveId));
+export async function removeHive(hiveId: string): Promise<void> {
+  await replaceHives(hives.filter((saved) => saved.id !== hiveId));
+  await forgetHiveCache(hiveId);
 }

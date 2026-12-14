@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
+import { hiveCacheKey } from "./deviceCache";
 import { useSavedHives, type SavedHive } from "./savedHives";
 
 interface Connection {
@@ -16,6 +17,7 @@ export interface HiveConnection {
 }
 
 const connections = new Map<string, Connection>();
+const cacheKeysByClient = new WeakMap<HiveClient, string>();
 let openedConnectionCount = 0;
 
 AppState.addEventListener("change", (state) => {
@@ -34,6 +36,7 @@ function connectionFor(hive: SavedHive): Connection {
   openedConnectionCount += 1;
   const client = new HiveClient({ address: hive.address, token: hive.token });
   const connection = { key, client, connectionId: `${hive.id}#${openedConnectionCount}` };
+  cacheKeysByClient.set(client, hiveCacheKey(hive));
   connections.set(hive.id, connection);
   client.start();
   return connection;
@@ -41,6 +44,12 @@ function connectionFor(hive: SavedHive): Connection {
 
 export function clientFor(hive: SavedHive): HiveClient {
   return connectionFor(hive).client;
+}
+
+export function cacheKeyOf(client: HiveClient): string {
+  const cacheKey = cacheKeysByClient.get(client);
+  if (cacheKey === undefined) throw new Error("This hive connection was not opened from a saved hive");
+  return cacheKey;
 }
 
 export function disconnect(hiveId: string): void {
