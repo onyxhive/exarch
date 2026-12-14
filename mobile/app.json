@@ -64,7 +64,8 @@
           "microphonePermission": "Allow $(PRODUCT_NAME) to hear your voice messages while you hold the mic button. Your hive turns them into text.",
           "recordAudioAndroid": true
         }
-      ]
+      ],
+      "expo-asset"
     ]
   }
 }
