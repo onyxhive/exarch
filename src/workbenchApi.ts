@@ -20,6 +20,7 @@ export interface DirEntry {
   size: number;
   modified: number | null;
   isIgnored: boolean;
+  isSecret: boolean;
 }
 
 export interface FileContent {
