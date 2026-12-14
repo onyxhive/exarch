@@ -4,7 +4,7 @@ import { imageSourceOf } from "@desktop/imageAttachments";
 import type { ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "@/hive/client";
 import { isImageAttachment, isReferencedImage, type ReferencedImage } from "@/hive/chatImages";
-import { useChatImage } from "@/hive/chatImageStore";
+import { useChatImage } from "@/hive/imageStore";
 import { colors, radii, space } from "./theme";
 
 const THUMBNAIL_SIDE = 72;

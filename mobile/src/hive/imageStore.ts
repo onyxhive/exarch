@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, useHiveStatus } from "./connections";
@@ -8,7 +8,9 @@ import {
   imageKey,
   isCachedImageList,
   isImageAttachment,
+  logoKey,
   withImageUsed,
+  WORKSPACE_LOGO_COMMAND,
   type CachedImage,
   type ImageRef,
 } from "./chatImages";
@@ -37,41 +39,51 @@ function rememberImage(cacheKey: string, key: string, image: ImageAttachment): v
   evicted.forEach((stale) => forgetCached(storedKey(cacheKey, stale.key)));
 }
 
-function loadImage(client: HiveClient, chatId: string, ref: ImageRef): Promise<ImageAttachment> {
-  const cacheKey = cacheKeyOf(client);
-  const key = imageKey(chatId, ref);
+function loadOnce(cacheKey: string, key: string, load: () => Promise<ImageAttachment>): Promise<ImageAttachment> {
   const loadKey = storedKey(cacheKey, key);
   const pending = loadsInFlight.get(loadKey);
   if (pending) return pending;
-  const load = client
-    .call<ImageAttachment>(CHAT_IMAGE_COMMAND, { chatId, lineId: ref.lineId, index: ref.index })
+  const loading = load()
     .then((image) => {
       rememberImage(cacheKey, key, image);
       return image;
     })
     .finally(() => loadsInFlight.delete(loadKey));
-  loadsInFlight.set(loadKey, load);
-  return load;
+  loadsInFlight.set(loadKey, loading);
+  return loading;
 }
 
-export function useChatImage(client: HiveClient, chatId: string, ref: ImageRef): ImageAttachment | null {
+function useStoredImage(client: HiveClient, key: string, load: () => Promise<ImageAttachment>): ImageAttachment | null {
   const status = useHiveStatus(client);
-  const [image, setImage] = useState(() =>
-    readCached(storedKey(cacheKeyOf(client), imageKey(chatId, ref)), isImageAttachment),
-  );
-  const { lineId, index } = ref;
+  const cacheKey = cacheKeyOf(client);
+  const [stored, setStored] = useState(() => ({ key, image: readCached(storedKey(cacheKey, key), isImageAttachment) }));
+  const latestLoad = useRef(load);
+  latestLoad.current = load;
+  const image = stored.key === key ? stored.image : readCached(storedKey(cacheKey, key), isImageAttachment);
 
   useEffect(() => {
     if (image || status !== "online") return;
     let isCurrent = true;
-    loadImage(client, chatId, { lineId, index }).then(
-      (loaded) => isCurrent && setImage(loaded),
+    loadOnce(cacheKey, key, () => latestLoad.current()).then(
+      (loaded) => isCurrent && setStored({ key, image: loaded }),
       () => undefined,
     );
     return () => {
       isCurrent = false;
     };
-  }, [client, chatId, lineId, index, status, image]);
+  }, [cacheKey, key, status, image]);
 
   return image;
+}
+
+export function useChatImage(client: HiveClient, chatId: string, ref: ImageRef): ImageAttachment | null {
+  return useStoredImage(client, imageKey(chatId, ref), () =>
+    client.call<ImageAttachment>(CHAT_IMAGE_COMMAND, { chatId, lineId: ref.lineId, index: ref.index }),
+  );
+}
+
+export function useWorkspaceLogo(client: HiveClient, workspaceId: string, digest: string): ImageAttachment | null {
+  return useStoredImage(client, logoKey(digest), () =>
+    client.call<ImageAttachment>(WORKSPACE_LOGO_COMMAND, { workspaceId }),
+  );
 }

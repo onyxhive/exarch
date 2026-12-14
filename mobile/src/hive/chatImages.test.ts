@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { imageKey, isCachedImageList, isImageAttachment, isReferencedImage, withImageUsed } from "./chatImages.ts";
+import {
+  imageKey,
+  isCachedImageList,
+  isDigestedLogo,
+  isImageAttachment,
+  isReferencedImage,
+  logoKey,
+  withImageUsed,
+} from "./chatImages.ts";
 import { withRecentlyUsed } from "./recentBudget.ts";
 
 test("tells a referenced image from an inline one", () => {
@@ -13,8 +21,15 @@ test("tells a referenced image from an inline one", () => {
   assert.equal(isImageAttachment(referenced), false);
 });
 
-test("keys an image by its chat, transcript line and position", () => {
+test("keys an image by its chat, transcript line and position and a logo by its digest", () => {
   assert.equal(imageKey("c1", { lineId: "u1", index: 2 }), "c1:u1:2");
+  assert.equal(logoKey("96e3"), "logo:96e3");
+});
+
+test("tells a digested workspace logo from an inline one", () => {
+  assert.equal(isDigestedLogo({ mediaType: "image/png", logoDigest: "96e3" }), true);
+  assert.equal(isDigestedLogo({ mediaType: "image/png", dataBase64: "aGk=" }), false);
+  assert.equal(isDigestedLogo(null), false);
 });
 
 test("keeps the most recently shown images and evicts the rest", () => {
