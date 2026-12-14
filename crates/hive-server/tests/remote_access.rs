@@ -237,6 +237,36 @@ async fn lets_a_phone_check_voice_and_announces_voice_preparation() {
 }
 
 #[tokio::test]
+async fn lets_a_phone_browse_project_files_without_escaping_the_folder_or_reading_secrets() {
+    let (hive, server, token) = started_server("files", HEARTBEAT);
+    let folder = scratch_dir("files-project");
+    std::fs::create_dir_all(folder.join("src")).unwrap();
+    std::fs::write(folder.join("src/main.rs"), "fn main() {}").unwrap();
+    std::fs::write(folder.join(".env"), "TOKEN=1").unwrap();
+    let project = hive.add_project(&hive.list_workspaces().unwrap()[0].id, &folder).unwrap();
+    let target = json!({"project": project.id});
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+
+    let listing = call(&mut client, "1", "list_dir", json!({"target": target, "relPath": ""})).await;
+    let names: Vec<_> = listing["data"].as_array().unwrap().iter().map(|entry| entry["name"].clone()).collect();
+    assert_eq!(names, vec![json!("src"), json!(".env")]);
+    assert_eq!(listing["data"][1]["isSecret"], true);
+
+    let source = call(&mut client, "2", "read_file", json!({"target": target, "relPath": "src/main.rs"})).await;
+    assert_eq!(source["data"]["text"], "fn main() {}");
+    let secret = call(&mut client, "3", "read_file", json!({"target": target, "relPath": ".env"})).await;
+    assert!(secret["error"].as_str().unwrap().contains("secret-file"), "{secret}");
+    let escape = call(&mut client, "4", "read_file", json!({"target": target, "relPath": "../outside"})).await;
+    assert_eq!(escape["ok"], false);
+    let unknown = call(&mut client, "5", "list_dir", json!({"target": {"path": "/"}, "relPath": ""})).await;
+    assert!(unknown["error"].as_str().unwrap().starts_with("invalid argument `target`"), "{unknown}");
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn rotating_the_token_file_signs_out_every_phone() {
     let (hive, server, token) = started_server("rotate", QUICK_HEARTBEAT);
     let mut phone = connect(&server, &token).await;

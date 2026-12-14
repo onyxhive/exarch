@@ -20,7 +20,7 @@ use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 36] = [
+pub const REMOTE_COMMANDS: [&str; 44] = [
     "list_chats",
     "get_chat",
     "list_chats_page",
@@ -56,6 +56,14 @@ pub const REMOTE_COMMANDS: [&str; 36] = [
     "prepare_voice",
     "transcribe_audio",
     "send_voice_message",
+    "list_dir",
+    "read_file",
+    "git_status",
+    "git_file_diff",
+    "git_log",
+    "git_commit",
+    "git_push",
+    "pr_create",
     LIST_MACHINES,
 ];
 pub const NOT_ALLOWED_REMOTELY: &str = "not allowed remotely";
