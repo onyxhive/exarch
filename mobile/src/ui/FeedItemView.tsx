@@ -38,7 +38,11 @@ function Collapsible({ title, children }: { title: string; children: ReactNode }
   const [isOpen, setIsOpen] = useState(false);
   return (
     <View>
-      <Pressable onPress={() => setIsOpen(!isOpen)} accessibilityRole="button" accessibilityState={{ expanded: isOpen }}>
+      <Pressable
+        onPress={() => setIsOpen(!isOpen)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isOpen }}
+      >
         <Text style={styles.collapsibleTitle}>
           {isOpen ? "▾" : "▸"} {title}
         </Text>
