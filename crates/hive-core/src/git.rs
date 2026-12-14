@@ -355,7 +355,7 @@ fn validated_message(message: &str) -> AppResult<String> {
     Ok(message.to_string())
 }
 
-fn literal_pathspec(path: &str) -> String {
+pub fn literal_pathspec(path: &str) -> String {
     format!(":(literal){path}")
 }
 

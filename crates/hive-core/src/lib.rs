@@ -9,6 +9,7 @@ pub mod explorer;
 pub mod file_edits;
 pub mod folders;
 pub mod git;
+pub mod git_review;
 pub mod hive;
 pub mod notifier;
 pub mod phone_approvals;

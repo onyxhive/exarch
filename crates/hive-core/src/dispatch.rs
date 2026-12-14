@@ -121,6 +121,8 @@ fn route_workdirs(hive: &Hive, command: &str, args: &Value) -> Routed {
         "list_dir" => reply(hive.list_dir(&arg(args, "target")?, &text(args, "relPath")?)),
         "read_file" => read_file_reply(hive, args),
         "git_status" => reply(hive.git_status(&arg(args, "target")?)),
+        "git_file_diff" => reply(hive.git_file_diff(&arg(args, "target")?, &text(args, "file")?)),
+        "git_log" => reply(hive.git_log(&arg(args, "target")?, arg(args, "count")?)),
         "git_branches" => reply(hive.git_branches(&arg(args, "target")?)),
         "git_checkout" => reply(hive.git_checkout(&arg(args, "target")?, &text(args, "branch")?, arg(args, "force")?)),
         "git_create_branch" => reply(hive.git_create_branch(&arg(args, "target")?, &new_branch(args)?)),
@@ -266,6 +268,19 @@ mod tests {
         let listed = hive.dispatch("list_chats", &json!({})).unwrap()[0].clone();
         assert_eq!(hive.dispatch("get_chat", &json!({"chatId": chat["id"]})), Ok(listed));
         assert_eq!(hive.dispatch("get_chat", &json!({"chatId": "nope"})), Err("chat not found".into()));
+    }
+
+    #[test]
+    fn reads_project_files_but_keeps_secrets_closed_until_revealed() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        std::fs::write(folder.join(".env"), "TOKEN=1").unwrap();
+        let target = json!({"project": project.id});
+        let hidden = hive.dispatch("read_file", &json!({"target": target, "relPath": ".env"}));
+        assert!(hidden.unwrap_err().contains("secret-file"));
+        let revealed = hive.dispatch("read_file", &json!({"target": target, "relPath": ".env", "revealSecrets": true}));
+        assert_eq!(revealed.unwrap()["text"], "TOKEN=1");
+        assert_eq!(hive.dispatch("git_log", &json!({"target": target})), Ok(json!([])));
     }
 
     fn recorded_events(hive: &Hive) -> Arc<Mutex<Vec<String>>> {
