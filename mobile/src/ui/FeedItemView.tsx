@@ -1,8 +1,10 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { FeedItem, PermissionDecision, Question, RuleScope, Step } from "@desktop/types";
+import { fileEditsOf } from "@/hive/editDiff";
 import { AgentMessage } from "./AgentMarkdown";
 import { Button } from "./Button";
+import { FileEditRow } from "./DiffView";
 import { Dot } from "./Dot";
 import { Icon } from "./Icon";
 import { TextField } from "./TextField";
@@ -69,12 +71,18 @@ function StepsView({ item }: { item: ItemOf<"steps"> }) {
   const parts = [`Did ${plural(item.steps.length, "step")}`];
   if (item.files > 0) parts.push(`${plural(item.files, "file")} changed`);
   if (failedCount > 0) parts.push(`${failedCount} failed`);
+  const editedFiles = useMemo(() => fileEditsOf(item.steps), [item.steps]);
   return (
-    <Collapsible title={parts.join(", ")} isAlert={failedCount > 0}>
-      {item.steps.map((step) => (
-        <StepLine key={step.id} step={step} />
+    <View>
+      <Collapsible title={parts.join(", ")} isAlert={failedCount > 0}>
+        {item.steps.map((step) => (
+          <StepLine key={step.id} step={step} />
+        ))}
+      </Collapsible>
+      {editedFiles.map((file) => (
+        <FileEditRow key={file.path} file={file} />
       ))}
-    </Collapsible>
+    </View>
   );
 }
 

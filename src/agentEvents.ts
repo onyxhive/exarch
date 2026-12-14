@@ -1,10 +1,11 @@
-import type { ImageAttachment, PermissionDecision, Question, RuleChoice } from "./types";
+import type { ImageAttachment, PermissionDecision, Question, RuleChoice, TextEdit } from "./types";
 
 export interface ToolSummary {
   verb: string;
   detail: string;
   description: string;
   filePath: string | null;
+  edits?: TextEdit[];
 }
 
 export interface SlashCommand {

@@ -26,6 +26,8 @@ export const colors = {
   working: "#7dd3fc",
   failed: "#fca5a5",
   success: "#34d399",
+  additionBackground: "rgba(52, 211, 153, 0.12)",
+  deletionBackground: "rgba(248, 113, 113, 0.12)",
   claude: "#d97757",
 };
 

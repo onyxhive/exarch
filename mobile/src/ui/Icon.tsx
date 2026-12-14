@@ -24,6 +24,14 @@ const GLYPHS = {
     </>
   ),
   stop: <Rect x={7} y={7} width={10} height={10} rx={2} fill="currentColor" stroke="none" />,
+  file: <Path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5zM14 3v5h5" />,
+  diff: <Path d="M12 4v8M8 8h8M8 18h8" />,
+  lock: (
+    <>
+      <Rect x={5} y={11} width={14} height={10} rx={2} />
+      <Path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
   mic: <Path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3" />,
 };
 

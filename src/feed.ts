@@ -1,4 +1,4 @@
-import type { AgentEvent } from "./agentEvents";
+import type { AgentEvent, ToolSummary } from "./agentEvents";
 import { clockTime } from "./tasks";
 import type { FeedItem, ImageAttachment, PermissionDecision, RunningShell, Step } from "./types";
 
@@ -177,6 +177,10 @@ function backgroundShell(feed: ChatFeed, toolUseId: string): ChatFeed {
   return { ...feed, shells: { ...feed.shells, [toolUseId]: { ...shell, isBackground: true } } };
 }
 
+function editsOf(summary: ToolSummary): Pick<Step, "filePath" | "edits"> {
+  return summary.edits ? { filePath: summary.filePath, edits: summary.edits } : {};
+}
+
 function startTool(feed: ChatFeed, event: Extract<AgentEvent, { kind: "toolStarted" }>): ChatFeed {
   const { toolUseId, parentToolUseId, summary } = event;
   const step: Step = {
@@ -187,6 +191,7 @@ function startTool(feed: ChatFeed, event: Extract<AgentEvent, { kind: "toolStart
     isNested: parentToolUseId !== null,
     isFailed: false,
     decision: feed.decisions[toolUseId],
+    ...editsOf(summary),
   };
   const runningTools = { ...feed.runningTools, [toolUseId]: `${summary.verb} ${summary.detail}` };
   const shells = withShell(feed.shells, event);

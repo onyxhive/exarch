@@ -71,6 +71,12 @@ export interface ImageAttachment {
   name?: string;
 }
 
+export interface TextEdit {
+  oldText: string;
+  newText: string;
+  isClipped: boolean;
+}
+
 export interface Step {
   id: string;
   verb: string;
@@ -79,6 +85,8 @@ export interface Step {
   isNested: boolean;
   isFailed: boolean;
   decision?: PermissionDecision;
+  filePath?: string | null;
+  edits?: TextEdit[];
 }
 
 export interface QuestionOption {
