@@ -17,6 +17,23 @@ const MAX_LISTED_ENTRIES: usize = 5000;
 const MAX_READ_BYTES: usize = 1024 * 1024;
 const BINARY_SNIFF_BYTES: usize = 8192;
 const HIDDEN_ENTRIES: [&str; 1] = [".git"];
+const ENV_FILE_PREFIX: &str = ".env";
+const SHAREABLE_ENV_SUFFIXES: [&str; 4] = [".example", ".sample", ".template", ".dist"];
+const SECRET_EXTENSIONS: [&str; 7] = ["pem", "key", "p12", "pfx", "jks", "keystore", "ppk"];
+const SECRET_NAMES: [&str; 10] = [
+    "id_rsa",
+    "id_dsa",
+    "id_ecdsa",
+    "id_ed25519",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    ".pgpass",
+    ".git-credentials",
+    "credentials",
+];
+const SECRET_FOLDERS: [&str; 3] = [".ssh", ".aws", ".gnupg"];
+pub const SECRET_FILE: &str = "secret-file: this file may hold secrets, open it on purpose to read it";
 const IGNORE_CHECK_LIMITS: Limits =
     Limits { timeout: Duration::from_secs(5), max_output: 1024 * 1024, label: "git check-ignore" };
 
@@ -28,6 +45,7 @@ pub struct DirEntry {
     pub size: u64,
     pub modified: Option<i64>,
     pub is_ignored: bool,
+    pub is_secret: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -48,6 +66,23 @@ fn validated_relative(relative: &str) -> AppResult<&Path> {
         return Ok(path);
     }
     Err(AppError::Invalid("the path must stay inside the folder, without .. or a leading /".into()))
+}
+
+fn is_secret_name(name: &str) -> bool {
+    let lowered = name.to_lowercase();
+    if lowered.starts_with(ENV_FILE_PREFIX) {
+        return !SHAREABLE_ENV_SUFFIXES.iter().any(|suffix| lowered.ends_with(suffix));
+    }
+    let extension = Path::new(&lowered).extension().and_then(|extension| extension.to_str()).unwrap_or_default();
+    SECRET_NAMES.contains(&lowered.as_str()) || SECRET_EXTENSIONS.contains(&extension)
+}
+
+pub fn is_secret_path(path: &Path) -> bool {
+    let mut names = path.components().filter_map(|component| match component {
+        Component::Normal(name) => name.to_str(),
+        _ => None,
+    });
+    names.any(|name| SECRET_FOLDERS.contains(&name) || is_secret_name(name))
 }
 
 pub fn resolved_inside(root: &Path, relative: &str) -> AppResult<PathBuf> {
@@ -72,6 +107,7 @@ fn entry_of(entry: &std::fs::DirEntry) -> Option<DirEntry> {
     }
     let metadata = std::fs::metadata(entry.path()).or_else(|_| entry.metadata()).ok()?;
     Some(DirEntry {
+        is_secret: is_secret_name(&name),
         name,
         is_dir: metadata.is_dir(),
         size: metadata.len(),
@@ -151,6 +187,15 @@ pub fn read(root: &Path, relative: &str) -> AppResult<FileContent> {
     Ok(FileContent { is_binary: text.is_none(), text, is_truncated, size })
 }
 
+pub fn read_unless_secret(root: &Path, relative: &str) -> AppResult<FileContent> {
+    let resolved = resolved_inside(root, relative)?;
+    let inside_root = resolved.strip_prefix(root.canonicalize()?).unwrap_or(&resolved);
+    if is_secret_path(Path::new(relative)) || is_secret_path(inside_root) {
+        return Err(AppError::Invalid(SECRET_FILE.into()));
+    }
+    read(root, relative)
+}
+
 impl Hive {
     pub fn list_dir(&self, target: &GitTarget, rel_path: &str) -> AppResult<Vec<DirEntry>> {
         list(&workdir(self.db(), target)?.root, rel_path)
@@ -158,6 +203,10 @@ impl Hive {
 
     pub fn read_file(&self, target: &GitTarget, rel_path: &str) -> AppResult<FileContent> {
         read(&workdir(self.db(), target)?.root, rel_path)
+    }
+
+    pub fn read_file_unless_secret(&self, target: &GitTarget, rel_path: &str) -> AppResult<FileContent> {
+        read_unless_secret(&workdir(self.db(), target)?.root, rel_path)
     }
 }
 
@@ -229,6 +278,28 @@ mod tests {
         let big = read(&root, "big.txt").unwrap();
         assert!(big.is_truncated && !big.is_binary);
         assert_eq!(big.text.unwrap().len(), MAX_READ_BYTES - 1);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_secret_files_unless_read_on_purpose() {
+        let root = scratch_folder("secrets");
+        write(&root, ".env.local", b"TOKEN=1");
+        write(&root, ".env.example", b"TOKEN=");
+        write(&root, "certs/server.pem", b"key");
+        write(&root, ".ssh/config", b"Host x");
+        write(&root, "src/env.ts", b"export {}");
+        std::os::unix::fs::symlink(root.join(".env.local"), root.join("innocent.txt")).unwrap();
+        for secret in [".env.local", "certs/server.pem", ".ssh/config", "innocent.txt"] {
+            let refused = read_unless_secret(&root, secret).unwrap_err().to_string();
+            assert!(refused.contains(SECRET_FILE), "{secret} was not refused");
+        }
+        assert_eq!(read_unless_secret(&root, ".env.example").unwrap().text.as_deref(), Some("TOKEN="));
+        assert_eq!(read_unless_secret(&root, "src/env.ts").unwrap().text.as_deref(), Some("export {}"));
+        assert_eq!(read(&root, ".env.local").unwrap().text.as_deref(), Some("TOKEN=1"));
+        let flagged: Vec<_> = list(&root, "").unwrap().into_iter().filter(|entry| entry.is_secret).collect();
+        assert_eq!(flagged.iter().map(|entry| entry.name.as_str()).collect::<Vec<_>>(), vec![".env.local"]);
+        assert!(is_secret_path(Path::new("deploy/id_ed25519")) && !is_secret_path(Path::new("id_ed25519.pub")));
         std::fs::remove_dir_all(root).unwrap();
     }
 

@@ -107,11 +107,19 @@ fn new_branch(args: &Value) -> Result<NewBranch, String> {
     Ok(NewBranch { name: text(args, "name")?, from: arg(args, "from")?, force: arg(args, "force")? })
 }
 
+fn read_file_reply(hive: &Hive, args: &Value) -> Result<Value, String> {
+    let (target, rel_path) = (arg(args, "target")?, text(args, "relPath")?);
+    if arg::<Option<bool>>(args, "revealSecrets")?.unwrap_or(false) {
+        return reply(hive.read_file(&target, &rel_path));
+    }
+    reply(hive.read_file_unless_secret(&target, &rel_path))
+}
+
 fn route_workdirs(hive: &Hive, command: &str, args: &Value) -> Routed {
     let value = match command {
         "list_project_files" => reply(hive.list_project_files(&arg(args, "target")?)),
         "list_dir" => reply(hive.list_dir(&arg(args, "target")?, &text(args, "relPath")?)),
-        "read_file" => reply(hive.read_file(&arg(args, "target")?, &text(args, "relPath")?)),
+        "read_file" => read_file_reply(hive, args),
         "git_status" => reply(hive.git_status(&arg(args, "target")?)),
         "git_branches" => reply(hive.git_branches(&arg(args, "target")?)),
         "git_checkout" => reply(hive.git_checkout(&arg(args, "target")?, &text(args, "branch")?, arg(args, "force")?)),
