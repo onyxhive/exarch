@@ -43,3 +43,13 @@ test("knows the live events the loaded history already holds", () => {
   loaded.record([]);
   assert.equal(loaded.contains({ kind: "text", messageId: "m1", text: "ok", lineId: "a1" }), false);
 });
+
+test("never mistakes answers or interrupts for history, so every device applies them", () => {
+  const loaded = new LoadedHistory();
+  loaded.record([{ kind: "userText", text: "hi", images: [], lineId: "u1" }]);
+
+  assert.equal(loaded.contains({ kind: "userText", text: "hi", images: [], lineId: "u1" }), true);
+  assert.equal(loaded.contains({ kind: "permissionDecided", requestId: "r1", decision: "deny" }), false);
+  assert.equal(loaded.contains({ kind: "questionAnswered", requestId: "r2", answers: { "Color?": "Blue" } }), false);
+  assert.equal(loaded.contains({ kind: "interrupted" }), false);
+});

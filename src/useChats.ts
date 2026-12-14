@@ -14,12 +14,10 @@ import {
   feedFromHistory,
   reduceFeed,
   reduceLiveFeed,
-  withAnswers,
-  withDecision,
   withSentMessage,
-  withStop,
   type ChatFeed,
 } from "./feed";
+import { LoadedHistory, type LineEvent } from "./loadedHistory";
 import { titleFrom } from "./tasks";
 import type { Chat, ImageAttachment, PermissionDecision, RuleScope, TaskStatus } from "./types";
 
@@ -28,11 +26,18 @@ export interface ChatsInput {
   onStateChange: (chat: Chat, previous: TaskStatus | undefined) => void;
 }
 
+function withLiveAfter(history: LineEvent[], live: LineEvent[]): ChatFeed {
+  const loaded = new LoadedHistory();
+  loaded.record(history);
+  return live.filter((event) => !loaded.contains(event)).reduce(reduceLiveFeed, feedFromHistory(history));
+}
+
 export function useChats(input: ChatsInput) {
   const [chats, setChats] = useState<Chat[]>([]);
   const [feeds, setFeeds] = useState<Record<string, ChatFeed>>({});
   const chatsRef = useRef(chats);
   const requestedHistories = useRef(new Set<string>());
+  const liveDuringLoad = useRef(new Map<string, LineEvent[]>());
   const inputRef = useRef(input);
   chatsRef.current = chats;
   inputRef.current = input;
@@ -57,7 +62,14 @@ export function useChats(input: ChatsInput) {
     api.listChats().then(setChats, report);
     const subscriptions = [
       listen<ChatEventPayload>(CHAT_EVENT, ({ payload }) => {
-        updateFeed(payload.chatId, (feed) => reduceLiveFeed(feed, payload.event));
+        const { chatId, event } = payload;
+        const held = liveDuringLoad.current.get(chatId);
+        if (held) {
+          held.push(event);
+          return;
+        }
+        if (!requestedHistories.current.has(chatId)) return;
+        updateFeed(chatId, (feed) => reduceLiveFeed(feed, event));
       }),
       listen<Chat>(CHAT_UPDATED, ({ payload }) => {
         const previous = chatsRef.current.find((chat) => chat.id === payload.id)?.state;
@@ -70,11 +82,11 @@ export function useChats(input: ChatsInput) {
   }, []);
 
   async function send(chatId: string, text: string, attachments: ImageAttachment[]) {
-    updateFeed(chatId, (feed) => withSentMessage(feed, text, attachments));
     try {
       await api.sendMessage(chatId, text, attachments);
     } catch (error) {
-      updateFeed(chatId, (feed) => reduceFeed(feed, { kind: "processExited", message: String(error) }));
+      const unsent = (feed: ChatFeed) => withSentMessage(feed, text, attachments);
+      updateFeed(chatId, (feed) => reduceFeed(unsent(feed), { kind: "processExited", message: String(error) }));
       report(error);
     }
   }
@@ -97,7 +109,6 @@ export function useChats(input: ChatsInput) {
   async function decide(chatId: string, requestId: string, decision: PermissionDecision, suggestion?: RuleScope) {
     try {
       await api.answerPermission(chatId, requestId, decision, suggestion);
-      updateFeed(chatId, (feed) => withDecision(feed, requestId, decision));
     } catch (error) {
       report(error);
     }
@@ -106,7 +117,6 @@ export function useChats(input: ChatsInput) {
   async function answer(chatId: string, requestId: string, answers: Record<string, string>) {
     try {
       await api.answerQuestion(chatId, requestId, answers);
-      updateFeed(chatId, (feed) => withAnswers(feed, requestId, answers));
     } catch (error) {
       report(error);
     }
@@ -115,7 +125,6 @@ export function useChats(input: ChatsInput) {
   async function stop(chatId: string) {
     try {
       await api.interruptChat(chatId);
-      updateFeed(chatId, withStop);
     } catch (error) {
       report(error);
     }
@@ -124,12 +133,16 @@ export function useChats(input: ChatsInput) {
   async function loadHistory(chatId: string) {
     if (requestedHistories.current.has(chatId)) return;
     requestedHistories.current.add(chatId);
+    liveDuringLoad.current.set(chatId, []);
     try {
-      const history = feedFromHistory(await api.loadChatHistory(chatId));
-      setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: history }));
+      const history = await api.loadChatHistory(chatId);
+      const feed = withLiveAfter(history, liveDuringLoad.current.get(chatId) ?? []);
+      setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
     } catch (error) {
       requestedHistories.current.delete(chatId);
       report(error);
+    } finally {
+      liveDuringLoad.current.delete(chatId);
     }
   }
 

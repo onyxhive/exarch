@@ -1,4 +1,4 @@
-import type { ImageAttachment, Question, RuleChoice } from "./types";
+import type { ImageAttachment, PermissionDecision, Question, RuleChoice } from "./types";
 
 export interface ToolSummary {
   verb: string;
@@ -59,6 +59,9 @@ export type AgentEvent =
     }
   | { kind: "questionAsked"; requestId: string; questions: Question[] }
   | { kind: "permissionCancelled"; requestId: string }
+  | { kind: "permissionDecided"; requestId: string; decision: PermissionDecision }
+  | { kind: "questionAnswered"; requestId: string; answers: Record<string, string> }
+  | { kind: "interrupted" }
   | { kind: "turnEnded"; isError: boolean; costUsd: number | null; message: string | null }
   | { kind: "initialized"; capabilities: Capabilities }
   | { kind: "titleChanged"; title: string }

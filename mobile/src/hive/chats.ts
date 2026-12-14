@@ -11,10 +11,7 @@ import {
   feedFromHistory,
   reduceFeed,
   reduceLiveFeed,
-  withAnswers,
-  withDecision,
   withSentMessage,
-  withStop,
   type ChatFeed,
 } from "@desktop/feed";
 import type { Chat, PermissionDecision, RuleScope } from "@desktop/types";
@@ -124,35 +121,31 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     if (payload.chatId === chatId) setError(payload.message);
   });
 
-  async function perform(cmd: string, args: Record<string, unknown>, update: (feed: ChatFeed) => ChatFeed) {
+  async function perform(cmd: string, args: Record<string, unknown>) {
     try {
       await client.call(cmd, { chatId, ...args });
-      setFeed(update);
     } catch (failure) {
       setError(errorMessage(failure));
     }
   }
 
   async function send(text: string) {
-    setFeed((current) => withSentMessage(current, text, []));
     try {
       await client.call("send_message", { chatId, text, attachments: [] });
     } catch (failure) {
       const message = errorMessage(failure);
-      setFeed((current) => reduceFeed(current, { kind: "processExited", message }));
+      setFeed((current) => reduceFeed(withSentMessage(current, text, []), { kind: "processExited", message }));
       setError(message);
     }
   }
 
-  const stop = () => perform("interrupt_chat", {}, withStop);
+  const stop = () => perform("interrupt_chat", {});
 
   const decide = (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) =>
-    perform("answer_permission", { requestId, decision, suggestion }, (current) =>
-      withDecision(current, requestId, decision),
-    );
+    perform("answer_permission", { requestId, decision, suggestion });
 
   const answer = (requestId: string, answers: Record<string, string>) =>
-    perform("answer_question", { requestId, answers }, (current) => withAnswers(current, requestId, answers));
+    perform("answer_question", { requestId, answers });
 
   return { feed, error, dismissError: () => setError(null), send, stop, decide, answer, loadOlder, isLoadingOlder };
 }

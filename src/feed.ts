@@ -300,6 +300,12 @@ export function reduceFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
       ]);
     case "permissionCancelled":
       return withoutRequest(feed, event.requestId);
+    case "permissionDecided":
+      return withDecision(feed, event.requestId, event.decision);
+    case "questionAnswered":
+      return withAnswers(feed, event.requestId, event.answers);
+    case "interrupted":
+      return withStop(feed);
     case "turnEnded":
       return endTurn(feed, event.isError, event.message);
     case "processExited":
@@ -337,6 +343,7 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
 }
 
 export function reduceLiveFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
+  if (event.kind === "userText") return withSentMessage(feed, event.text, event.images ?? []);
   const reduced = reduceFeed(feed, event);
   if (event.kind === "toolStarted") return stampToolGroup(reduced, event.toolUseId);
   if (event.kind !== "text") return reduced;
@@ -355,7 +362,7 @@ export function withSentMessage(feed: ChatFeed, text: string, images: ImageAttac
   };
 }
 
-export function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDecision): ChatFeed {
+function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDecision): ChatFeed {
   const request = feed.items.find((item) => item.kind === "permission" && item.requestId === requestId);
   const remaining = withoutRequest(feed, requestId);
   if (request?.kind !== "permission" || !request.toolUseId) return remaining;
@@ -367,14 +374,14 @@ export function withDecision(feed: ChatFeed, requestId: string, decision: Permis
   };
 }
 
-export function withAnswers(feed: ChatFeed, requestId: string, answers: Record<string, string>): ChatFeed {
+function withAnswers(feed: ChatFeed, requestId: string, answers: Record<string, string>): ChatFeed {
   const text = Object.entries(answers)
     .map(([question, answer]) => `${question}\n→ ${answer}`)
     .join("\n\n");
   return replaceRequest(feed, requestId, { id: newItemId(), kind: "user", text, time: clockTime() });
 }
 
-export function withStop(feed: ChatFeed): ChatFeed {
+function withStop(feed: ChatFeed): ChatFeed {
   return withItems(feed, [...feed.items, { id: newItemId(), kind: "interrupted" }]);
 }
 
