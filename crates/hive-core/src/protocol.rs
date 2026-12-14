@@ -235,6 +235,7 @@ pub struct PermissionRequest {
     pub input: Value,
     pub suggestions: Vec<Value>,
     pub is_rule_suppressed: bool,
+    pub prompt: AgentEvent,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -915,6 +916,7 @@ impl StreamParser {
             input,
             suggestions,
             is_rule_suppressed: suppress_always_allow_rule,
+            prompt: event.clone(),
         });
         vec![event]
     }

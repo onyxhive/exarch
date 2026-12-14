@@ -255,6 +255,10 @@ function isRequest(item: FeedItem, requestId: string): boolean {
   return (item.kind === "permission" || item.kind === "question") && item.requestId === requestId;
 }
 
+function isShowingRequest(feed: ChatFeed, requestId: string): boolean {
+  return feed.items.some((item) => isRequest(item, requestId));
+}
+
 function withoutRequest(feed: ChatFeed, requestId: string): ChatFeed {
   return withItems(feed, feed.items.filter((item) => !isRequest(item, requestId)));
 }
@@ -286,8 +290,10 @@ export function reduceFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
     case "toolFinished":
       return finishTool(feed, event.toolUseId, event.isError);
     case "permissionRequested":
+      if (isShowingRequest(feed, event.requestId)) return feed;
       return withItems(feed, [...feed.items, permissionItem(event, feed)]);
     case "questionAsked":
+      if (isShowingRequest(feed, event.requestId)) return feed;
       return withItems(feed, [
         ...feed.items,
         {

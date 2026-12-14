@@ -285,6 +285,11 @@ impl AgentProcess {
         locked(&self.permissions).remove(request_id).ok_or(AppError::NotFound("permission request"))
     }
 
+    fn pending_prompts(&self) -> Vec<LineEvent> {
+        let permissions = locked(&self.permissions);
+        permissions.values().map(|request| LineEvent { event: request.prompt.clone(), line_id: None }).collect()
+    }
+
     fn send_switch(&self, switch: &LiveSwitch, before: &Chat) -> AppResult<()> {
         let request_id = new_id();
         locked(&self.pending_undos).insert(request_id.clone(), switch.undo_from(before));
@@ -644,6 +649,10 @@ impl AgentRuntime {
 
     fn running_process(&self, chat_id: &str) -> AppResult<Arc<AgentProcess>> {
         self.process(chat_id).ok_or(AppError::NotFound("running agent"))
+    }
+
+    pub(crate) fn pending_prompts(&self, chat_id: &str) -> Vec<LineEvent> {
+        self.process(chat_id).map(|process| process.pending_prompts()).unwrap_or_default()
     }
 
     fn forget(&self, chat_id: &str, process: &Arc<AgentProcess>) {
@@ -1219,6 +1228,7 @@ mod tests {
             input,
             suggestions: Vec::new(),
             is_rule_suppressed: false,
+            prompt: AgentEvent::QuestionAsked { request_id: request_id.into(), questions: Vec::new() },
         }
     }
 
@@ -1258,6 +1268,30 @@ mod tests {
             serde_json::json!({"kind": "interrupted"}),
         ];
         assert_eq!(*locked(&seen), expected);
+    }
+
+    #[test]
+    fn ends_the_newest_history_page_with_prompts_still_waiting_for_an_answer() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        let line = r#"{"type":"control_request","request_id":"b1","request":{"subtype":"can_use_tool",
+            "tool_name":"Bash","tool_use_id":"toolu_b","input":{"command":"ls"}}}"#
+            .replace('\n', "");
+        let mut parser = StreamParser::new(Source::Live);
+        let asked = parser.parse_line_events(&line);
+        for request in parser.take_permission_requests() {
+            locked(&process.permissions).insert(request.request_id.clone(), request);
+        }
+        let newest = crate::transcripts::HistoryPageQuery { chat_id: chat_id.clone(), before: None, limit: None };
+        let waiting = hive.load_chat_history_page(&newest).unwrap();
+        let denial = PermissionAnswer { request_id: "b1".into(), decision: PermissionDecision::Deny, suggestion: None };
+        hive.answer_permission(&chat_id, &denial).unwrap();
+        let settled = hive.load_chat_history_page(&newest).unwrap();
+        stop_stand_in(&process);
+        assert!(matches!(&asked[0].event, AgentEvent::PermissionRequested { request_id, .. } if request_id == "b1"));
+        assert_eq!(waiting.events, asked);
+        assert!(settled.events.is_empty(), "{:?}", settled.events);
     }
 }
 

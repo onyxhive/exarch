@@ -186,6 +186,12 @@ pub fn session_title(transcript: &Path) -> AppResult<Option<String>> {
 
 impl Hive {
     pub fn load_chat_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
+        let mut events = self.transcript_history(chat_id)?;
+        events.extend(self.runtime().pending_prompts(chat_id));
+        Ok(events)
+    }
+
+    fn transcript_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
         let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
         let Some(transcript) = find(&session_id) else {
             return Ok(Vec::new());
