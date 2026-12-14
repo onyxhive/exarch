@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, ScrollView, StyleSheet } from "react-native";
+import { Alert, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,18 +7,20 @@ import { DEFAULT_PORT } from "@/hive/client";
 import { disconnect } from "@/hive/connections";
 import { newHiveId, removeHive, saveHive, useSavedHives } from "@/hive/savedHives";
 import { Button } from "@/ui/Button";
+import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
-import { space } from "@/ui/theme";
+import { colors, space, TOUCH_TARGET, type } from "@/ui/theme";
 
 export default function HiveFormScreen() {
-  const { hiveId } = useLocalSearchParams<{ hiveId?: string }>();
-  const existing = useSavedHives().find((hive) => hive.id === hiveId);
+  const params = useLocalSearchParams<{ hiveId?: string; name?: string; address?: string; advanced?: string }>();
+  const existing = useSavedHives().find((hive) => hive.id === params.hiveId);
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
-  const [name, setName] = useState(existing?.name ?? "");
-  const [address, setAddress] = useState(existing?.address ?? "");
+  const [name, setName] = useState(existing?.name ?? params.name ?? "");
+  const [address, setAddress] = useState(existing?.address ?? params.address ?? "");
   const [token, setToken] = useState(existing?.token ?? "");
   const [isSaving, setIsSaving] = useState(false);
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(Boolean(params.advanced) || token !== "");
   const isComplete = [name, address].every((field) => field.trim() !== "");
 
   async function save() {
@@ -30,7 +32,7 @@ export default function HiveFormScreen() {
 
   function confirmRemove() {
     if (!existing) return;
-    Alert.alert(`Remove ${existing.name}?`, "The phone forgets its address and token.", [
+    Alert.alert(`Remove ${existing.name}?`, "The phone forgets this hive.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -71,18 +73,29 @@ export default function HiveFormScreen() {
           autoComplete="off"
           returnKeyType="next"
         />
-        <TextField
-          label="Token (optional)"
-          value={token}
-          onChangeText={setToken}
-          placeholder="Paste the token"
-          hint="Leave empty to sign in with Tailscale."
-          autoCapitalize="none"
-          autoCorrect={false}
-          secureTextEntry
-          autoComplete="off"
-          returnKeyType="done"
-        />
+        <Pressable
+          style={({ pressed }) => [styles.advanced, pressed && styles.pressed]}
+          onPress={() => setIsAdvancedOpen((current) => !current)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isAdvancedOpen }}
+        >
+          <Text style={styles.advancedLabel}>Advanced</Text>
+          <Icon name={isAdvancedOpen ? "chevronDown" : "chevronRight"} color={colors.mutedForeground} />
+        </Pressable>
+        {isAdvancedOpen && (
+          <TextField
+            label="Token"
+            value={token}
+            onChangeText={setToken}
+            placeholder="Paste the token"
+            hint="Only for a machine that does not recognize this phone through Tailscale. Leave empty otherwise."
+            autoCapitalize="none"
+            autoCorrect={false}
+            secureTextEntry
+            autoComplete="off"
+            returnKeyType="done"
+          />
+        )}
         <Button
           label={existing ? "Save changes" : "Add hive"}
           tone="primary"
@@ -101,4 +114,15 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   form: { gap: space.lg + space.xs, padding: space.lg },
   save: { marginTop: space.sm },
+  advanced: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: TOUCH_TARGET,
+    marginHorizontal: -space.sm,
+    paddingHorizontal: space.sm,
+    borderRadius: space.sm,
+  },
+  advancedLabel: { ...type.label, color: colors.mutedForeground, fontWeight: "500" },
+  pressed: { backgroundColor: colors.pressed },
 });

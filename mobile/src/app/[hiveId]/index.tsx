@@ -111,7 +111,7 @@ function Sessions({ hive, client }: HiveConnection) {
       <Banner
         status={status}
         error={error ?? workspaces.error}
-        onEditHive={() => router.push({ pathname: "/hive-form", params: { hiveId: hive.id } })}
+        onEditHive={() => router.push({ pathname: "/hive-form", params: { hiveId: hive.id, advanced: "open" } })}
       />
       <SectionList
         sections={sections}

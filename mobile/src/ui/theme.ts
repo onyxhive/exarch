@@ -97,5 +97,5 @@ export const HIVE_STATUS_LABEL: Record<HiveStatus, string> = {
   online: "Online",
   offline: "Offline, retrying",
   unauthorized: "Token rejected",
-  notAllowed: "Not allowed",
+  notAllowed: "Not recognized",
 };

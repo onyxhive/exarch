@@ -16,7 +16,7 @@ const STATUS_DETAIL: Record<HiveStatus, string> = {
   online: "",
   offline: "Check that the Mac is awake and on your tailnet",
   unauthorized: "Edit the hive and paste the current token",
-  notAllowed: "This hive does not let this device in. Edit the hive and add a token",
+  notAllowed: "This machine doesn't recognize your device",
 };
 
 export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
@@ -35,7 +35,7 @@ export function Banner({ status, error, onDismiss, onEditHive }: BannerProps) {
             onPress={onEditHive}
             accessibilityRole="button"
           >
-            <Text style={styles.actionLabel}>Edit hive</Text>
+            <Text style={styles.actionLabel}>{status === "notAllowed" ? "Advanced" : "Edit hive"}</Text>
           </Pressable>
         )}
       </View>
