@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Ellipsis, Folder, FolderPlus, Pencil, Plus, X } from "lucide-react";
+import { Check, ChevronsUpDown, Ellipsis, FolderPlus, Pencil, Plus } from "lucide-react";
 import type { Tag, Task, Workspace } from "../types";
 import { isWaiting } from "../status";
 import { NameField } from "./NameField";
@@ -8,6 +8,7 @@ import { cn, FOCUS_RING, ICON_BUTTON, Kbd, MENU_ITEM, MENU_POPUP, MenuLabel, Men
 import { useDismiss } from "./useDismiss";
 import { useWorkspaceDrag } from "./useWorkspaceDrag";
 import { WorkspaceMark } from "./WorkspaceMark";
+import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 import { WorkspaceSettingsDialog, type WorkspaceSettingsActions } from "./WorkspaceSettingsDialog";
 
 export interface WorkspaceActions extends WorkspaceSettingsActions {
@@ -183,25 +184,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
               {workspace.id === current.id && workspace.projects.length > 0 && (
                 <ul className="mb-1 ms-4 flex flex-col border-l border-border ps-2">
                   {workspace.projects.map((project) => (
-                    <li
-                      key={project.id}
-                      className="group/project flex h-7 min-w-0 items-center gap-2 rounded-sm px-1.5 hover:bg-accent"
-                    >
-                      <Folder className="size-3.5 shrink-0 text-muted-foreground" />
-                      <span className="shrink-0 text-xs font-medium">{project.name}</span>
-                      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={project.path}>
-                        {project.path}
-                      </span>
-                      <button
-                        type="button"
-                        className={cn(ICON_BUTTON, "size-5 opacity-0 group-hover/project:opacity-100 [&_svg]:size-3")}
-                        aria-label={`Remove ${project.name}`}
-                        title="Remove from workspace"
-                        onClick={() => actions.onRemoveProject(project.id)}
-                      >
-                        <X />
-                      </button>
-                    </li>
+                    <WorkspaceProjectRow key={project.id} project={project} onRemove={actions.onRemoveProject} />
                   ))}
                 </ul>
               )}
