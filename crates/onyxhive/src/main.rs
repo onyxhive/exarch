@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hive_core::Hive;
+use hive_core::workspaces::Project;
 use hive_server::{
     DEFAULT_PORT, HEARTBEAT, ServerOptions, TailnetNode, remote_token, rotate_remote_token, tailnet_node,
     tailscale_ipv4,
@@ -23,7 +24,9 @@ Usage:
   onyxhive token [--rotate] [--data-dir DIR]
   onyxhive workspace list [--data-dir DIR]
   onyxhive workspace add <name> [--data-dir DIR]
+  onyxhive workspace rename <workspace> <name> [--data-dir DIR]
   onyxhive project add <workspace> <path> [--data-dir DIR]
+  onyxhive project remove <project id or path> [--data-dir DIR]
 
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
 Devices signed in to Tailscale as this machine's owner connect without a token.
@@ -177,6 +180,33 @@ fn add_project(data_dir: &Path, workspace: &str, folder: &str) -> Outcome {
     Ok(())
 }
 
+fn rename_workspace(data_dir: &Path, workspace: &str, name: &str) -> Outcome {
+    let hive = Hive::open(data_dir)?;
+    hive.rename_workspace(&workspace_id(&hive, workspace)?, name)?;
+    Ok(())
+}
+
+fn project_id(hive: &Hive, wanted: &str) -> Result<String, Box<dyn Error>> {
+    let wanted_path = std::fs::canonicalize(wanted).map(|path| path.to_string_lossy().into_owned()).ok();
+    let matching: Vec<Project> = hive
+        .list_workspaces()?
+        .into_iter()
+        .flat_map(|workspace| workspace.projects)
+        .filter(|project| project.id == wanted || Some(&project.path) == wanted_path.as_ref())
+        .collect();
+    match matching.as_slice() {
+        [project] => Ok(project.id.clone()),
+        [] => Err(format!("no project has the id or path {wanted}").into()),
+        _ => Err(format!("{} workspaces hold {wanted}, pass the project id instead", matching.len()).into()),
+    }
+}
+
+fn remove_project(data_dir: &Path, project: &str) -> Outcome {
+    let hive = Hive::open(data_dir)?;
+    hive.remove_project(&project_id(&hive, project)?)?;
+    Ok(())
+}
+
 fn run(options: &Options) -> Outcome {
     let data_dir = data_dir(options)?;
     let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
@@ -185,7 +215,9 @@ fn run(options: &Options) -> Outcome {
         ["token"] => print_token(options, &data_dir),
         ["workspace", "list"] => list_workspaces(&data_dir),
         ["workspace", "add", name] => add_workspace(&data_dir, name),
+        ["workspace", "rename", workspace, name] => rename_workspace(&data_dir, workspace, name),
         ["project", "add", workspace, folder] => add_project(&data_dir, workspace, folder),
+        ["project", "remove", project] => remove_project(&data_dir, project),
         _ => Err(USAGE.into()),
     }
 }
