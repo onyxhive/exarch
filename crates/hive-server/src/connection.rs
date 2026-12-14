@@ -58,7 +58,7 @@ pub(crate) struct ServerState {
 
 enum Admission {
     Token(String),
-    Identity,
+    Identity(IpAddr),
 }
 
 enum Pulse {
@@ -93,7 +93,7 @@ async fn admission(state: &ServerState, headers: &HeaderMap, peer: IpAddr) -> Op
     if let Some(token) = token {
         return Some(Admission::Token(token));
     }
-    state.identity.admits(peer).await.then_some(Admission::Identity)
+    state.identity.admits(peer).await.then_some(Admission::Identity(peer))
 }
 
 fn presented_token(headers: &HeaderMap) -> Option<&str> {
@@ -104,15 +104,15 @@ fn is_current_token(data_dir: &Path, presented: &str) -> bool {
     stored_token(data_dir).is_some_and(|stored| tokens_match(presented, &stored))
 }
 
-fn is_revoked(data_dir: &Path, admission: &Admission) -> bool {
+async fn is_revoked(state: &ServerState, admission: &Admission) -> bool {
     match admission {
-        Admission::Token(token) => !is_current_token(data_dir, token),
-        Admission::Identity => false,
+        Admission::Token(token) => !is_current_token(&state.data_dir, token),
+        Admission::Identity(peer) => !state.identity.admits(*peer).await,
     }
 }
 
-fn pulse(state: &ServerState, admission: &Admission, last_heard: Instant) -> Pulse {
-    if is_revoked(&state.data_dir, admission) {
+async fn pulse(state: &ServerState, admission: &Admission, last_heard: Instant) -> Pulse {
+    if is_revoked(state, admission).await {
         return Pulse::Revoked;
     }
     if last_heard.elapsed() >= state.heartbeat * HEARTBEATS_BEFORE_IDLE {
@@ -152,7 +152,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                 Ok(event) => Message::Text(event),
                 Err(_) => return close(socket, RESYNC_CLOSE_CODE, RESYNC_REASON).await,
             },
-            _ = heartbeat.tick() => match pulse(&state, &admission, last_heard) {
+            _ = heartbeat.tick() => match pulse(&state, &admission, last_heard).await {
                 Pulse::Alive => Message::Ping(Bytes::new()),
                 Pulse::Silent => return,
                 Pulse::Revoked => return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await,
@@ -205,4 +205,78 @@ fn result_message(id: &str, outcome: Result<Value, String>) -> Utf8Bytes {
         Err(error) => json!({"type": "result", "id": id, "ok": false, "error": error}),
     };
     message.to_string().into()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use axum::Router;
+    use axum::routing::get;
+    use futures_util::StreamExt;
+    use tokio_tungstenite::tungstenite::Message as PhoneMessage;
+    use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+    use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+
+    use super::*;
+    use crate::identity::Tailnet;
+    use crate::identity::tests::{FakeTailnet, OWNER_WHOIS, STRANGER_WHOIS, owner_only};
+
+    type Phone = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
+
+    const QUICK_HEARTBEAT: Duration = Duration::from_millis(100);
+    const WAIT: Duration = Duration::from_secs(10);
+    const LOOPBACK: &str = "127.0.0.1:0";
+    const HELLO: &str = r#"{"type":"hello"}"#;
+
+    async fn served_on_loopback(state: ServerState) -> SocketAddr {
+        let listener = tokio::net::TcpListener::bind(LOOPBACK).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new().route("/ws", get(upgrade)).with_state(state);
+        tokio::spawn(
+            async move { axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await },
+        );
+        address
+    }
+
+    async fn next_message(phone: &mut Phone) -> PhoneMessage {
+        time::timeout(WAIT, phone.next()).await.expect("server went quiet").expect("socket ended").unwrap()
+    }
+
+    async fn next_close_code(phone: &mut Phone) -> CloseCode {
+        let closed = async {
+            loop {
+                match next_message(phone).await {
+                    PhoneMessage::Close(Some(frame)) => return frame.code,
+                    PhoneMessage::Ping(_) => continue,
+                    other => panic!("expected a close frame, got {other:?}"),
+                }
+            }
+        };
+        time::timeout(WAIT, closed).await.expect("server kept the phone signed in")
+    }
+
+    #[tokio::test]
+    async fn an_identity_session_is_signed_out_once_tailscale_stops_vouching_for_it() {
+        let folder = std::env::temp_dir().join(format!("hive-server-identity-recheck-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let hive = Hive::open(&folder).unwrap();
+        let tailnet = FakeTailnet::answering(Some(OWNER_WHOIS));
+        let identity =
+            IdentityGate::with_tailnet(owner_only(), Arc::clone(&tailnet) as Arc<dyn Tailnet>, Duration::ZERO);
+        let (events, _) = broadcast::channel(1);
+        let hello = Utf8Bytes::from_static(HELLO);
+        let state =
+            ServerState { hive: hive.clone(), data_dir: folder, hello, events, heartbeat: QUICK_HEARTBEAT, identity };
+        let address = served_on_loopback(state).await;
+
+        let (mut phone, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws")).await.unwrap();
+        assert_eq!(next_message(&mut phone).await, PhoneMessage::text(HELLO));
+        assert!(matches!(next_message(&mut phone).await, PhoneMessage::Ping(_)));
+
+        tailnet.answer(Some(STRANGER_WHOIS));
+        assert_eq!(next_close_code(&mut phone).await, CloseCode::from(UNAUTHORIZED_CLOSE_CODE));
+
+        hive.shutdown();
+    }
 }

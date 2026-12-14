@@ -35,7 +35,7 @@ systemctl --user enable --now onyxhive
 sudo loginctl enable-linger "$USER"
 ```
 
-Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every paired phone within 30 seconds, even while `serve` is running. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
+Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every phone that uses the token within 30 seconds, even while `serve` is running. Phones signed in through Tailscale stay connected. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
 
 ## Phone app
 
@@ -46,7 +46,7 @@ The Expo app in `mobile/` pairs with a hive by its machine name. Type the name, 
 
 After the first hive answers, the phone asks it for the tailnet's machines and adds every other hive it finds on its own; machines without a hive sit under **Other machines**.
 
-The phone must be on the same tailnet and signed in to Tailscale as an allowed login. Leave the token empty for that. A device outside your account needs a token, under **Advanced** in the hive form, from **Settings > Remote access** or `onyxhive token`; rotating it disconnects every phone that uses it until it is paired again.
+The phone must be on the same tailnet and signed in to Tailscale as an allowed login. Leave the token empty for that. The hive keeps checking while the phone is connected and signs it out within about 90 seconds if its login is no longer allowed or the device gets tagged. Connections from the hive machine itself always need the token. A device outside your account needs a token, under **Advanced** in the hive form, from **Settings > Remote access** or `onyxhive token`; rotating it disconnects every phone that uses it until it is paired again.
 
 ## Development
 
