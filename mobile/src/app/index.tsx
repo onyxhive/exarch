@@ -4,6 +4,7 @@ import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { clientFor, useHiveStatus } from "@/hive/connections";
 import { isSameMachine, machineStateOf, type MachineState, type TailnetMachine } from "@/hive/discovery";
+import { MIN_MACHINES } from "@/hive/fanOut";
 import { connectFirstHive, refreshMachines, useDiscovery } from "@/hive/machines";
 import { useSavedHives, type SavedHive } from "@/hive/savedHives";
 import { Button, IconButton } from "@/ui/Button";
@@ -133,6 +134,23 @@ function OtherMachines({ machines }: { machines: OtherMachine[] }) {
   );
 }
 
+function RunOnSeveralRow() {
+  return (
+    <Pressable
+      style={({ pressed }) => [styles.sectionToggle, pressed && styles.pressed]}
+      onPress={() => router.push("/runs")}
+      accessibilityRole="button"
+      accessibilityHint="Sends one prompt to several machines and follows each"
+    >
+      <Icon name="layers" color={colors.foreground} />
+      <Text style={styles.sectionTitle}>Run on several machines</Text>
+      <View style={styles.toggleIcon}>
+        <Icon name="chevronRight" color={colors.mutedForeground} />
+      </View>
+    </Pressable>
+  );
+}
+
 function FirstHive() {
   const [address, setAddress] = useState("");
   const [isConnecting, setIsConnecting] = useState(false);
@@ -233,6 +251,7 @@ export default function HivesScreen() {
         {needsToken.map((machine) => (
           <NeedsTokenRow key={machine.dnsName} machine={machine} />
         ))}
+        {hives.length >= MIN_MACHINES && <RunOnSeveralRow />}
         <OtherMachines machines={others} />
       </ScrollView>
     </>
