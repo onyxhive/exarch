@@ -21,6 +21,7 @@ function fakeHive(token = "secret") {
   const client = new HiveClient({
     address: "100.64.0.1",
     token,
+    random: () => 0,
     openSocket: (url, token, handlers) => {
       const socket: FakeSocket = { url, token, sent: [], handlers, isClosed: false };
       sockets.push(socket);
@@ -46,7 +47,14 @@ test("socketUrlOf fills scheme, default port and path", () => {
 });
 
 test("reconnect delay backs off and caps", () => {
-  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 40].map(reconnectDelayMs), [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  const ceilings = [0, 1, 2, 3, 4, 5, 6, 40].map((attempt) => reconnectDelayMs(attempt, () => 0));
+  assert.deepEqual(ceilings, [500, 1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+});
+
+test("reconnect delay spreads phones over the back half of each step", () => {
+  assert.equal(reconnectDelayMs(5, () => 1), 7500);
+  assert.equal(reconnectDelayMs(5, () => 0.5), 11250);
+  assert.equal(reconnectDelayMs(0, () => 0.999), 250);
 });
 
 test("calls resolve and reject by matching result id", async () => {
@@ -143,27 +151,27 @@ test("reconnects with backoff, resets after hello, and stops on 4401", () => {
   }
 });
 
-test("reconnectNow skips the backoff while offline but not after 4401 or while online", () => {
+test("resume skips the backoff while offline but not after 4401 or while online", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const hive = fakeHive();
     hive.client.start();
     hive.greet();
-    hive.client.reconnectNow();
+    hive.client.resume();
     assert.equal(hive.sockets.length, 1);
 
     hive.latest().handlers.onClose(1006);
     mock.timers.tick(500);
     hive.latest().handlers.onClose(1006);
     assert.equal(hive.sockets.length, 2);
-    hive.client.reconnectNow();
+    hive.client.resume();
     assert.equal(hive.sockets.length, 3);
     assert.equal(hive.client.currentStatus(), "connecting");
     mock.timers.tick(20000);
     assert.equal(hive.sockets.length, 3);
 
     hive.latest().handlers.onClose(4401);
-    hive.client.reconnectNow();
+    hive.client.resume();
     mock.timers.tick(20000);
     assert.equal(hive.sockets.length, 3);
     assert.equal(hive.client.currentStatus(), "unauthorized");
@@ -212,7 +220,7 @@ test("announces watched chats on every hello and whenever the set changes", () =
 
   stopSecond();
   hive.latest().handlers.onClose(1006);
-  hive.client.reconnectNow();
+  hive.client.resume();
   hive.greet();
   assert.deepEqual(watchCalls(hive.latest()), [{ chatIds: [] }]);
   hive.client.stop();
@@ -241,4 +249,36 @@ test("a hive without watch support still works because the refusal is ignored", 
   const listCall = hive.latest().sent[1];
   hive.push({ type: "result", id: listCall.id, ok: true, data: [] });
   assert.deepEqual(await chats, []);
+});
+
+test("suspend closes the socket without retrying and resume reconnects at once", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const hive = fakeHive();
+    hive.client.start();
+    hive.greet();
+    const pending = hive.client.call("list_chats");
+    hive.client.suspend();
+    await assert.rejects(pending, /closed/);
+    assert.equal(hive.sockets[0].isClosed, true);
+    assert.equal(hive.client.currentStatus(), "offline");
+    mock.timers.tick(60000);
+    assert.equal(hive.sockets.length, 1);
+
+    hive.client.resume();
+    assert.equal(hive.sockets.length, 2);
+    assert.equal(hive.client.currentStatus(), "connecting");
+    hive.client.resume();
+    assert.equal(hive.sockets.length, 2);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("suspend and resume leave a stopped client stopped", () => {
+  const hive = fakeHive();
+  hive.client.suspend();
+  hive.client.resume();
+  assert.equal(hive.sockets.length, 0);
+  assert.equal(hive.client.currentStatus(), "offline");
 });

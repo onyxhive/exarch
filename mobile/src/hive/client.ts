@@ -21,6 +21,7 @@ export interface HiveClientOptions {
   address: string;
   token: string;
   openSocket?: SocketOpener;
+  random?: () => number;
 }
 
 type ServerMessage =
@@ -47,13 +48,15 @@ export const UNAUTHORIZED_CLOSE_CODE = 4401;
 const SOCKET_PATH = "/ws";
 const WATCH_CHATS_COMMAND = "watch_chats";
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
+const MAX_JITTER_SHARE = 0.5;
 const OFFLINE_MESSAGE = "The hive is not connected";
 const DISCONNECTED_MESSAGE = "The hive connection closed";
 const SCHEME_PATTERN = /^(wss?):\/\//;
 const PORT_PATTERN = /:\d+$/;
 
-export function reconnectDelayMs(attempt: number): number {
-  return RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+export function reconnectDelayMs(attempt: number, random: () => number = Math.random): number {
+  const ceiling = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+  return Math.round(ceiling * (1 - MAX_JITTER_SHARE * random()));
 }
 
 export function socketUrlOf(address: string): string {
@@ -113,6 +116,7 @@ export class HiveClient {
   private readonly url: string;
   private readonly token: string;
   private readonly openSocket: SocketOpener;
+  private readonly random: () => number;
   private readonly pending = new Map<string, PendingCall>();
   private readonly eventListeners = new Map<string, Set<EventListener>>();
   private readonly statusListeners = new Set<() => void>();
@@ -130,6 +134,7 @@ export class HiveClient {
     this.url = socketUrlOf(options.address);
     this.token = options.token;
     this.openSocket = options.openSocket ?? openWebSocket;
+    this.random = options.random ?? Math.random;
   }
 
   start(): void {
@@ -145,10 +150,16 @@ export class HiveClient {
     this.setStatus("offline");
   }
 
-  reconnectNow(): void {
-    if (!this.retryTimer) return;
-    clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+  suspend(): void {
+    if (!this.isRunning) return;
+    this.disconnect();
+    this.setStatus("offline");
+  }
+
+  resume(): void {
+    if (!this.isRunning || this.socket) return;
+    this.disconnect();
+    this.attempt = 0;
     this.open();
   }
 
@@ -268,7 +279,7 @@ export class HiveClient {
   }
 
   private scheduleReconnect(): void {
-    const delay = reconnectDelayMs(this.attempt);
+    const delay = reconnectDelayMs(this.attempt, this.random);
     this.attempt += 1;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;

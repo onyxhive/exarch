@@ -21,7 +21,8 @@ const cacheKeysByClient = new WeakMap<HiveClient, string>();
 let openedConnectionCount = 0;
 
 AppState.addEventListener("change", (state) => {
-  if (state === "active") connections.forEach(({ client }) => client.reconnectNow());
+  if (state === "active") connections.forEach(({ client }) => client.resume());
+  if (state === "background") connections.forEach(({ client }) => client.suspend());
 });
 
 function connectionKey(hive: SavedHive): string {
