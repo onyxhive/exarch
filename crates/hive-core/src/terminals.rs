@@ -22,7 +22,7 @@ const AGENT_SESSION_PREFIX: &str = "CLAUDE_CODE_";
 const TERMINAL_TYPE: &str = "xterm-256color";
 const BATCH_WINDOW: Duration = Duration::from_millis(16);
 const READ_CHUNK_BYTES: usize = 16 * 1024;
-const MAX_WRITE_BYTES: usize = 64 * 1024;
+pub const MAX_WRITE_BYTES: usize = 64 * 1024;
 const MAX_DIMENSION: u16 = 1000;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -45,7 +45,8 @@ pub enum TerminalEvent {
     Exited(TerminalExited),
 }
 
-type Sink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
+pub type TerminalSink = Arc<dyn Fn(TerminalEvent) + Send + Sync>;
+type SharedWriter = Arc<Mutex<Box<dyn Write + Send>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GridSize {
@@ -62,7 +63,7 @@ pub struct TerminalLaunch {
 
 struct Session {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    writer: SharedWriter,
     killer: Box<dyn ChildKiller + Send + Sync>,
     process_group: Option<u32>,
 }
@@ -87,12 +88,19 @@ fn terminal_error(error: impl std::fmt::Display) -> AppError {
     AppError::Terminal(error.to_string())
 }
 
-fn validated_size(cols: u16, rows: u16) -> AppResult<GridSize> {
+pub fn validated_size(cols: u16, rows: u16) -> AppResult<GridSize> {
     let is_valid = (1..=MAX_DIMENSION).contains(&cols) && (1..=MAX_DIMENSION).contains(&rows);
     if !is_valid {
         return Err(AppError::Invalid(format!("terminal size must be 1 to {MAX_DIMENSION} columns and rows")));
     }
     Ok(GridSize { cols, rows })
+}
+
+fn existing_folder(path: PathBuf) -> AppResult<PathBuf> {
+    if !path.is_dir() {
+        return Err(AppError::Invalid(format!("{} is not an existing folder", path.display())));
+    }
+    Ok(path)
 }
 
 fn pty_size(size: GridSize) -> PtySize {
@@ -160,7 +168,7 @@ fn collect_batch(chunks: &Receiver<Vec<u8>>, pending: &mut Vec<u8>) -> bool {
     }
 }
 
-fn emit_output(sink: &Sink, terminal_id: &str, bytes: &[u8]) {
+fn emit_output(sink: &TerminalSink, terminal_id: &str, bytes: &[u8]) {
     if bytes.is_empty() {
         return;
     }
@@ -168,7 +176,7 @@ fn emit_output(sink: &Sink, terminal_id: &str, bytes: &[u8]) {
     sink(TerminalEvent::Output(TerminalOutput { terminal_id: terminal_id.to_string(), data }));
 }
 
-fn stream_output(chunks: Receiver<Vec<u8>>, terminal_id: &str, sink: &Sink) {
+fn stream_output(chunks: Receiver<Vec<u8>>, terminal_id: &str, sink: &TerminalSink) {
     let mut pending = Vec::new();
     loop {
         let is_open = collect_batch(&chunks, &mut pending);
@@ -182,12 +190,12 @@ fn stream_output(chunks: Receiver<Vec<u8>>, terminal_id: &str, sink: &Sink) {
 }
 
 impl Terminals {
-    pub fn open(&self, launch: TerminalLaunch, sink: Sink) -> AppResult<String> {
+    pub fn open(&self, launch: TerminalLaunch, sink: TerminalSink) -> AppResult<String> {
         let pair = native_pty_system().openpty(pty_size(launch.size)).map_err(terminal_error)?;
         let mut child = pair.slave.spawn_command(command_for(&launch)).map_err(terminal_error)?;
         drop(pair.slave);
         let reader = pair.master.try_clone_reader().map_err(terminal_error)?;
-        let writer = pair.master.take_writer().map_err(terminal_error)?;
+        let writer = Arc::new(Mutex::new(pair.master.take_writer().map_err(terminal_error)?));
         let terminal_id = new_id();
         let session =
             Session { master: pair.master, writer, killer: child.clone_killer(), process_group: child.process_id() };
@@ -206,10 +214,10 @@ impl Terminals {
         if data.len() > MAX_WRITE_BYTES {
             return Err(AppError::Invalid(format!("terminal input is capped at {MAX_WRITE_BYTES} bytes")));
         }
-        let mut sessions = locked(&self.0);
-        let session = sessions.get_mut(terminal_id).ok_or(AppError::NotFound("terminal"))?;
-        session.writer.write_all(data.as_bytes())?;
-        session.writer.flush()?;
+        let writer = Arc::clone(&locked(&self.0).get(terminal_id).ok_or(AppError::NotFound("terminal"))?.writer);
+        let mut writer = locked(&writer);
+        writer.write_all(data.as_bytes())?;
+        writer.flush()?;
         Ok(())
     }
 
@@ -231,7 +239,7 @@ impl Terminals {
     }
 }
 
-fn emit_to(hive: Hive) -> Sink {
+fn emit_to(hive: Hive) -> TerminalSink {
     Arc::new(move |event| match event {
         TerminalEvent::Output(output) => hive.emit(TERMINAL_OUTPUT, &output),
         TerminalEvent::Exited(exited) => hive.emit(TERMINAL_EXITED, &exited),
@@ -240,13 +248,17 @@ fn emit_to(hive: Hive) -> Sink {
 
 impl Hive {
     pub fn terminal_open(&self, target: &GitTarget, cols: u16, rows: u16) -> AppResult<String> {
+        self.terminal_open_streaming(target, validated_size(cols, rows)?, emit_to(self.clone()))
+    }
+
+    pub fn terminal_open_streaming(&self, target: &GitTarget, size: GridSize, sink: TerminalSink) -> AppResult<String> {
         let launch = TerminalLaunch {
             program: login_shell(),
             arguments: vec!["-l".into()],
-            cwd: workdir(self.db(), target)?.root,
-            size: validated_size(cols, rows)?,
+            cwd: existing_folder(workdir(self.db(), target)?.root)?,
+            size,
         };
-        self.terminals().open(launch, emit_to(self.clone()))
+        self.terminals().open(launch, sink)
     }
 
     pub fn terminal_write(&self, terminal_id: &str, data: &str) -> AppResult<()> {
@@ -272,7 +284,7 @@ mod tests {
     const WAIT: Duration = Duration::from_secs(10);
     const SIZE: GridSize = GridSize { cols: 80, rows: 24 };
 
-    fn collecting() -> (Sink, Receiver<TerminalEvent>) {
+    fn collecting() -> (TerminalSink, Receiver<TerminalEvent>) {
         let (sender, receiver) = mpsc::channel();
         let sender = Mutex::new(sender);
         (Arc::new(move |event| drop(locked(&sender).send(event))), receiver)
@@ -332,6 +344,13 @@ mod tests {
         assert!(validated_size(80, MAX_DIMENSION + 1).is_err());
         terminals.close_all();
         assert!(exit_of(&receiver).is_some());
+    }
+
+    #[test]
+    fn opens_only_in_an_existing_folder() {
+        assert!(existing_folder(std::env::temp_dir()).is_ok());
+        assert!(existing_folder(std::env::temp_dir().join("onyx-hive-missing-terminal-folder")).is_err());
+        assert!(existing_folder(PathBuf::from("/etc/hosts")).is_err());
     }
 
     #[test]
