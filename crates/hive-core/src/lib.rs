@@ -21,7 +21,6 @@ pub mod project_rules;
 pub mod protocol;
 pub mod prs;
 pub mod runtime;
-pub mod schedule_timing;
 pub mod scripts;
 pub mod search_index;
 pub mod secrets;
