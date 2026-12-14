@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod chats;
 pub mod db;
+pub mod dispatch;
 pub mod error;
 pub mod events;
 pub mod explorer;

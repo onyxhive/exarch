@@ -1,0 +1,220 @@
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::error::AppResult;
+use crate::git::NewBranch;
+use crate::hive::Hive;
+use crate::runtime::PermissionAnswer;
+
+type Routed = Result<Option<Value>, String>;
+type Route = fn(&Hive, &str, &Value) -> Routed;
+
+const ROUTES: [Route; 5] = [route_library, route_chats, route_workdirs, route_pull_requests, route_processes];
+
+fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
+    let value = args.get(key).cloned().unwrap_or(Value::Null);
+    serde_json::from_value(value).map_err(|error| format!("invalid argument `{key}`: {error}"))
+}
+
+fn text(args: &Value, key: &str) -> Result<String, String> {
+    arg(args, key)
+}
+
+fn reply<T: Serialize>(outcome: AppResult<T>) -> Result<Value, String> {
+    let value = outcome.map_err(|error| error.to_string())?;
+    serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+fn route_library(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "list_workspaces" => reply(hive.list_workspaces()),
+        "create_workspace" => reply(hive.create_workspace(&text(args, "name")?)),
+        "rename_workspace" => reply(hive.rename_workspace(&text(args, "workspaceId")?, &text(args, "name")?)),
+        "reorder_workspaces" => reply(hive.reorder_workspaces(&arg::<Vec<String>>(args, "workspaceIds")?)),
+        "set_workspace_logo" => {
+            reply(hive.set_workspace_logo(&text(args, "workspaceId")?, arg::<Option<_>>(args, "logo")?.as_ref()))
+        }
+        "remove_project" => reply(hive.remove_project(&text(args, "projectId")?)),
+        "list_tags" => reply(hive.list_tags()),
+        "create_tag" => reply(hive.create_tag(&text(args, "name")?, arg(args, "color")?)),
+        "set_tag_color" => reply(hive.set_tag_color(&text(args, "tagId")?, arg(args, "color")?)),
+        "attach_tag" => reply(hive.attach_tag(&text(args, "workspaceId")?, &text(args, "tagId")?)),
+        "detach_tag" => reply(hive.detach_tag(&text(args, "workspaceId")?, &text(args, "tagId")?)),
+        "get_settings" => reply(hive.get_settings()),
+        "set_setting" => reply(hive.set_setting(&text(args, "key")?, &text(args, "value")?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn permission_answer(args: &Value) -> Result<PermissionAnswer, String> {
+    Ok(PermissionAnswer {
+        request_id: text(args, "requestId")?,
+        decision: arg(args, "decision")?,
+        suggestion: arg(args, "suggestion")?,
+    })
+}
+
+fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "list_chats" => reply(hive.list_chats()),
+        "create_chat" => reply(hive.create_chat(arg(args, "draft")?)),
+        "set_chat_state" => reply(hive.set_chat_state(&text(args, "chatId")?, arg(args, "state")?)),
+        "remove_chat_worktree" => reply(hive.remove_chat_worktree(&text(args, "chatId")?)),
+        "send_message" => {
+            reply(hive.send_message(&text(args, "chatId")?, &text(args, "text")?, arg(args, "attachments")?))
+        }
+        "interrupt_chat" => reply(hive.interrupt_chat(&text(args, "chatId")?)),
+        "update_chat_options" => reply(hive.update_chat_options(&text(args, "chatId")?, &arg(args, "options")?)),
+        "answer_permission" => reply(hive.answer_permission(&text(args, "chatId")?, &permission_answer(args)?)),
+        "answer_question" => {
+            reply(hive.answer_question(&text(args, "chatId")?, &text(args, "requestId")?, &arg(args, "answers")?))
+        }
+        "discover_capabilities" => {
+            reply(hive.discover_capabilities(arg(args, "command")?, &text(args, "projectId")?, arg(args, "model")?))
+        }
+        "plan_usage" => reply(hive.plan_usage(arg(args, "command")?)),
+        "refresh_plan_usage" => reply(hive.refresh_plan_usage(arg(args, "command")?)),
+        "load_chat_history" => reply(hive.load_chat_history(&text(args, "chatId")?)),
+        "list_subagents" => reply(hive.list_subagents(&text(args, "chatId")?)),
+        "list_session_worktrees" => reply(hive.list_session_worktrees(&text(args, "chatId")?)),
+        "session_worktree_diff" => reply(hive.session_worktree_diff(
+            &text(args, "chatId")?,
+            &text(args, "worktreePath")?,
+            arg::<Option<String>>(args, "file")?.as_deref(),
+        )),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn new_branch(args: &Value) -> Result<NewBranch, String> {
+    Ok(NewBranch { name: text(args, "name")?, from: arg(args, "from")?, force: arg(args, "force")? })
+}
+
+fn route_workdirs(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "list_project_files" => reply(hive.list_project_files(&arg(args, "target")?)),
+        "list_dir" => reply(hive.list_dir(&arg(args, "target")?, &text(args, "relPath")?)),
+        "read_file" => reply(hive.read_file(&arg(args, "target")?, &text(args, "relPath")?)),
+        "git_status" => reply(hive.git_status(&arg(args, "target")?)),
+        "git_branches" => reply(hive.git_branches(&arg(args, "target")?)),
+        "git_checkout" => reply(hive.git_checkout(&arg(args, "target")?, &text(args, "branch")?, arg(args, "force")?)),
+        "git_create_branch" => reply(hive.git_create_branch(&arg(args, "target")?, &new_branch(args)?)),
+        "git_commit" => reply(hive.git_commit(&arg(args, "target")?, &text(args, "message")?, arg(args, "files")?)),
+        "git_push" => reply(hive.git_push(&arg(args, "target")?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn route_pull_requests(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "pr_list" => reply(hive.pr_list(&text(args, "projectId")?, arg(args, "state")?, arg(args, "author")?)),
+        "pr_view" => reply(hive.pr_view(&text(args, "projectId")?, arg(args, "number")?)),
+        "pr_for_branch" => reply(hive.pr_for_branch(&text(args, "projectId")?, &text(args, "branch")?)),
+        "pr_checks" => reply(hive.pr_checks(&text(args, "projectId")?, arg(args, "number")?)),
+        "pr_diff" => reply(hive.pr_diff(&text(args, "projectId")?, arg(args, "number")?)),
+        "pr_create" => reply(hive.pr_create(&arg(args, "target")?, arg(args, "draft")?)),
+        "pr_merge" => reply(hive.pr_merge(&text(args, "projectId")?, arg(args, "number")?, arg(args, "method")?)),
+        "pr_projects_for_repository" => {
+            reply(hive.pr_projects_for_repository(&text(args, "owner")?, &text(args, "name")?))
+        }
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn route_processes(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "list_scripts" => reply(hive.list_scripts(&text(args, "projectId")?)),
+        "add_script" => {
+            reply(hive.add_script(&text(args, "projectId")?, &text(args, "name")?, &text(args, "command")?))
+        }
+        "remove_script" => reply(hive.remove_script(&text(args, "scriptId")?)),
+        "run_script" => reply(hive.run_script(&text(args, "scriptId")?)),
+        "stop_script" => reply(hive.stop_script(&text(args, "runId")?)),
+        "terminal_open" => reply(hive.terminal_open(&arg(args, "target")?, arg(args, "cols")?, arg(args, "rows")?)),
+        "terminal_write" => reply(hive.terminal_write(&text(args, "terminalId")?, &text(args, "data")?)),
+        "terminal_resize" => {
+            reply(hive.terminal_resize(&text(args, "terminalId")?, arg(args, "cols")?, arg(args, "rows")?))
+        }
+        "terminal_close" => reply(hive.terminal_close(&text(args, "terminalId")?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+impl Hive {
+    pub fn dispatch(&self, command: &str, args: &Value) -> Result<Value, String> {
+        for route in ROUTES {
+            if let Some(value) = route(self, command, args)? {
+                return Ok(value);
+            }
+        }
+        Err(format!("unknown command: {command}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use serde_json::json;
+
+    use super::*;
+    use crate::chats::Chat;
+    use crate::runtime::CHAT_UPDATED;
+
+    fn scratch_hive() -> (Hive, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("onyx-hive-dispatch-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        (Hive::in_memory(&folder).unwrap(), folder)
+    }
+
+    fn first_workspace_id(hive: &Hive) -> String {
+        hive.dispatch("list_workspaces", &json!({})).unwrap()[0]["id"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn answers_commands_with_the_same_json_the_desktop_receives() {
+        let (hive, _) = scratch_hive();
+        let created = hive.dispatch("create_workspace", &json!({"name": "Work"})).unwrap();
+        assert_eq!(created, serde_json::to_value(hive.list_workspaces().unwrap()[1].clone()).unwrap());
+        let renamed = hive.dispatch("rename_workspace", &json!({"workspaceId": created["id"], "name": "Ops"}));
+        assert_eq!(renamed, Ok(Value::Null));
+        assert_eq!(hive.dispatch("list_workspaces", &json!({})).unwrap()[1]["name"], "Ops");
+    }
+
+    #[test]
+    fn rejects_unknown_commands_missing_arguments_and_failed_lookups() {
+        let (hive, _) = scratch_hive();
+        assert_eq!(hive.dispatch("reveal_project", &json!({})), Err("unknown command: reveal_project".into()));
+        let missing = hive.dispatch("create_workspace", &json!({})).unwrap_err();
+        assert!(missing.starts_with("invalid argument `name`"), "{missing}");
+        let unknown_chat = hive.dispatch("set_chat_state", &json!({"chatId": "nope", "state": "done"}));
+        assert_eq!(unknown_chat, Err("chat not found".into()));
+    }
+
+    #[test]
+    fn publishes_chat_updates_to_subscribers_with_the_chat_as_payload() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        hive.events().subscribe(move |event| sink.lock().unwrap().push(serde_json::to_string(event).unwrap()));
+        let options = json!({"command": "claude", "model": "opus", "effort": "", "permissionMode": "plan",
+            "fastMode": false, "ultracode": false});
+        let updated = hive.dispatch("update_chat_options", &json!({"chatId": chat["id"], "options": options})).unwrap();
+        let expected: Chat = crate::chats::chat(&hive.db().connection(), chat["id"].as_str().unwrap()).unwrap();
+        assert_eq!(updated["model"], "opus");
+        assert_eq!(
+            *seen.lock().unwrap(),
+            vec![format!(r#"{{"name":"{CHAT_UPDATED}","payload":{}}}"#, serde_json::to_string(&expected).unwrap())]
+        );
+    }
+}
