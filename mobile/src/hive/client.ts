@@ -1,0 +1,237 @@
+export interface HiveIdentity {
+  name: string;
+  version: string;
+}
+
+export type HiveStatus = "connecting" | "online" | "offline" | "unauthorized";
+
+export interface SocketHandlers {
+  onMessage: (text: string) => void;
+  onClose: (code: number) => void;
+}
+
+export interface HiveSocket {
+  send: (text: string) => void;
+  close: () => void;
+}
+
+export type SocketOpener = (url: string, token: string, handlers: SocketHandlers) => HiveSocket;
+
+export interface HiveClientOptions {
+  address: string;
+  token: string;
+  openSocket?: SocketOpener;
+}
+
+type ServerMessage =
+  | { type: "hello"; hive: HiveIdentity }
+  | { type: "result"; id: string; ok: true; data: unknown }
+  | { type: "result"; id: string; ok: false; error: string }
+  | { type: "event"; name: string; payload: unknown };
+
+interface PendingCall {
+  resolve: (data: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+type EventListener = (payload: unknown) => void;
+
+type HeaderWebSocket = new (
+  url: string,
+  protocols: undefined,
+  options: { headers: Record<string, string> },
+) => WebSocket;
+
+export const DEFAULT_PORT = 7878;
+export const UNAUTHORIZED_CLOSE_CODE = 4401;
+const SOCKET_PATH = "/ws";
+const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
+const OFFLINE_MESSAGE = "The hive is not connected";
+const DISCONNECTED_MESSAGE = "The hive connection closed";
+const SCHEME_PATTERN = /^(wss?):\/\//;
+const PORT_PATTERN = /:\d+$/;
+
+export function reconnectDelayMs(attempt: number): number {
+  return RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+}
+
+export function socketUrlOf(address: string): string {
+  const trimmed = address.trim().replace(/\/+$/, "");
+  const scheme = trimmed.match(SCHEME_PATTERN)?.[1] ?? "ws";
+  const rest = trimmed.replace(SCHEME_PATTERN, "");
+  const slash = rest.indexOf("/");
+  const host = slash === -1 ? rest : rest.slice(0, slash);
+  const path = slash === -1 ? SOCKET_PATH : rest.slice(slash);
+  const needsDefaultPort = scheme === "ws" && !PORT_PATTERN.test(host);
+  return `${scheme}://${needsDefaultPort ? `${host}:${DEFAULT_PORT}` : host}${path}`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isServerMessage(value: unknown): value is ServerMessage {
+  if (!isRecord(value)) return false;
+  if (value.type === "hello") return isRecord(value.hive) && typeof value.hive.name === "string";
+  if (value.type === "result") return typeof value.id === "string" && typeof value.ok === "boolean";
+  return value.type === "event" && typeof value.name === "string";
+}
+
+function parseServerMessage(text: string): ServerMessage | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return isServerMessage(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export const openWebSocket: SocketOpener = (url, token, handlers) => {
+  const AuthorizedWebSocket = WebSocket as unknown as HeaderWebSocket;
+  const socket = new AuthorizedWebSocket(url, undefined, { headers: { Authorization: `Bearer ${token}` } });
+  socket.onmessage = (message) => handlers.onMessage(String(message.data));
+  socket.onclose = (closed) => handlers.onClose(closed.code);
+  return { send: (text) => socket.send(text), close: () => socket.close() };
+};
+
+export class HiveClient {
+  private readonly url: string;
+  private readonly token: string;
+  private readonly openSocket: SocketOpener;
+  private readonly pending = new Map<string, PendingCall>();
+  private readonly eventListeners = new Map<string, Set<EventListener>>();
+  private readonly statusListeners = new Set<() => void>();
+  private socket: HiveSocket | null = null;
+  private status: HiveStatus = "offline";
+  private identity: HiveIdentity | null = null;
+  private generation = 0;
+  private attempt = 0;
+  private callCount = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private isRunning = false;
+
+  constructor(options: HiveClientOptions) {
+    this.url = socketUrlOf(options.address);
+    this.token = options.token;
+    this.openSocket = options.openSocket ?? openWebSocket;
+  }
+
+  start(): void {
+    if (this.isRunning) return;
+    this.isRunning = true;
+    this.attempt = 0;
+    this.open();
+  }
+
+  stop(): void {
+    this.isRunning = false;
+    this.disconnect();
+    this.setStatus("offline");
+  }
+
+  currentStatus = (): HiveStatus => this.status;
+
+  hiveIdentity(): HiveIdentity | null {
+    return this.identity;
+  }
+
+  call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
+    const socket = this.socket;
+    if (this.status !== "online" || !socket) return Promise.reject(new Error(OFFLINE_MESSAGE));
+    this.callCount += 1;
+    const id = String(this.callCount);
+    return new Promise<T>((resolve, reject) => {
+      this.pending.set(id, { resolve: (data) => resolve(data as T), reject });
+      socket.send(JSON.stringify({ type: "call", id, cmd, args }));
+    });
+  }
+
+  on(name: string, listener: EventListener): () => void {
+    const listeners = this.eventListeners.get(name) ?? new Set<EventListener>();
+    listeners.add(listener);
+    this.eventListeners.set(name, listeners);
+    return () => listeners.delete(listener);
+  }
+
+  onStatusChange = (listener: () => void): (() => void) => {
+    this.statusListeners.add(listener);
+    return () => this.statusListeners.delete(listener);
+  };
+
+  private open(): void {
+    this.generation += 1;
+    const generation = this.generation;
+    const isCurrent = () => generation === this.generation;
+    this.setStatus("connecting");
+    this.socket = this.openSocket(this.url, this.token, {
+      onMessage: (text) => isCurrent() && this.receive(text),
+      onClose: (code) => isCurrent() && this.handleClose(code),
+    });
+  }
+
+  private disconnect(): void {
+    this.generation += 1;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    this.socket?.close();
+    this.socket = null;
+    this.failPending();
+  }
+
+  private receive(text: string): void {
+    const message = parseServerMessage(text);
+    if (!message) return;
+    if (message.type === "hello") return this.greet(message.hive);
+    if (message.type === "event") return this.emit(message.name, message.payload);
+    this.settle(message);
+  }
+
+  private greet(identity: HiveIdentity): void {
+    this.identity = identity;
+    this.attempt = 0;
+    this.setStatus("online");
+  }
+
+  private emit(name: string, payload: unknown): void {
+    this.eventListeners.get(name)?.forEach((listener) => listener(payload));
+  }
+
+  private settle(result: Extract<ServerMessage, { type: "result" }>): void {
+    const call = this.pending.get(result.id);
+    if (!call) return;
+    this.pending.delete(result.id);
+    if (result.ok) call.resolve(result.data);
+    else call.reject(new Error(result.error));
+  }
+
+  private handleClose(code: number): void {
+    this.disconnect();
+    if (code === UNAUTHORIZED_CLOSE_CODE) {
+      this.isRunning = false;
+      this.setStatus("unauthorized");
+      return;
+    }
+    this.setStatus("offline");
+    if (this.isRunning) this.scheduleReconnect();
+  }
+
+  private scheduleReconnect(): void {
+    const delay = reconnectDelayMs(this.attempt);
+    this.attempt += 1;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      this.open();
+    }, delay);
+  }
+
+  private failPending(): void {
+    this.pending.forEach((call) => call.reject(new Error(DISCONNECTED_MESSAGE)));
+    this.pending.clear();
+  }
+
+  private setStatus(status: HiveStatus): void {
+    if (status === this.status) return;
+    this.status = status;
+    this.statusListeners.forEach((listener) => listener());
+  }
+}
