@@ -8,6 +8,7 @@ use hive_core::error::{AppError, AppResult};
 use hive_core::explorer::{DirEntry, FileContent};
 use hive_core::git::{Branches, CommitResult, Diff, GitStatus, GitTarget, NewBranch};
 use hive_core::hive::Hive;
+use hive_core::presets::{PresetDraft, SessionPreset};
 use hive_core::protocol::{Capabilities, LineEvent, RuleScope};
 use hive_core::prs::{MergeMethod, PrAuthorFilter, PrCheck, PrState, PullRequest, PullRequestDetail, PullRequestDraft};
 use hive_core::runtime::{PermissionAnswer, PermissionDecision};
@@ -86,6 +87,26 @@ pub fn attach_tag(hive: State<'_, Hive>, workspace_id: String, tag_id: String) -
 #[tauri::command]
 pub fn detach_tag(hive: State<'_, Hive>, workspace_id: String, tag_id: String) -> AppResult<()> {
     hive.detach_tag(&workspace_id, &tag_id)
+}
+
+#[tauri::command]
+pub fn list_presets(hive: State<'_, Hive>) -> AppResult<Vec<SessionPreset>> {
+    hive.list_presets()
+}
+
+#[tauri::command]
+pub fn create_preset(hive: State<'_, Hive>, draft: PresetDraft) -> AppResult<SessionPreset> {
+    hive.create_preset(&draft)
+}
+
+#[tauri::command]
+pub fn rename_preset(hive: State<'_, Hive>, preset_id: String, name: String) -> AppResult<SessionPreset> {
+    hive.rename_preset(&preset_id, &name)
+}
+
+#[tauri::command]
+pub fn delete_preset(hive: State<'_, Hive>, preset_id: String) -> AppResult<()> {
+    hive.delete_preset(&preset_id)
 }
 
 #[tauri::command]
