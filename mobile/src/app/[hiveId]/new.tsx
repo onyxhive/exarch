@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatDraft, ChatOptions } from "@desktop/api";
@@ -59,7 +59,8 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const [workspaceId, setWorkspaceId] = useState<string | null>(remembered.workspaceId);
   const [projectId, setProjectId] = useState<string | null>(remembered.projectId);
   const [picks, setPicks] = useState<Partial<ChatOptions>>(remembered.options);
-  const [text, setText] = useState("");
+  const { prompt: sharedPrompt } = useLocalSearchParams<{ prompt?: string }>();
+  const [text, setText] = useState(sharedPrompt ?? "");
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
   const isOnline = status === "online";

@@ -14,6 +14,7 @@
     "expo-linking": "~58.0.17",
     "expo-router": "~58.1.0",
     "expo-secure-store": "~58.0.4",
+    "expo-share-intent": "^9.0.0",
     "expo-splash-screen": "~58.0.15",
     "expo-sqlite": "~58.0.19",
     "expo-status-bar": "~58.0.6",
@@ -36,7 +37,7 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/hive/client.test.ts src/hive/discovery.test.ts src/hive/loadBuffer.test.ts src/hive/board.test.ts src/hive/historyPages.test.ts src/hive/workspaceOrder.test.ts src/hive/liveBatch.test.ts src/hive/streamingMarkdown.test.ts src/hive/followLatest.test.ts src/hive/options.test.ts src/hive/transcriptCache.test.ts src/hive/persistLater.test.ts src/hive/micHold.test.ts src/hive/spaceHold.test.ts src/hive/chatLink.test.ts src/hive/newSessionPicks.test.ts src/hive/singleChat.test.ts"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/hive/client.test.ts src/hive/discovery.test.ts src/hive/loadBuffer.test.ts src/hive/board.test.ts src/hive/historyPages.test.ts src/hive/workspaceOrder.test.ts src/hive/liveBatch.test.ts src/hive/streamingMarkdown.test.ts src/hive/followLatest.test.ts src/hive/options.test.ts src/hive/transcriptCache.test.ts src/hive/persistLater.test.ts src/hive/micHold.test.ts src/hive/spaceHold.test.ts src/hive/chatLink.test.ts src/hive/newSessionPicks.test.ts src/hive/singleChat.test.ts src/hive/sharedText.test.ts"
   },
   "private": true
 }

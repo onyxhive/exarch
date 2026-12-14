@@ -1,8 +1,11 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
+import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { colors, type } from "@/ui/theme";
 
 export default function RootLayout() {
+  useShareIntoHive();
+
   return (
     <>
       <StatusBar style="light" />
