@@ -128,6 +128,8 @@ export function useChatFeed(client: HiveClient, chatId: string) {
 
   useEffect(() => () => saver.flush(), [saver]);
 
+  useEffect(() => client.watchChat(chatId), [client, chatId]);
+
   useEffect(() => {
     if (status !== "online") return;
     let isCurrent = true;

@@ -60,7 +60,7 @@ test("calls resolve and reject by matching result id", async () => {
 
   const chats = hive.client.call<string[]>("list_chats");
   const history = hive.client.call("load_chat_history", { chatId: "c1" });
-  const [first, second] = hive.latest().sent;
+  const [first, second] = hive.latest().sent.filter((message) => message.cmd !== "watch_chats");
   assert.deepEqual(second, { type: "call", id: second.id, cmd: "load_chat_history", args: { chatId: "c1" } });
   assert.notEqual(first.id, second.id);
 
@@ -184,4 +184,61 @@ test("a 4401 without a token means the hive does not let this device in", () => 
   assert.equal(hive.latest().token, "");
   hive.latest().handlers.onClose(4401);
   assert.equal(hive.client.currentStatus(), "notAllowed");
+});
+
+function watchCalls(socket: FakeSocket): unknown[] {
+  return socket.sent.filter((message) => message.cmd === "watch_chats").map((message) => message.args);
+}
+
+test("announces watched chats on every hello and whenever the set changes", () => {
+  const hive = fakeHive();
+  const stopFirst = hive.client.watchChat("c1");
+  hive.client.start();
+  hive.greet();
+  assert.deepEqual(watchCalls(hive.latest()), [{ chatIds: ["c1"] }]);
+
+  const stopSecond = hive.client.watchChat("c1");
+  const stopOther = hive.client.watchChat("c2");
+  stopFirst();
+  stopFirst();
+  stopOther();
+  assert.deepEqual(watchCalls(hive.latest()), [
+    { chatIds: ["c1"] },
+    { chatIds: ["c1"] },
+    { chatIds: ["c1", "c2"] },
+    { chatIds: ["c1", "c2"] },
+    { chatIds: ["c1"] },
+  ]);
+
+  stopSecond();
+  hive.latest().handlers.onClose(1006);
+  hive.client.reconnectNow();
+  hive.greet();
+  assert.deepEqual(watchCalls(hive.latest()), [{ chatIds: [] }]);
+  hive.client.stop();
+});
+
+test("the watch announcement goes out before status listeners hear the hive is online", () => {
+  const hive = fakeHive();
+  hive.client.watchChat("c1");
+  const sentWhenOnline: number[] = [];
+  hive.client.onStatusChange(() => {
+    if (hive.client.currentStatus() === "online") sentWhenOnline.push(watchCalls(hive.latest()).length);
+  });
+  hive.client.start();
+  hive.greet();
+  assert.deepEqual(sentWhenOnline, [1]);
+});
+
+test("a hive without watch support still works because the refusal is ignored", async () => {
+  const hive = fakeHive();
+  hive.client.watchChat("c1");
+  hive.client.start();
+  hive.greet();
+  const [watch] = hive.latest().sent;
+  hive.push({ type: "result", id: watch.id, ok: false, error: "not allowed remotely" });
+  const chats = hive.client.call<string[]>("list_chats");
+  const listCall = hive.latest().sent[1];
+  hive.push({ type: "result", id: listCall.id, ok: true, data: [] });
+  assert.deepEqual(await chats, []);
 });

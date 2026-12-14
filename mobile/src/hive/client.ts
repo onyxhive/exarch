@@ -45,6 +45,7 @@ type HeaderWebSocket = new (
 export const DEFAULT_PORT = 7878;
 export const UNAUTHORIZED_CLOSE_CODE = 4401;
 const SOCKET_PATH = "/ws";
+const WATCH_CHATS_COMMAND = "watch_chats";
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
 const OFFLINE_MESSAGE = "The hive is not connected";
 const DISCONNECTED_MESSAGE = "The hive connection closed";
@@ -115,6 +116,7 @@ export class HiveClient {
   private readonly pending = new Map<string, PendingCall>();
   private readonly eventListeners = new Map<string, Set<EventListener>>();
   private readonly statusListeners = new Set<() => void>();
+  private readonly watchedChats = new Map<string, number>();
   private socket: HiveSocket | null = null;
   private status: HiveStatus = "offline";
   private identity: HiveIdentity | null = null;
@@ -159,6 +161,34 @@ export class HiveClient {
   call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
     const socket = this.socket;
     if (this.status !== "online" || !socket) return Promise.reject(new Error(OFFLINE_MESSAGE));
+    return this.request<T>(socket, cmd, args);
+  }
+
+  watchChat(chatId: string): () => void {
+    this.watchedChats.set(chatId, (this.watchedChats.get(chatId) ?? 0) + 1);
+    if (this.status === "online") this.announceWatchedChats();
+    let isWatching = true;
+    return () => {
+      if (!isWatching) return;
+      isWatching = false;
+      this.unwatchChat(chatId);
+    };
+  }
+
+  private unwatchChat(chatId: string): void {
+    const watchers = this.watchedChats.get(chatId) ?? 0;
+    if (watchers <= 1) this.watchedChats.delete(chatId);
+    else this.watchedChats.set(chatId, watchers - 1);
+    if (this.status === "online") this.announceWatchedChats();
+  }
+
+  private announceWatchedChats(): void {
+    if (!this.socket) return;
+    const chatIds = [...this.watchedChats.keys()];
+    this.request(this.socket, WATCH_CHATS_COMMAND, { chatIds }).catch(() => undefined);
+  }
+
+  private request<T>(socket: HiveSocket, cmd: string, args: Record<string, unknown>): Promise<T> {
     this.callCount += 1;
     const id = String(this.callCount);
     return new Promise<T>((resolve, reject) => {
@@ -210,6 +240,7 @@ export class HiveClient {
   private greet(identity: HiveIdentity): void {
     this.identity = identity;
     this.attempt = 0;
+    this.announceWatchedChats();
     this.setStatus("online");
   }
 
