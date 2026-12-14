@@ -16,7 +16,7 @@ use crate::worktrees::{self, WORK_IN_WORKTREES_SETTING, Worktree, WorktreeReques
 const MAX_TITLE_LENGTH: usize = 200;
 const MAX_OPTION_LENGTH: usize = 64;
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum ChatState {
     Running,
@@ -32,7 +32,7 @@ impl ChatState {
         matches!(self, ChatState::Running | ChatState::Permission | ChatState::Question)
     }
 
-    fn as_str(self) -> &'static str {
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             ChatState::Running => "running",
             ChatState::Permission => "permission",
@@ -43,7 +43,7 @@ impl ChatState {
         }
     }
 
-    fn parse(text: &str) -> ChatState {
+    pub(crate) fn parse(text: &str) -> ChatState {
         match text {
             "running" => ChatState::Running,
             "permission" => ChatState::Permission,
@@ -222,10 +222,10 @@ pub struct ChatOptions {
     pub is_ultracode: bool,
 }
 
-const CHAT_COLUMNS: &str = "id, workspace_id, project_id, provider, command, model, effort, session_id, title, \
+pub(crate) const CHAT_COLUMNS: &str = "id, workspace_id, project_id, provider, command, model, effort, session_id, title, \
     state, created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at";
 
-fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
+pub(crate) fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
     let worktree_path: Option<String> = row.get(13)?;
     Ok(Chat {
         id: row.get(0)?,

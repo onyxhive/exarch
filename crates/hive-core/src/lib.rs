@@ -1,4 +1,5 @@
 pub mod attachments;
+pub mod chat_pages;
 pub mod chats;
 pub mod db;
 pub mod dispatch;

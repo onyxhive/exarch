@@ -71,6 +71,7 @@ CREATE TABLE workspace_tags (
      ALTER TABLE workspaces ADD COLUMN logo_data_base64 TEXT;",
     "ALTER TABLE chats ADD COLUMN last_user_message_at INTEGER NOT NULL DEFAULT 0; \
      UPDATE chats SET last_user_message_at = updated_at;",
+    "CREATE INDEX IF NOT EXISTS chats_by_activity ON chats (updated_at, id);",
 ];
 
 pub struct Db(Mutex<Connection>);

@@ -17,6 +17,10 @@ fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     serde_json::from_value(value).map_err(|error| format!("invalid argument `{key}`: {error}"))
 }
 
+fn all_args<T: DeserializeOwned>(args: &Value) -> Result<T, String> {
+    serde_json::from_value(args.clone()).map_err(|error| format!("invalid arguments: {error}"))
+}
+
 fn text(args: &Value, key: &str) -> Result<String, String> {
     arg(args, key)
 }
@@ -59,6 +63,8 @@ fn permission_answer(args: &Value) -> Result<PermissionAnswer, String> {
 fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
     let value = match command {
         "list_chats" => reply(hive.list_chats()),
+        "list_chats_page" => reply(hive.list_chats_page(&all_args(args)?)),
+        "chat_counts" => reply(hive.chat_counts(&all_args(args)?)),
         "create_chat" => reply(hive.create_chat(arg(args, "draft")?)),
         "set_chat_state" => reply(hive.set_chat_state(&text(args, "chatId")?, arg(args, "state")?)),
         "remove_chat_worktree" => reply(hive.remove_chat_worktree(&text(args, "chatId")?)),
@@ -216,5 +222,36 @@ mod tests {
             *seen.lock().unwrap(),
             vec![format!(r#"{{"name":"{CHAT_UPDATED}","payload":{}}}"#, serde_json::to_string(&expected).unwrap())]
         );
+    }
+
+    #[test]
+    fn pages_chats_and_counts_them_over_the_wire() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let page = hive.dispatch("list_chats_page", &json!({"projectId": project.id, "states": ["review"]})).unwrap();
+        assert_eq!(page, json!({"chats": [chat], "nextCursor": null}));
+        let counts = hive.dispatch("chat_counts", &json!({"workspaceId": chat["workspaceId"]})).unwrap();
+        assert_eq!(counts["review"], 1);
+        assert_eq!(counts["done"], 0);
+    }
+
+    #[test]
+    fn rejects_unknown_states_fields_and_malformed_limits_when_paging() {
+        let (hive, _) = scratch_hive();
+        for args in [
+            json!({"states": ["archived"]}),
+            json!({"states": "done"}),
+            json!({"limit": 2.5}),
+            json!({"workspace": "w1"}),
+            json!({"cursor": 7}),
+        ] {
+            let refused = hive.dispatch("list_chats_page", &args).unwrap_err();
+            assert!(refused.starts_with("invalid arguments"), "{args}: {refused}");
+        }
+        assert!(hive.dispatch("chat_counts", &json!({"states": ["done"]})).is_err());
+        assert!(hive.dispatch("list_chats_page", &json!({"states": []})).is_err());
     }
 }
