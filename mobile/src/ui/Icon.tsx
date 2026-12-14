@@ -47,6 +47,13 @@ const GLYPHS = {
       <Path d="M21 15l-5-5-10 10" />
     </>
   ),
+  minus: <Path d="M5 12h14" />,
+  terminal: (
+    <>
+      <Rect x={3} y={4} width={18} height={16} rx={2} />
+      <Path d="M7 9l3 3-3 3M13 15h4" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof GLYPHS;

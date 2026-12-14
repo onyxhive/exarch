@@ -137,6 +137,10 @@ function openSchedules(hiveId: string) {
   router.push({ pathname: "/[hiveId]/schedules", params: { hiveId } });
 }
 
+function openTerminalPicker(hiveId: string) {
+  router.push({ pathname: "/[hiveId]/terminal", params: { hiveId } });
+}
+
 function titleOf(id: SectionId): string {
   return STATUS_GROUPS.find((group) => group.id === id)?.title ?? id;
 }
@@ -329,6 +333,7 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
           title: hive.name,
           headerRight: () => (
             <View style={styles.headerActions}>
+              <IconButton icon="terminal" label="Open a terminal" onPress={() => openTerminalPicker(hive.id)} />
               <IconButton icon="clock" label="Schedules" onPress={() => openSchedules(hive.id)} />
               <IconButton icon="layers" label="Workspaces" onPress={() => openWorkspaces(hive.id)} />
               <IconButton icon="plus" label="New session" onPress={() => openNewSession(hive.id)} />
