@@ -23,10 +23,15 @@ export const STATUS_LABEL: Record<TaskStatus, string> = {
 };
 
 const WAITING_STATUSES = STATUS_GROUPS[0].statuses;
+const TURN_ACTIVE_STATUSES: TaskStatus[] = ["running", "permission", "question"];
 const LATEST_MESSAGE_FIRST_GROUP_IDS = new Set(["waiting", "running"]);
 
 export function isWaiting(status: TaskStatus): boolean {
   return WAITING_STATUSES.includes(status);
+}
+
+export function isTurnActiveStatus(status: TaskStatus): boolean {
+  return TURN_ACTIVE_STATUSES.includes(status);
 }
 
 function byLatestUserMessage(first: Task, second: Task): number {

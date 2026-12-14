@@ -4,15 +4,8 @@ import { CODEX_COMMAND } from "../agentOptions";
 import { needsRespawn, RESPAWN_LOCKED, type OptionLock } from "../liveOptions";
 import { mentionTargetsOf } from "../mentions";
 import type { PermissionMode } from "../permissionModes";
-import type {
-  FeedItem,
-  ImageAttachment,
-  PermissionDecision,
-  RuleScope,
-  RunningShell,
-  Task,
-  TaskStatus,
-} from "../types";
+import { isTurnActiveStatus } from "../status";
+import type { FeedItem, ImageAttachment, PermissionDecision, RuleScope, RunningShell, Task } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
 import { useProjectFiles } from "../useProjectFiles";
 import { Composer, COMPOSER_PLACEHOLDER, QUESTION_PLACEHOLDER } from "./Composer";
@@ -41,8 +34,6 @@ export interface ChatActions {
   onOpenSubagents: (agentId: string | null) => void;
   onToggleSubagentTray: () => void;
 }
-
-const ACTIVE_TURN_STATUSES: TaskStatus[] = ["running", "permission", "question"];
 
 interface ChatViewProps {
   task: Task;
@@ -131,7 +122,7 @@ function trayAgentsOf(task: Task, agents: SubagentEntry[]): SubagentEntry[] {
 
 function isTrayVisible(task: Task, trayAgents: SubagentEntry[], shells: RunningShell[]): boolean {
   if (shells.length > 0 || trayAgents.some((agent) => agent.status === "running")) return true;
-  return ACTIVE_TURN_STATUSES.includes(task.status) && trayAgents.length > 0;
+  return isTurnActiveStatus(task.status) && trayAgents.length > 0;
 }
 
 function liveStepIdIn(task: Task): string | null {
@@ -169,7 +160,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const efforts = effortOptionsFor(models.find((model) => model.value === task.model));
   const { provider, command, model, effort } = task;
   const choice: AgentChoice = { provider, command, model, effort };
-  const isTurnActive = ACTIVE_TURN_STATUSES.includes(task.status);
+  const isTurnActive = isTurnActiveStatus(task.status);
   const lockReasonFor: OptionLock = (change) =>
     isTurnActive && needsRespawn(task, change) ? RESPAWN_LOCKED : undefined;
 

@@ -31,7 +31,7 @@ import { commandsByRecentUse } from "./planUsage";
 import { useChats } from "./useChats";
 import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
-import { statusSectionsOf } from "./status";
+import { isTurnActiveStatus, statusSectionsOf } from "./status";
 import { setPullRequestOpener } from "./links";
 import { applyPreferences, areInAppNotificationsOn, isToggleOn } from "./preferences";
 import { useSettings } from "./useSettings";
@@ -128,8 +128,9 @@ export default function App() {
   const selectedTaskIdRef = useRef(selectedTaskId);
   selectedTaskIdRef.current = selectedTaskId;
 
-  function announce(chat: Chat) {
+  function announce(chat: Chat, previous: TaskStatus | undefined) {
     const headline = ATTENTION_HEADLINES[chat.state];
+    if (!previous || !isTurnActiveStatus(previous)) return;
     if (!headline || chat.id === selectedTaskIdRef.current || !areInAppNotificationsOn()) return;
     const toast: Toast = {
       id: `${chat.id}-${chat.state}-${Date.now()}`,
