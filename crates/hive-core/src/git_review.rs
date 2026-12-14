@@ -73,9 +73,16 @@ fn untracked_diff(git: &Git, file: &str) -> AppResult<Diff> {
     Ok(Diff { text: output.stdout, is_truncated: output.is_truncated })
 }
 
+fn reaches_a_secret(git: &Git, file: &str) -> AppResult<bool> {
+    if is_secret_path(Path::new(file)) {
+        return Ok(true);
+    }
+    Ok(covered_by_commit(git, &[file.to_string()])?.iter().any(|covered| covered.is_secret))
+}
+
 pub fn file_diff(git: &Git, file: &str) -> AppResult<Diff> {
     let file = validated_path(file)?;
-    if is_secret_path(Path::new(&file)) {
+    if reaches_a_secret(git, &file)? {
         return Err(AppError::Invalid(SECRET_FILE.into()));
     }
     if is_untracked(git, &file)? {
@@ -198,6 +205,27 @@ mod tests {
         assert!(file_diff(&git, "/etc/passwd").is_err());
         assert!(file_diff(&git, "--output=/tmp/x").unwrap().text.is_empty());
         assert!(file_diff(&git, ".env").unwrap_err().to_string().contains(SECRET_FILE));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_a_folder_diff_that_would_show_a_secret_inside_it() {
+        let Some((root, git)) = scratch_repo("folder-diff") else { return };
+        write(&root, "keys/app.txt", "one\n");
+        write(&root, "keys/.env", "TOKEN=1\n");
+        write(&root, "gone/.env", "OLD=1\n");
+        git.output(&["add", "-A"]).unwrap();
+        git.output(&["commit", "-q", "-m", "first"]).unwrap();
+        write(&root, "keys/.env", "TOKEN=2\n");
+        write(&root, "newd/.env.local", "TOKEN=3\n");
+        write(&root, "newd/readme.md", "hi\n");
+        std::fs::remove_dir_all(root.join("gone")).unwrap();
+        for folder in ["keys", "keys/", "newd", "gone", ".", "./"] {
+            let refused = file_diff(&git, folder).unwrap_err().to_string();
+            assert!(refused.contains(SECRET_FILE), "{folder}: {refused}");
+        }
+        write(&root, "keys/app.txt", "one\ntwo\n");
+        assert!(file_diff(&git, "keys/app.txt").unwrap().text.contains("+two"));
         std::fs::remove_dir_all(root).unwrap();
     }
 }
