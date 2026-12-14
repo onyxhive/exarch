@@ -4,6 +4,7 @@ import { effortOptionsFor, modelChoices, pickOption } from "../agentChoices";
 import { CODEX_COMMAND, DEFAULT_EFFORT, DEFAULT_MODEL } from "../agentOptions";
 import { MAIN_AGENT, pickAgent } from "../agentTypes";
 import { newChatDraftKey } from "../composerDrafts";
+import { insertIntoComposer } from "../composerInsertions";
 import type { PermissionMode } from "../permissionModes";
 import { api } from "../api";
 import type { SessionPreset } from "../presets";
@@ -150,8 +151,9 @@ export function NewChat(props: NewChatProps) {
     onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
   }
 
-  function applyPreset({ projectId: presetProjectId, options }: SessionPreset) {
+  function applyPreset({ projectId: presetProjectId, options, prompt }: SessionPreset) {
     onPickProject(presetProjectId);
+    if (prompt) insertIntoComposer(prompt);
     setChoice({ provider: CLAUDE_PROVIDER, command: options.command, model: options.model, effort: options.effort });
     pickPermissionMode(options.permissionMode);
     setFastMode(options.fastMode);
@@ -168,6 +170,14 @@ export function NewChat(props: NewChatProps) {
     if (!project) return;
     const options = { command, model, effort, permissionMode, fastMode, ultracode, agent };
     await api.createPreset({ name, projectId: project.id, options, prompt: null });
+  }
+
+  async function renamePreset(preset: SessionPreset, name: string) {
+    await api.renamePreset(preset.id, name);
+  }
+
+  async function deletePreset(preset: SessionPreset) {
+    await api.deletePreset(preset.id);
   }
 
   function sendBlockedReason(): string | undefined {
@@ -193,6 +203,8 @@ export function NewChat(props: NewChatProps) {
           onApply={applyPreset}
           onStart={startPreset}
           onSave={savePreset}
+          onRename={renamePreset}
+          onDelete={deletePreset}
         />
       )}
     </>
