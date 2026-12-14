@@ -54,6 +54,7 @@ mod tests {
     use super::*;
     use crate::identity::tests::{FakeTailnet, OWNER_WHOIS, STRANGER_WHOIS, owner_only};
     use crate::identity::{IdentityGate, Tailnet};
+    use crate::phone_terminals::{PhoneTerminals, TERMINAL_GRACE};
 
     const LOOPBACK: &str = "127.0.0.1:0";
     const UNKNOWN_TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -67,7 +68,9 @@ mod tests {
         let (events, _) = broadcast::channel(1);
         let hello = "{}".into();
         let heartbeat = Duration::from_secs(30);
-        let state = ServerState { hive: hive.clone(), data_dir: folder, hello, events, heartbeat, identity };
+        let phone_terminals = PhoneTerminals::new(hive.clone(), TERMINAL_GRACE);
+        let state =
+            ServerState { hive: hive.clone(), data_dir: folder, hello, events, heartbeat, identity, phone_terminals };
         let listener = tokio::net::TcpListener::bind(LOOPBACK).await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = with_phone_approvals(Router::new()).with_state(state);

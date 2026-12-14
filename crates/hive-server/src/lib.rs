@@ -4,6 +4,7 @@ mod identity;
 mod image_refs;
 mod machines;
 mod phone_approval;
+mod phone_terminals;
 mod token;
 mod watch;
 
@@ -22,6 +23,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use connection::ServerState;
 use identity::IdentityGate;
+use phone_terminals::{PhoneTerminals, TERMINAL_GRACE};
 use watch::ForwardedEvent;
 
 pub use connection::{NOT_ALLOWED_REMOTELY, REMOTE_COMMANDS, UNAUTHORIZED_CLOSE_CODE};
@@ -54,6 +56,7 @@ pub struct ServerOptions {
 pub struct ServerHandle {
     address: SocketAddr,
     hive: Hive,
+    phone_terminals: PhoneTerminals,
     subscription: SubscriptionId,
     shutdown: Option<oneshot::Sender<()>>,
     thread: Option<JoinHandle<()>>,
@@ -81,6 +84,7 @@ impl ServerHandle {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+        self.phone_terminals.close_all();
     }
 }
 
@@ -98,6 +102,7 @@ pub fn start(hive: Hive, options: ServerOptions) -> io::Result<ServerHandle> {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_io().enable_time().build()?;
     let (events, _) = broadcast::channel(EVENT_BACKLOG);
     let data_dir = hive.data_dir().to_path_buf();
+    let phone_terminals = PhoneTerminals::new(hive.clone(), TERMINAL_GRACE);
     let state = ServerState {
         hive: hive.clone(),
         data_dir,
@@ -105,6 +110,7 @@ pub fn start(hive: Hive, options: ServerOptions) -> io::Result<ServerHandle> {
         events: events.clone(),
         heartbeat: options.heartbeat,
         identity: IdentityGate::new(options.allowed_logins),
+        phone_terminals: phone_terminals.clone(),
     };
     let (shutdown, stopped) = oneshot::channel();
     let thread = thread::Builder::new().name(THREAD_NAME.into()).spawn(move || {
@@ -113,11 +119,12 @@ pub fn start(hive: Hive, options: ServerOptions) -> io::Result<ServerHandle> {
     })?;
     let subscription = forward_events(&hive, events);
     phone_approval::offer_phone_approvals(&hive, address);
-    Ok(ServerHandle { address, hive, subscription, shutdown: Some(shutdown), thread: Some(thread) })
+    Ok(ServerHandle { address, hive, phone_terminals, subscription, shutdown: Some(shutdown), thread: Some(thread) })
 }
 
 async fn serve(listener: TcpListener, state: ServerState, stopped: oneshot::Receiver<()>) {
     let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return };
+    tokio::spawn(state.phone_terminals.clone().sweep_forever());
     let sockets = Router::new().route(SOCKET_ROUTE, get(connection::upgrade));
     let app = phone_approval::with_phone_approvals(sockets).with_state(state);
     let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())

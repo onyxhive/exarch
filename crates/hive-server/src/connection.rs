@@ -16,6 +16,7 @@ use tokio::time::{self, Instant};
 use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
 use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS};
+use crate::phone_terminals::{PhoneTerminals, TerminalLease};
 use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
@@ -97,6 +98,7 @@ pub(crate) struct ServerState {
     pub events: broadcast::Sender<ForwardedEvent>,
     pub heartbeat: Duration,
     pub identity: IdentityGate,
+    pub phone_terminals: PhoneTerminals,
 }
 
 enum Admission {
@@ -176,6 +178,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
     let mut last_heard = Instant::now();
     let mut watch = ChatWatch::default();
     let mut images = ImageDelivery::default();
+    let terminals = state.phone_terminals.lease();
     if socket.send(Message::Text(state.hello.clone())).await.is_err() {
         return;
     }
@@ -192,6 +195,9 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                                 images = ImageDelivery::Refs;
                                 Message::Text(result_message(&call.id, Ok(Value::Null)))
                             }
+                            Some(command) if TerminalLease::is_terminal_command(command) => {
+                                Message::Text(result_message(&call.id, terminals.answer(command, &call.args).await))
+                            }
                             _ => {
                                 answer(&state.hive, call, images, &replier);
                                 continue;
@@ -203,6 +209,12 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                 }
             },
             Some(reply) = replies.recv() => Message::Text(reply),
+            () = terminals.woken() => {
+                if send_texts(&mut socket, terminals.take_output()).await.is_err() {
+                    return;
+                }
+                continue;
+            },
             event = events.recv() => match event {
                 Ok(event) if watch.wants(&event) => Message::Text(event.message()),
                 Ok(_) => continue,
@@ -218,6 +230,13 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
             return;
         }
     }
+}
+
+async fn send_texts(socket: &mut WebSocket, texts: Vec<Utf8Bytes>) -> Result<(), axum::Error> {
+    for text in texts {
+        socket.send(Message::Text(text)).await?;
+    }
+    Ok(())
 }
 
 fn parse_call(text: &str) -> Option<Call> {
@@ -267,7 +286,7 @@ fn result_message(id: &str, outcome: Result<Value, String>) -> Utf8Bytes {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use axum::Router;
@@ -280,6 +299,7 @@ mod tests {
     use super::*;
     use crate::identity::Tailnet;
     use crate::identity::tests::{FakeTailnet, OWNER_WHOIS, STRANGER_WHOIS, owner_only};
+    use crate::phone_terminals::TERMINAL_GRACE;
 
     type Phone = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -288,7 +308,7 @@ mod tests {
     const LOOPBACK: &str = "127.0.0.1:0";
     const HELLO: &str = r#"{"type":"hello"}"#;
 
-    async fn served_on_loopback(state: ServerState) -> SocketAddr {
+    pub(crate) async fn served_on_loopback(state: ServerState) -> SocketAddr {
         let listener = tokio::net::TcpListener::bind(LOOPBACK).await.unwrap();
         let address = listener.local_addr().unwrap();
         let app = Router::new().route("/ws", get(upgrade)).with_state(state);
@@ -325,8 +345,16 @@ mod tests {
             IdentityGate::with_tailnet(owner_only(), Arc::clone(&tailnet) as Arc<dyn Tailnet>, Duration::ZERO);
         let (events, _) = broadcast::channel(1);
         let hello = Utf8Bytes::from_static(HELLO);
-        let state =
-            ServerState { hive: hive.clone(), data_dir: folder, hello, events, heartbeat: QUICK_HEARTBEAT, identity };
+        let phone_terminals = PhoneTerminals::new(hive.clone(), TERMINAL_GRACE);
+        let state = ServerState {
+            hive: hive.clone(),
+            data_dir: folder,
+            hello,
+            events,
+            heartbeat: QUICK_HEARTBEAT,
+            identity,
+            phone_terminals,
+        };
         let address = served_on_loopback(state).await;
 
         let (mut phone, _) = tokio_tungstenite::connect_async(format!("ws://{address}/ws")).await.unwrap();

@@ -105,7 +105,7 @@ async fn serves_allowed_commands_and_events_to_a_paired_phone_only() {
     let chats = call(&mut client, "1", "list_chats", json!({})).await;
     assert_eq!(chats, json!({"type": "result", "id": "1", "ok": true, "data": []}));
 
-    let refused = call(&mut client, "2", "terminal_open", json!({})).await;
+    let refused = call(&mut client, "2", "git_checkout", json!({})).await;
     assert_eq!(refused, json!({"type": "result", "id": "2", "ok": false, "error": "not allowed remotely"}));
 
     client.send(Message::text("{not json")).await.unwrap();
