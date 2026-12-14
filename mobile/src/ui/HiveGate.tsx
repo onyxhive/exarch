@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useHive, type HiveConnection } from "@/hive/connections";
-import { colors } from "./theme";
+import { colors, space, type } from "./theme";
 
 export function HiveGate({ render }: { render: (connection: HiveConnection) => ReactNode }) {
   const { hiveId } = useLocalSearchParams<{ hiveId: string }>();
@@ -12,5 +12,5 @@ export function HiveGate({ render }: { render: (connection: HiveConnection) => R
 }
 
 const styles = StyleSheet.create({
-  missing: { padding: 24, color: colors.mutedForeground, fontSize: 15, textAlign: "center" },
+  missing: { padding: space.xl, ...type.body, color: colors.mutedForeground, textAlign: "center" },
 });
