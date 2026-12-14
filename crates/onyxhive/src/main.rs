@@ -1,10 +1,12 @@
 use std::error::Error;
+use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hive_core::Hive;
 use hive_server::{DEFAULT_PORT, HEARTBEAT, remote_token, rotate_remote_token, tailscale_ipv4, token_path};
+use tokio::signal::unix::{SignalKind, signal};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
@@ -76,13 +78,28 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     };
     let hive = Hive::open(data_dir)?;
     hive.start_reaper();
-    let server = hive_server::start(hive, SocketAddr::new(ip, options.port), HEARTBEAT)?;
+    let server = hive_server::start(hive.clone(), SocketAddr::new(ip, options.port), HEARTBEAT)?;
     println!("Onyx Hive is listening on {}", server.socket_url());
     println!("Pair the phone app with that address and the token in {}", token_path(data_dir).display());
     println!("Print the token with: onyxhive token");
-    loop {
-        std::thread::park();
-    }
+    wait_for_stop_signal()?;
+    println!("Stopping Onyx Hive");
+    server.stop();
+    hive.shutdown();
+    Ok(())
+}
+
+fn wait_for_stop_signal() -> io::Result<()> {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_io().build()?;
+    runtime.block_on(async {
+        let mut interrupt = signal(SignalKind::interrupt())?;
+        let mut terminate = signal(SignalKind::terminate())?;
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+        Ok(())
+    })
 }
 
 fn print_token(options: &Options, data_dir: &Path) -> Outcome {

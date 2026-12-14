@@ -8,3 +8,4 @@ edition = "2024"
 hive-core = { path = "../hive-core" }
 hive-server = { path = "../hive-server" }
 dirs = "7.0.0"
+tokio = { version = "1.54.2", default-features = false, features = ["rt", "signal", "macros"] }
