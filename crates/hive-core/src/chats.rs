@@ -499,6 +499,11 @@ impl Hive {
         Ok(all.into_iter().map(|chat| with_pull_request(self.github(), chat)).collect())
     }
 
+    pub fn get_chat(&self, chat_id: &str) -> AppResult<ListedChat> {
+        let found = chat(&self.db().connection(), chat_id)?;
+        Ok(with_pull_request(self.github(), found))
+    }
+
     fn worktrees_root(&self) -> PathBuf {
         worktrees::worktrees_root(self.data_dir())
     }

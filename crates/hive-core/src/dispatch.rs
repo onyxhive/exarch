@@ -67,6 +67,7 @@ fn permission_answer(args: &Value) -> Result<PermissionAnswer, String> {
 fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
     let value = match command {
         "list_chats" => reply(hive.list_chats()),
+        "get_chat" => reply(hive.get_chat(&text(args, "chatId")?)),
         "list_chats_page" => reply(hive.list_chats_page(&all_args(args)?)),
         "chat_counts" => reply(hive.chat_counts(&all_args(args)?)),
         "list_chats_changed" => reply(hive.list_chats_changed(&all_args(args)?)),
@@ -244,6 +245,18 @@ mod tests {
             *seen.lock().unwrap(),
             vec![format!(r#"{{"name":"{CHAT_UPDATED}","payload":{}}}"#, serde_json::to_string(&expected).unwrap())]
         );
+    }
+
+    #[test]
+    fn answers_one_chat_the_way_the_chat_list_shows_it() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let listed = hive.dispatch("list_chats", &json!({})).unwrap()[0].clone();
+        assert_eq!(hive.dispatch("get_chat", &json!({"chatId": chat["id"]})), Ok(listed));
+        assert_eq!(hive.dispatch("get_chat", &json!({"chatId": "nope"})), Err("chat not found".into()));
     }
 
     fn recorded_events(hive: &Hive) -> Arc<Mutex<Vec<String>>> {

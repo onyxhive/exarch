@@ -19,8 +19,9 @@ use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 34] = [
+pub const REMOTE_COMMANDS: [&str; 35] = [
     "list_chats",
+    "get_chat",
     "list_chats_page",
     "chat_counts",
     "list_chats_changed",
