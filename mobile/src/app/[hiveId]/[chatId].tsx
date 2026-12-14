@@ -298,6 +298,7 @@ function Conversation({ hive, client }: HiveConnection) {
             <Pressable
               style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
               onPress={jumpToLatest}
+              hitSlop={space.xs}
               accessibilityRole="button"
               accessibilityLabel="Jump to latest"
             >

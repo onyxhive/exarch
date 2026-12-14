@@ -6,7 +6,7 @@ import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET } from "./theme";
 
 const THUMBNAIL_SIDE = 64;
 const REMOVE_SIDE = 22;
-const REMOVE_HIT_SLOP = 10;
+const REMOVE_HIT_SLOP = (TOUCH_TARGET - REMOVE_SIDE) / 2;
 
 interface AttachPhotoButtonProps {
   attachments: PhotoAttachments;
@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.message,
   },
   attachPressed: { opacity: 0.8 },
-  disabled: { opacity: 0.5 },
+  disabled: { opacity: 0.4 },
   row: { gap: space.sm, paddingHorizontal: space.md, paddingTop: space.xs },
   thumbnailFrame: { width: THUMBNAIL_SIDE, height: THUMBNAIL_SIDE },
   thumbnail: {
