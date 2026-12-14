@@ -15,12 +15,12 @@ use tokio::time::{self, Instant};
 
 use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
-use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS, with_image_refs};
+use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS};
 use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 44] = [
+pub const REMOTE_COMMANDS: [&str; 45] = [
     "list_chats",
     "get_chat",
     "list_chats_page",
@@ -30,6 +30,7 @@ pub const REMOTE_COMMANDS: [&str; 44] = [
     "create_workspace",
     "rename_workspace",
     "set_workspace_logo",
+    "load_workspace_logo",
     "reorder_workspaces",
     "add_project_path",
     "remove_project",
@@ -221,10 +222,10 @@ fn answer(hive: &Hive, call: Call, images: ImageDelivery, replier: &mpsc::Sender
     let hive = hive.clone();
     let replier = replier.clone();
     tokio::spawn(async move {
-        let reshapes_images = images.reshapes(call.command.as_deref());
+        let reshape = images.reshape_for(call.command.as_deref());
         let mut outcome = run_call(hive, call.command, call.args).await;
-        if let (true, Ok(result)) = (reshapes_images, outcome.as_mut()) {
-            with_image_refs(result);
+        if let (Some(reshape), Ok(result)) = (reshape, outcome.as_mut()) {
+            reshape(result);
         }
         let _ = replier.send(result_message(&call.id, outcome)).await;
     });

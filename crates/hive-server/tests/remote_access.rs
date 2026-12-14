@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use hive_core::Hive;
+use hive_core::workspaces::logo_digest;
 use hive_server::{
     HEARTBEAT, REMOTE_COMMANDS, ServerHandle, ServerOptions, UNAUTHORIZED_CLOSE_CODE, remote_token, rotate_remote_token,
 };
@@ -364,6 +365,16 @@ async fn a_phone_can_ask_for_image_references_and_fetch_an_image_on_its_own() {
     let image = json!({"chatId": "missing", "lineId": "u1", "index": 0});
     let fetched = call(&mut phone, "2", "load_chat_image", image).await;
     assert_eq!(fetched, json!({"type": "result", "id": "2", "ok": false, "error": "chat not found"}));
+
+    let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+    let logo = json!({"mediaType": "image/png", "dataBase64": "aGk="});
+    let (set, _) =
+        sent(&mut phone, "3", "set_workspace_logo", json!({"workspaceId": workspace_id, "logo": logo})).await;
+    assert_eq!(set["ok"], true);
+    let listed = call(&mut phone, "4", "list_workspaces", json!({})).await;
+    assert_eq!(listed["data"][0]["logo"], json!({"mediaType": "image/png", "logoDigest": logo_digest("aGk=")}));
+    let fetched = call(&mut phone, "5", "load_workspace_logo", json!({"workspaceId": workspace_id})).await;
+    assert_eq!(fetched["data"], logo);
 
     server.stop();
     hive.shutdown();

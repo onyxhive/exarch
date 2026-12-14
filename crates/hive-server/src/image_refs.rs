@@ -1,8 +1,12 @@
+use hive_core::workspaces::logo_digest;
 use serde_json::{Map, Value, json};
 
 pub(crate) const PREFER_IMAGE_REFS: &str = "prefer_image_refs";
 const HISTORY_COMMANDS: [&str; 2] = ["load_chat_history", "load_chat_history_page"];
+const LIST_WORKSPACES: &str = "list_workspaces";
 const USER_TEXT_KIND: &str = "userText";
+
+pub(crate) type Reshape = fn(&mut Value);
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) enum ImageDelivery {
@@ -12,8 +16,12 @@ pub(crate) enum ImageDelivery {
 }
 
 impl ImageDelivery {
-    pub(crate) fn reshapes(self, command: Option<&str>) -> bool {
-        self == ImageDelivery::Refs && command.is_some_and(|command| HISTORY_COMMANDS.contains(&command))
+    pub(crate) fn reshape_for(self, command: Option<&str>) -> Option<Reshape> {
+        let command = command.filter(|_| self == ImageDelivery::Refs)?;
+        if HISTORY_COMMANDS.contains(&command) {
+            return Some(with_image_refs);
+        }
+        (command == LIST_WORKSPACES).then_some(with_logo_digests as Reshape)
     }
 }
 
@@ -40,9 +48,20 @@ fn replace_images(event: &mut Map<String, Value>) {
     }
 }
 
-pub(crate) fn with_image_refs(result: &mut Value) {
+fn with_image_refs(result: &mut Value) {
     let Some(events) = history_events(result) else { return };
     events.iter_mut().filter_map(Value::as_object_mut).for_each(replace_images);
+}
+
+fn replace_logo(workspace: &mut Value) {
+    let Some(logo) = workspace.get_mut("logo").filter(|logo| logo.is_object()) else { return };
+    let Some(data_base64) = logo.get("dataBase64").and_then(Value::as_str) else { return };
+    *logo = json!({"mediaType": logo["mediaType"], "logoDigest": logo_digest(data_base64)});
+}
+
+fn with_logo_digests(result: &mut Value) {
+    let Some(workspaces) = result.as_array_mut() else { return };
+    workspaces.iter_mut().for_each(replace_logo);
 }
 
 #[cfg(test)]
@@ -82,11 +101,30 @@ mod tests {
     }
 
     #[test]
-    fn reshapes_only_history_answers_for_phones_that_asked() {
-        assert!(ImageDelivery::Refs.reshapes(Some("load_chat_history_page")));
-        assert!(ImageDelivery::Refs.reshapes(Some("load_chat_history")));
-        assert!(!ImageDelivery::Refs.reshapes(Some("list_chats")));
-        assert!(!ImageDelivery::Inline.reshapes(Some("load_chat_history_page")));
-        assert!(!ImageDelivery::Refs.reshapes(None));
+    fn swaps_workspace_logos_for_their_content_digest() {
+        let mut workspaces = json!([
+            {"id": "w1", "logo": {"mediaType": "image/png", "dataBase64": "aGk="}},
+            {"id": "w2", "logo": null},
+        ]);
+        with_logo_digests(&mut workspaces);
+        assert_eq!(
+            workspaces,
+            json!([
+                {"id": "w1", "logo": {"mediaType": "image/png", "logoDigest": logo_digest("aGk=")}},
+                {"id": "w2", "logo": null},
+            ])
+        );
+    }
+
+    #[test]
+    fn reshapes_only_history_and_workspace_answers_for_phones_that_asked() {
+        let reshapes = |delivery: ImageDelivery, command| delivery.reshape_for(command).is_some();
+        assert!(reshapes(ImageDelivery::Refs, Some("load_chat_history_page")));
+        assert!(reshapes(ImageDelivery::Refs, Some("load_chat_history")));
+        assert!(reshapes(ImageDelivery::Refs, Some("list_workspaces")));
+        assert!(!reshapes(ImageDelivery::Refs, Some("list_chats")));
+        assert!(!reshapes(ImageDelivery::Inline, Some("load_chat_history_page")));
+        assert!(!reshapes(ImageDelivery::Inline, Some("list_workspaces")));
+        assert!(!reshapes(ImageDelivery::Refs, None));
     }
 }

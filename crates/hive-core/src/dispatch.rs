@@ -35,6 +35,7 @@ fn reply<T: Serialize>(outcome: AppResult<T>) -> Result<Value, String> {
 fn route_library(hive: &Hive, command: &str, args: &Value) -> Routed {
     let value = match command {
         "list_workspaces" => reply(hive.list_workspaces()),
+        "load_workspace_logo" => reply(hive.load_workspace_logo(&text(args, "workspaceId")?)),
         "create_workspace" => reply(hive.create_workspace(&text(args, "name")?)),
         "rename_workspace" => reply(hive.rename_workspace(&text(args, "workspaceId")?, &text(args, "name")?)),
         "reorder_workspaces" => reply(hive.reorder_workspaces(&arg::<Vec<String>>(args, "workspaceIds")?)),

@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::attachments::{ImageMediaType, decoded_size};
 use crate::db::new_id;
@@ -139,6 +140,20 @@ fn validated_logo(logo: &WorkspaceLogo) -> AppResult<()> {
     Ok(())
 }
 
+pub fn logo_digest(data_base64: &str) -> String {
+    format!("{:x}", Sha256::digest(data_base64.as_bytes()))
+}
+
+fn logo_of(connection: &Connection, workspace_id: &str) -> AppResult<WorkspaceLogo> {
+    connection
+        .query_row("SELECT logo_media_type, logo_data_base64 FROM workspaces WHERE id = ?1", [workspace_id], |row| {
+            Ok(logo_from(row.get(0)?, row.get(1)?))
+        })
+        .optional()?
+        .flatten()
+        .ok_or(AppError::NotFound("workspace logo"))
+}
+
 fn set_logo(connection: &Connection, workspace_id: &str, logo: Option<&WorkspaceLogo>) -> AppResult<()> {
     if let Some(logo) = logo {
         validated_logo(logo)?;
@@ -235,6 +250,10 @@ impl Hive {
         rename(&self.db().connection(), workspace_id, &validated_name(name)?)?;
         self.announce_workspaces_changed();
         Ok(())
+    }
+
+    pub fn load_workspace_logo(&self, workspace_id: &str) -> AppResult<WorkspaceLogo> {
+        logo_of(&self.db().connection(), workspace_id)
     }
 
     pub fn set_workspace_logo(&self, workspace_id: &str, logo: Option<&WorkspaceLogo>) -> AppResult<()> {
@@ -343,6 +362,19 @@ mod tests {
         set_logo(&connection, &workspace.id, None).unwrap();
         assert_eq!(workspaces(&connection).unwrap()[0].logo, None);
         assert!(set_logo(&connection, "ghost", None).is_err());
+    }
+
+    #[test]
+    fn loads_one_logo_on_its_own_and_digests_it_by_content() {
+        let db = Db::open_in_memory().unwrap();
+        let connection = db.connection();
+        let workspace = insert_workspace(&connection, "Work").unwrap();
+        assert!(matches!(logo_of(&connection, &workspace.id), Err(AppError::NotFound(_))));
+        assert!(matches!(logo_of(&connection, "ghost"), Err(AppError::NotFound(_))));
+        set_logo(&connection, &workspace.id, Some(&png_logo(16))).unwrap();
+        assert_eq!(logo_of(&connection, &workspace.id).unwrap(), png_logo(16));
+        assert_eq!(logo_digest("aGk="), "96e3186af2815065fbc894de1bdadda7830527fffdba6bdd709789cf0ee79a6a");
+        assert_ne!(logo_digest("aGk="), logo_digest("aGl="));
     }
 
     #[test]
