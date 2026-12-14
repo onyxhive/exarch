@@ -48,6 +48,7 @@ const GLYPHS = {
     </>
   ),
   minus: <Path d="M5 12h14" />,
+  chart: <Path d="M5 20v-7M12 20V5M19 20v-10" />,
   terminal: (
     <>
       <Rect x={3} y={4} width={18} height={16} rx={2} />

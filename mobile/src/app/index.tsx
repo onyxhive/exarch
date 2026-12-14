@@ -6,9 +6,11 @@ import { clientFor, useHiveStatus } from "@/hive/connections";
 import { isSameMachine, machineStateOf, type MachineState, type TailnetMachine } from "@/hive/discovery";
 import { MIN_MACHINES } from "@/hive/fanOut";
 import { connectFirstHive, refreshMachines, useDiscovery } from "@/hive/machines";
+import { useMachineHealth } from "@/hive/machineHooks";
 import { useSavedHives, type SavedHive } from "@/hive/savedHives";
 import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
+import { HealthLine } from "@/ui/HealthCard";
 import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
 import { colors, HIVE_STATUS_COLOR, HIVE_STATUS_LABEL, sizes, space, TOUCH_TARGET, type } from "@/ui/theme";
@@ -34,9 +36,16 @@ function shortName(dnsName: string): string {
   return dnsName.split(".")[0];
 }
 
-function HiveRow({ hive }: { hive: SavedHive }) {
+function HiveRow({ hive, refreshCount }: { hive: SavedHive; refreshCount: number }) {
   const client = clientFor(hive);
   const status = useHiveStatus(client);
+  const health = useMachineHealth(client);
+  const reloadHealth = health.reload;
+
+  useEffect(() => {
+    if (refreshCount > 0) reloadHealth();
+  }, [refreshCount, reloadHealth]);
+
   const identity = client.hiveIdentity();
   const version = status === "online" && identity ? identity.version : null;
 
@@ -58,6 +67,7 @@ function HiveRow({ hive }: { hive: SavedHive }) {
             {`  ${hive.address}`}
             {version ? `  v${version}` : ""}
           </Text>
+          {status === "online" && health.data ? <HealthLine health={health.data} /> : null}
         </View>
       </Pressable>
       <IconButton
@@ -208,6 +218,12 @@ export default function HivesScreen() {
   const hives = useSavedHives();
   const { machines, probes, isRefreshing } = useDiscovery();
   const insets = useSafeAreaInsets();
+  const [refreshCount, setRefreshCount] = useState(0);
+
+  function refresh() {
+    setRefreshCount((count) => count + 1);
+    void refreshMachines();
+  }
 
   useEffect(() => {
     void refreshMachines();
@@ -228,7 +244,14 @@ export default function HivesScreen() {
       <Stack.Screen
         options={{
           title: "Hives",
-          headerRight: () => <IconButton icon="plus" label="Add hive" onPress={() => openHiveForm()} />,
+          headerRight: () => (
+            <View style={styles.headerActions}>
+              {hives.length > 0 && (
+                <IconButton icon="chart" label="Usage on every machine" onPress={() => router.push("/usage")} />
+              )}
+              <IconButton icon="plus" label="Add hive" onPress={() => openHiveForm()} />
+            </View>
+          ),
         }}
       />
       <ScrollView
@@ -236,7 +259,7 @@ export default function HivesScreen() {
         refreshControl={
           <RefreshControl
             refreshing={isRefreshing}
-            onRefresh={() => void refreshMachines()}
+            onRefresh={refresh}
             tintColor={colors.mutedForeground}
             colors={[colors.foreground]}
             progressBackgroundColor={colors.card}
@@ -246,7 +269,7 @@ export default function HivesScreen() {
       >
         {hives.length === 0 && <FirstHive />}
         {hives.map((hive) => (
-          <HiveRow key={hive.id} hive={hive} />
+          <HiveRow key={hive.id} hive={hive} refreshCount={refreshCount} />
         ))}
         {needsToken.map((machine) => (
           <NeedsTokenRow key={machine.dnsName} machine={machine} />
@@ -260,6 +283,7 @@ export default function HivesScreen() {
 
 const styles = StyleSheet.create({
   list: { flexGrow: 1, paddingTop: space.sm },
+  headerActions: { flexDirection: "row" },
   rowFrame: { flexDirection: "row", alignItems: "center", paddingRight: space.xs },
   row: {
     flex: 1,

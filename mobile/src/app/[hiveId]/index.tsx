@@ -1,5 +1,5 @@
 import { ActivityIndicator, FlatList, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack, router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EMPTY_FEED } from "@desktop/feed";
 import { memo, useCallback, useEffect, useState } from "react";
@@ -21,12 +21,14 @@ import {
 import { snippetOf, type ChatSearchHit } from "@/hive/chatSearch";
 import { useChatSearch, type ChatSearchResults } from "@/hive/chatSearchHooks";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useMachineHealth } from "@/hive/machineHooks";
 import { useSessionBoard, useWorkspaces } from "@/hive/sessionBoard";
 import { stableTasks } from "@/hive/stableTasks";
 import { Banner } from "@/ui/Banner";
 import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
 import { Dropdown } from "@/ui/Dropdown";
+import { HealthCard } from "@/ui/HealthCard";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
@@ -135,6 +137,10 @@ function openWorkspaces(hiveId: string) {
 
 function openSchedules(hiveId: string) {
   router.push({ pathname: "/[hiveId]/schedules", params: { hiveId } });
+}
+
+function openMachine(hiveId: string) {
+  router.push({ pathname: "/[hiveId]/machine", params: { hiveId } });
 }
 
 function openTerminalPicker(hiveId: string) {
@@ -298,6 +304,9 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
     client,
   );
   const workspaces = useWorkspaces(connectionId, client);
+  const health = useMachineHealth(client);
+  const reloadHealth = health.reload;
+  useFocusEffect(reloadHealth);
   const [query, setQuery] = useState("");
   const search = useChatSearch(client, query, status === "online");
   const projectNames = projectNamesOf(workspaces.workspaces);
@@ -385,7 +394,10 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + space.xl }]}
           stickySectionHeadersEnabled={false}
           ListHeaderComponent={
-            <ScopePicker workspaces={workspaces.workspaces ?? []} scope={board.scope} onChange={changeScope} />
+            <>
+              <HealthCard reading={health} onPress={() => openMachine(hive.id)} />
+              <ScopePicker workspaces={workspaces.workspaces ?? []} scope={board.scope} onChange={changeScope} />
+            </>
           }
           renderSectionHeader={({ section }) => (
             <SectionHeader section={section} onToggle={() => toggleSection(section.id)} />

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatSpend, Spend, UsageCosts, WindowSpend } from "@desktop/usageCosts";
 import { formatCost, formatTokens, spendSummary, totalTokens } from "../../../src/usageCosts.ts";
-import { combinedCosts, costliestFirst, machineTotal } from "./usageCosts.ts";
+import { combinedCosts, costliestFirst, costNote, machineTotal } from "./usageCosts.ts";
 
 function spend(costUsd: number, outputTokens = 0): Spend {
   return { inputTokens: 0, outputTokens, cacheWriteTokens: 0, cacheReadTokens: 0, costUsd };
@@ -89,4 +89,9 @@ test("ranks by the chosen window and drops chats that cost nothing there", () =>
     ["y"],
   );
   assert.deepEqual(combinedCosts([]).accounts, []);
+});
+
+test("says where costs come from and which models had no price", () => {
+  assert.match(costNote([]), /^Estimated at API list prices/);
+  assert.match(costNote(["gpt-x", "y"]), /No price is known for gpt-x, y, so those tokens count as \$0\.$/);
 });

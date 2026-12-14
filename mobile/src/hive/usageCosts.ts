@@ -1,5 +1,5 @@
 import type { AccountSpend, ChatSpend, SpendWindow, UsageCosts, WindowSpend } from "@desktop/usageCosts";
-import { addedWindows, NO_SPEND } from "../../../src/usageCosts.ts";
+import { addedWindows, COST_SOURCE_NOTE, NO_SPEND } from "../../../src/usageCosts.ts";
 
 export interface MachineCosts {
   machine: string;
@@ -55,4 +55,9 @@ export function combinedCosts(machines: MachineCosts[]): CombinedCosts {
     topChats: costliestFirst(chats, "month").slice(0, TOP_CHAT_COUNT),
     unpricedModels: [...new Set(machines.flatMap(({ costs }) => costs.unpricedModels))].sort(),
   };
+}
+
+export function costNote(unpricedModels: string[]): string {
+  if (unpricedModels.length === 0) return COST_SOURCE_NOTE;
+  return `${COST_SOURCE_NOTE} No price is known for ${unpricedModels.join(", ")}, so those tokens count as $0.`;
 }
