@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "./Icon";
+import { Sheet, SheetOption } from "./Sheet";
 import { colors, radii, sizes, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "./theme";
 
 export interface DropdownOption<T extends string> {
@@ -26,7 +26,6 @@ const CHIP_HIT_SLOP = { top: 6, bottom: 6, left: 2, right: 2 };
 
 export function Dropdown<T extends string>({ label, value, options, look = "row", isLast, onChange }: DropdownProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
-  const insets = useSafeAreaInsets();
   const selected = options.find((option) => option.value === value);
   const shownValue = selected?.label ?? (value || "None");
   const isEmpty = options.length === 0;
@@ -72,51 +71,21 @@ export function Dropdown<T extends string>({ label, value, options, look = "row"
           {!isEmpty && <Icon name="chevronRight" size={SMALL_ICON_SIZE} color={colors.secondaryLabel} />}
         </Pressable>
       )}
-      <Modal
-        visible={isOpen}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        navigationBarTranslucent
-        onRequestClose={() => setIsOpen(false)}
-      >
-        <View style={styles.backdrop}>
-          <Pressable
-            style={StyleSheet.absoluteFill}
-            onPress={() => setIsOpen(false)}
-            accessibilityRole="button"
-            accessibilityLabel="Close"
-          />
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + space.sm }]} accessibilityViewIsModal>
-            <View style={styles.handle} />
-            <Text style={styles.sheetTitle} accessibilityRole="header">
-              {label}
-            </Text>
-            <FlatList
-              data={options}
-              keyExtractor={(option) => option.value}
-              renderItem={({ item }) => {
-                const isSelected = item.value === value;
-                return (
-                  <Pressable
-                    style={({ pressed }) => [styles.option, pressed && styles.pressed]}
-                    onPress={() => choose(item.value)}
-                    role="radio"
-                    aria-checked={isSelected}
-                  >
-                    {item.leading}
-                    <View style={styles.optionText}>
-                      <Text style={[styles.optionLabel, isSelected && styles.optionSelected]}>{item.label}</Text>
-                      {item.description ? <Text style={styles.optionDescription}>{item.description}</Text> : null}
-                    </View>
-                    {isSelected && <Icon name="check" color={colors.primary} />}
-                  </Pressable>
-                );
-              }}
+      <Sheet title={label} isOpen={isOpen} onClose={() => setIsOpen(false)}>
+        <FlatList
+          data={options}
+          keyExtractor={(option) => option.value}
+          renderItem={({ item }) => (
+            <SheetOption
+              label={item.label}
+              description={item.description}
+              leading={item.leading}
+              isSelected={item.value === value}
+              onPress={() => choose(item.value)}
             />
-          </View>
-        </View>
-      </Modal>
+          )}
+        />
+      </Sheet>
     </>
   );
 }
@@ -148,41 +117,4 @@ const styles = StyleSheet.create({
   rowLabel: { ...type.body, color: colors.mutedForeground },
   rowValueGroup: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space.sm },
   rowValue: { flexShrink: 1, ...type.body, color: colors.foreground, fontWeight: "500", textAlign: "right" },
-  backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.scrim },
-  sheet: {
-    maxHeight: "70%",
-    borderTopLeftRadius: radii.bubble,
-    borderTopRightRadius: radii.bubble,
-    backgroundColor: colors.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-  },
-  handle: {
-    alignSelf: "center",
-    width: sizes.sheetHandle,
-    height: space.xs,
-    marginTop: space.sm,
-    borderRadius: radii.pill,
-    backgroundColor: colors.input,
-  },
-  sheetTitle: {
-    paddingHorizontal: space.lg,
-    paddingTop: space.md,
-    paddingBottom: space.sm,
-    ...type.label,
-    color: colors.mutedForeground,
-    fontWeight: "600",
-  },
-  option: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: space.md,
-    minHeight: TOUCH_TARGET + space.xs,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.sm,
-  },
-  optionText: { flex: 1, gap: 2 },
-  optionLabel: { ...type.body, fontSize: 16, color: colors.foreground },
-  optionSelected: { fontWeight: "600" },
-  optionDescription: { ...type.label, color: colors.mutedForeground },
 });

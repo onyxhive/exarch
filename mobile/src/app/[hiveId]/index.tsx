@@ -28,6 +28,7 @@ import { Banner } from "@/ui/Banner";
 import { Button, IconButton } from "@/ui/Button";
 import { Dot } from "@/ui/Dot";
 import { Dropdown } from "@/ui/Dropdown";
+import { HeaderMenu } from "@/ui/HeaderMenu";
 import { HealthCard } from "@/ui/HealthCard";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
@@ -354,10 +355,15 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
           title: hive.name,
           headerRight: () => (
             <View style={styles.headerActions}>
-              <IconButton icon="terminal" label="Open a terminal" onPress={() => openTerminalPicker(hive.id)} />
-              <IconButton icon="clock" label="Schedules" onPress={() => openSchedules(hive.id)} />
-              <IconButton icon="layers" label="Workspaces" onPress={() => openWorkspaces(hive.id)} />
               <IconButton icon="plus" label="New session" onPress={() => openNewSession(hive.id)} />
+              <HeaderMenu
+                title={hive.name}
+                actions={[
+                  { icon: "terminal", label: "Open a terminal", onPress: () => openTerminalPicker(hive.id) },
+                  { icon: "clock", label: "Schedules", onPress: () => openSchedules(hive.id) },
+                  { icon: "layers", label: "Workspaces", onPress: () => openWorkspaces(hive.id) },
+                ]}
+              />
             </View>
           ),
         }}

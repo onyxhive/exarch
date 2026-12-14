@@ -48,6 +48,20 @@ const GLYPHS = {
     </>
   ),
   minus: <Path d="M5 12h14" />,
+  more: (
+    <>
+      <Circle cx={5} cy={12} r={1.5} fill="currentColor" stroke="none" />
+      <Circle cx={12} cy={12} r={1.5} fill="currentColor" stroke="none" />
+      <Circle cx={19} cy={12} r={1.5} fill="currentColor" stroke="none" />
+    </>
+  ),
+  moreVertical: (
+    <>
+      <Circle cx={12} cy={5} r={1.5} fill="currentColor" stroke="none" />
+      <Circle cx={12} cy={12} r={1.5} fill="currentColor" stroke="none" />
+      <Circle cx={12} cy={19} r={1.5} fill="currentColor" stroke="none" />
+    </>
+  ),
   chart: <Path d="M5 20v-7M12 20V5M19 20v-10" />,
   terminal: (
     <>
