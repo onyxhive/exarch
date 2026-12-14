@@ -143,6 +143,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     }),
   );
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [isLoadingLatest, setIsLoadingLatest] = useState(true);
   const [liveBatch] = useState(
     () =>
       new LiveBatch<LineEvent>({
@@ -174,10 +175,12 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     liveDuringLoad.begin();
     olderPages.reset(null);
     setIsLoadingOlder(false);
+    setIsLoadingLatest(true);
     const settleLoad = (base: (current: ChatFeed) => ChatFeed) => {
       const live = liveDuringLoad.heldItems().filter((event) => !loadedHistory.contains(event));
       liveDuringLoad.end();
       setFeed((current) => live.reduce(reduceLiveFeed, base(current)));
+      setIsLoadingLatest(false);
       rememberLive(live);
     };
     newestHistoryPage(client, chatId).then(
@@ -284,5 +287,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     answer,
     loadOlder,
     isLoadingOlder,
+    isLoadingLatest,
+    hasOlder: olderPages.hasOlder(),
   };
 }

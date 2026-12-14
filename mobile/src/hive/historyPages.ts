@@ -38,6 +38,10 @@ export class OlderPages {
     this.inFlight = null;
   }
 
+  hasOlder(): boolean {
+    return this.before !== null;
+  }
+
   nextRequest(): OlderPageRequest | null {
     if (this.before === null || this.inFlight !== null) return null;
     return { before: this.before, token: Symbol(this.before) };

@@ -43,3 +43,13 @@ test("resumes following after a jump to the newest message, even mid-scroll", ()
   follow.scrolled(450);
   assert.equal(follow.isFollowingLatest(), true);
 });
+
+test("stops following when jumping to an older message, even while the jump starts near the newest", () => {
+  const follow = new FollowLatest(NEAR_LATEST_PX);
+  follow.jumpedAway();
+  follow.scrolled(10);
+  assert.equal(follow.isFollowingLatest(), false);
+  follow.scrolled(900);
+  follow.scrolled(20);
+  assert.equal(follow.isFollowingLatest(), true);
+});

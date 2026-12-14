@@ -1,4 +1,6 @@
 import type { AgentEvent, ToolSummary } from "./agentEvents";
+import { itemIdFor, newItemId } from "./feedItemIds";
+import type { LineEvent } from "./loadedHistory";
 import { clockTime } from "./tasks";
 import type { FeedItem, ImageAttachment, PermissionDecision, RunningShell, Step } from "./types";
 
@@ -39,12 +41,12 @@ const GROUP_PASSTHROUGH_KINDS = new Set<FeedItem["kind"]>(["permission", "subage
 type AgentItem = Extract<FeedItem, { kind: "agent" }>;
 type StepsItem = Extract<FeedItem, { kind: "steps" }>;
 type SubagentItem = Extract<FeedItem, { kind: "subagent" }>;
+type UserItem = Extract<FeedItem, { kind: "user" }>;
+type TextEvent = Extract<LineEvent, { kind: "text" }>;
+type ToolStartedEvent = Extract<LineEvent, { kind: "toolStarted" }>;
 
-let createdItemCount = 0;
-
-function newItemId(): string {
-  createdItemCount += 1;
-  return `feed-item-${createdItemCount}`;
+function idOf(feed: ChatFeed, event: LineEvent): string {
+  return itemIdFor(feed.items, event.lineId);
 }
 
 function isAgentItem(item: FeedItem): item is AgentItem {
@@ -77,11 +79,12 @@ function appendDelta(feed: ChatFeed, messageId: string, index: number, text: str
   return withItems(feed, items);
 }
 
-function finalizeText(feed: ChatFeed, messageId: string, text: string): ChatFeed {
+function finalizeText(feed: ChatFeed, event: TextEvent): ChatFeed {
+  const { messageId, text } = event;
   const position = feed.items.findIndex((item) => isAgentItem(item) && item.messageId === messageId && !item.isFinal);
   if (position === -1) {
     const created: AgentItem = {
-      id: newItemId(),
+      id: idOf(feed, event),
       kind: "agent",
       messageId,
       blockIndex: -1,
@@ -115,10 +118,11 @@ function groupWith(group: StepsItem, step: Step): StepsItem {
   return { ...group, steps, files: changedFileCount(steps) };
 }
 
-function withGroupedStep(items: FeedItem[], step: Step): FeedItem[] {
+function withGroupedStep(items: FeedItem[], step: Step, lineId: string | undefined): FeedItem[] {
   const at = openGroupIndex(items);
   if (at === -1) {
-    return [...items, { id: newItemId(), kind: "steps", steps: [step], files: changedFileCount([step]), time: "" }];
+    const id = itemIdFor(items, lineId);
+    return [...items, { id, kind: "steps", steps: [step], files: changedFileCount([step]), time: "" }];
   }
   return items.map((item, index) => (index === at && item.kind === "steps" ? groupWith(item, step) : item));
 }
@@ -154,7 +158,7 @@ function mapSteps(items: FeedItem[], change: (step: Step) => Step): FeedItem[] {
 
 type Shells = Record<string, RunningShell>;
 
-function withShell(shells: Shells, event: Extract<AgentEvent, { kind: "toolStarted" }>): Shells {
+function withShell(shells: Shells, event: ToolStartedEvent): Shells {
   const { toolUseId, parentToolUseId, summary } = event;
   if (summary.verb !== SHELL_VERB || parentToolUseId !== null) return shells;
   const shell: RunningShell = {
@@ -181,7 +185,7 @@ function editsOf(summary: ToolSummary): Pick<Step, "filePath" | "edits"> {
   return summary.edits ? { filePath: summary.filePath, edits: summary.edits } : {};
 }
 
-function startTool(feed: ChatFeed, event: Extract<AgentEvent, { kind: "toolStarted" }>): ChatFeed {
+function startTool(feed: ChatFeed, event: ToolStartedEvent): ChatFeed {
   const { toolUseId, parentToolUseId, summary } = event;
   const step: Step = {
     id: toolUseId,
@@ -197,7 +201,7 @@ function startTool(feed: ChatFeed, event: Extract<AgentEvent, { kind: "toolStart
   const shells = withShell(feed.shells, event);
   if (isSubagentLaunch(feed.items, toolUseId)) return { ...feed, runningTools, shells };
   const nestedItems = parentToolUseId ? withSubagentStep(feed.items, parentToolUseId, step) : null;
-  return { ...feed, runningTools, shells, items: nestedItems ?? withGroupedStep(feed.items, step) };
+  return { ...feed, runningTools, shells, items: nestedItems ?? withGroupedStep(feed.items, step, event.lineId) };
 }
 
 function finishTool(feed: ChatFeed, toolUseId: string, isError: boolean): ChatFeed {
@@ -233,10 +237,11 @@ function permissionItem(event: Extract<AgentEvent, { kind: "permissionRequested"
   };
 }
 
-function startSubagent(feed: ChatFeed, event: Extract<AgentEvent, { kind: "subagentStarted" }>): ChatFeed {
+function startSubagent(feed: ChatFeed, event: Extract<LineEvent, { kind: "subagentStarted" }>): ChatFeed {
   if (feed.items.some((item) => item.kind === "subagent" && item.toolUseId === event.toolUseId)) return feed;
+  const remaining = withoutStep(feed.items, event.toolUseId);
   const created: SubagentItem = {
-    id: newItemId(),
+    id: itemIdFor(remaining, event.lineId),
     kind: "subagent",
     toolUseId: event.toolUseId,
     agentType: event.agentType,
@@ -246,7 +251,7 @@ function startSubagent(feed: ChatFeed, event: Extract<AgentEvent, { kind: "subag
     summary: null,
     steps: [],
   };
-  return withItems(feed, [...withoutStep(feed.items, event.toolUseId), created]);
+  return withItems(feed, [...remaining, created]);
 }
 
 function updateSubagent(feed: ChatFeed, toolUseId: string, change: (item: SubagentItem) => SubagentItem): ChatFeed {
@@ -272,24 +277,25 @@ function replaceRequest(feed: ChatFeed, requestId: string, replacement: FeedItem
   return withItems(feed, feed.items.map((item) => (isRequest(item, requestId) ? replacement : item)));
 }
 
-function endTurn(feed: ChatFeed, isError: boolean, message: string | null): ChatFeed {
+function endTurn(feed: ChatFeed, event: Extract<LineEvent, { kind: "turnEnded" }>): ChatFeed {
   const shells = withoutShells(feed.shells, (shell) => !shell.isBackground);
   const settled = { ...feed, runningTools: {}, shells, turnStartedAt: null };
-  if (!isError || !message) return settled;
-  return withItems(settled, [...settled.items, { id: newItemId(), kind: "note", text: `The turn failed: ${message}` }]);
+  if (!event.isError || !event.message) return settled;
+  const failure: FeedItem = { id: idOf(feed, event), kind: "note", text: `The turn failed: ${event.message}` };
+  return withItems(settled, [...settled.items, failure]);
 }
 
-export function reduceFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
+export function reduceFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
   switch (event.kind) {
     case "userText":
       return withItems(feed, [
         ...feed.items,
-        { id: newItemId(), kind: "user", text: event.text, time: "", images: event.images },
+        { id: idOf(feed, event), kind: "user", text: event.text, time: "", images: event.images },
       ]);
     case "textDelta":
       return appendDelta(feed, event.messageId, event.index, event.text);
     case "text":
-      return finalizeText(feed, event.messageId, event.text);
+      return finalizeText(feed, event);
     case "toolStarted":
       return startTool(feed, event);
     case "toolFinished":
@@ -316,13 +322,13 @@ export function reduceFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
     case "questionAnswered":
       return withAnswers(feed, event.requestId, event.answers);
     case "interrupted":
-      return withStop(feed);
+      return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "interrupted" }]);
     case "turnEnded":
-      return endTurn(feed, event.isError, event.message);
+      return endTurn(feed, event);
     case "processExited":
       return withItems({ ...feed, runningTools: {}, shells: {}, turnStartedAt: null }, [
         ...feed.items,
-        { id: newItemId(), kind: "note", text: event.message },
+        { id: idOf(feed, event), kind: "note", text: event.message },
       ]);
     case "subagentStarted":
       return startSubagent(feed, event);
@@ -353,8 +359,11 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
   return withItems(feed, items);
 }
 
-export function reduceLiveFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
-  if (event.kind === "userText") return withSentMessage(feed, event.text, event.images ?? []);
+export function reduceLiveFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
+  if (event.kind === "userText") {
+    const { text, images = [] } = event;
+    return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), images });
+  }
   const reduced = reduceFeed(feed, event);
   if (event.kind === "toolStarted") return stampToolGroup(reduced, event.toolUseId);
   if (event.kind !== "text") return reduced;
@@ -365,12 +374,12 @@ export function reduceLiveFeed(feed: ChatFeed, event: AgentEvent): ChatFeed {
   return withItems(reduced, items);
 }
 
+function withUserItem(feed: ChatFeed, item: UserItem): ChatFeed {
+  return { ...feed, turnStartedAt: feed.turnStartedAt ?? Date.now(), items: [...feed.items, item] };
+}
+
 export function withSentMessage(feed: ChatFeed, text: string, images: ImageAttachment[]): ChatFeed {
-  return {
-    ...feed,
-    turnStartedAt: feed.turnStartedAt ?? Date.now(),
-    items: [...feed.items, { id: newItemId(), kind: "user", text, time: clockTime(), images }],
-  };
+  return withUserItem(feed, { id: newItemId(), kind: "user", text, time: clockTime(), images });
 }
 
 function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDecision): ChatFeed {
@@ -392,11 +401,8 @@ function withAnswers(feed: ChatFeed, requestId: string, answers: Record<string, 
   return replaceRequest(feed, requestId, { id: newItemId(), kind: "user", text, time: clockTime() });
 }
 
-function withStop(feed: ChatFeed): ChatFeed {
-  return withItems(feed, [...feed.items, { id: newItemId(), kind: "interrupted" }]);
-}
 
-export function feedFromHistory(events: AgentEvent[]): ChatFeed {
+export function feedFromHistory(events: LineEvent[]): ChatFeed {
   const replayed = events.reduce(reduceFeed, EMPTY_FEED);
   return { ...replayed, runningTools: {}, shells: {}, turnStartedAt: null };
 }

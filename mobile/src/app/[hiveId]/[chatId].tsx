@@ -25,6 +25,7 @@ import type { Chat, FeedItem } from "@desktop/types";
 import { useChat, useChatFeed } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { FollowLatest } from "@/hive/followLatest";
+import { useMessageJump } from "@/hive/messageJumpHooks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { usePhotoAttachments } from "@/hive/photoAttachments";
 import { useVoiceMessage } from "@/hive/voiceMessage";
@@ -46,6 +47,13 @@ const COMPOSER_MAX_HEIGHT = 160;
 const OLDER_PAGE_THRESHOLD_SCREENS = 0.5;
 const KEEP_READING_POSITION = { minIndexForVisible: 1 };
 const OFFLINE_PLACEHOLDER = "Offline. You can read but not send";
+const REVEAL_RETRY_MS = 120;
+const REVEAL_POSITION = 0.5;
+
+interface RevealFailure {
+  index: number;
+  averageItemLength: number;
+}
 
 function distanceFromLatest(event: NativeSyntheticEvent<NativeScrollEvent>): number {
   return event.nativeEvent.contentOffset.y;
@@ -110,11 +118,11 @@ function SendButton({ canSend, canStop, onSend, onStop }: SendButtonProps) {
 }
 
 function Conversation({ hive, client }: HiveConnection) {
-  const { chatId } = useLocalSearchParams<{ chatId: string }>();
+  const { chatId, lineId } = useLocalSearchParams<{ chatId: string; lineId?: string }>();
   const status = useHiveStatus(client);
   const { chat, updateChat } = useChat(client, chatId);
-  const { feed, error, isShowingSaved, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } =
-    useChatFeed(client, chatId);
+  const chatFeed = useChatFeed(client, chatId);
+  const { feed, error, isShowingSaved, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } = chatFeed;
   const [optionError, setOptionError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [follow] = useState(() => new FollowLatest(NEAR_BOTTOM_PX));
@@ -144,18 +152,48 @@ function Conversation({ hive, client }: HiveConnection) {
     agents: capabilities?.agents ?? [],
     isUltracodeAvailable,
   };
+  const jump = useMessageJump({
+    lineId,
+    items: feed.items,
+    history: {
+      isLoading: !isOnline || chatFeed.isLoadingLatest || isLoadingOlder,
+      hasOlder: chatFeed.hasOlder,
+    },
+    loadOlder,
+    reveal: revealItem,
+  });
+  const { highlightedId } = jump;
 
   const renderFeedItem = useCallback(
     ({ item }: ListRenderItemInfo<FeedItem>) => (
-      <FeedItemView
-        item={item}
-        isStreaming={isRunning && item.kind === "agent" && !item.isFinal}
-        onDecide={decide}
-        onAnswer={answer}
-      />
+      <View style={item.id === highlightedId && styles.highlighted}>
+        <FeedItemView
+          item={item}
+          isStreaming={isRunning && item.kind === "agent" && !item.isFinal}
+          onDecide={decide}
+          onAnswer={answer}
+        />
+      </View>
     ),
-    [isRunning, decide, answer],
+    [isRunning, decide, answer, highlightedId],
   );
+
+  function scrollToIndex(index: number) {
+    list.current?.scrollToIndex({ index, animated: true, viewPosition: REVEAL_POSITION });
+  }
+
+  function revealItem(itemId: string) {
+    const index = newestFirst.findIndex((item) => item.id === itemId);
+    if (index === -1) return;
+    if (index > 0) follow.jumpedAway();
+    showFollowState();
+    scrollToIndex(index);
+  }
+
+  function retryReveal({ index, averageItemLength }: RevealFailure) {
+    list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+    setTimeout(() => scrollToIndex(index), REVEAL_RETRY_MS);
+  }
 
   function showFollowState() {
     setIsFollowingLatest(follow.isFollowingLatest());
@@ -243,6 +281,7 @@ function Conversation({ hive, client }: HiveConnection) {
             onScroll={trackScroll}
             onEndReached={loadOlder}
             onEndReachedThreshold={OLDER_PAGE_THRESHOLD_SCREENS}
+            onScrollToIndexFailed={retryReveal}
             ListHeaderComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
             ListFooterComponent={
               isLoadingOlder ? (
@@ -250,6 +289,11 @@ function Conversation({ hive, client }: HiveConnection) {
               ) : undefined
             }
           />
+          {jump.note && (
+            <View style={styles.jumpNote} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              <Text style={styles.jumpNoteText}>{jump.note}</Text>
+            </View>
+          )}
           {!isFollowingLatest && (
             <Pressable
               style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
@@ -330,6 +374,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.message,
   },
   latestPressed: { backgroundColor: colors.card },
+  highlighted: {
+    marginHorizontal: -space.sm,
+    paddingHorizontal: space.sm,
+    borderRadius: radii.card,
+    backgroundColor: colors.inlineCode,
+  },
+  jumpNote: {
+    position: "absolute",
+    alignSelf: "center",
+    top: space.md,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
+    borderRadius: radii.pill,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.input,
+    backgroundColor: colors.message,
+  },
+  jumpNoteText: { ...type.label, color: colors.foreground },
   latestLabel: { ...type.label, color: colors.foreground, fontWeight: "500" },
   dock: {
     gap: space.sm,

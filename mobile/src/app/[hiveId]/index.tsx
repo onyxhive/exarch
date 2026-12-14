@@ -18,7 +18,7 @@ import {
   type Scope,
   type SectionId,
 } from "@/hive/board";
-import { snippetOf } from "@/hive/chatSearch";
+import { snippetOf, type ChatSearchHit } from "@/hive/chatSearch";
 import { useChatSearch, type ChatSearchResults } from "@/hive/chatSearchHooks";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { useSessionBoard, useWorkspaces } from "@/hive/sessionBoard";
@@ -242,12 +242,16 @@ interface SearchResultsProps {
   search: ChatSearchResults;
   projectNames: Map<string, string>;
   bottomInset: number;
-  onOpen: (chatId: string) => void;
+  onOpenHit: (hit: ChatSearchHit) => void;
 }
 
-function SearchResults({ search, projectNames, bottomInset, onOpen }: SearchResultsProps) {
+function SearchResults({ search, projectNames, bottomInset, onOpenHit }: SearchResultsProps) {
   const now = Date.now();
   const hits = search.page?.hits ?? [];
+  const openHitOf = (chatId: string) => {
+    const hit = hits.find((candidate) => candidate.chat.id === chatId);
+    if (hit) onOpenHit(hit);
+  };
   const isFirstPageLoading = search.isLoading && hits.length === 0;
   const emptyState = isFirstPageLoading ? (
     <View style={styles.loading}>
@@ -271,7 +275,7 @@ function SearchResults({ search, projectNames, bottomInset, onOpen }: SearchResu
           task={taskOf(item.chat, now)}
           projectName={projectNames.get(item.chat.projectId) ?? ""}
           snippet={snippetOf(item)}
-          onOpen={onOpen}
+          onOpen={openHitOf}
         />
       )}
       onEndReached={search.loadMore}
@@ -302,6 +306,14 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
   const currentScopeKey = scopeKey(board.scope);
   const openSession = useCallback(
     (chatId: string) => router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId } }),
+    [hive.id],
+  );
+  const openSearchHit = useCallback(
+    ({ chat, lineId }: ChatSearchHit) =>
+      router.push({
+        pathname: "/[hiveId]/[chatId]",
+        params: lineId ? { hiveId: hive.id, chatId: chat.id, lineId } : { hiveId: hive.id, chatId: chat.id },
+      }),
     [hive.id],
   );
 
@@ -360,7 +372,12 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
         />
       </View>
       {search.text !== "" ? (
-        <SearchResults search={search} projectNames={projectNames} bottomInset={insets.bottom} onOpen={openSession} />
+        <SearchResults
+          search={search}
+          projectNames={projectNames}
+          bottomInset={insets.bottom}
+          onOpenHit={openSearchHit}
+        />
       ) : (
         <SectionList
           sections={sections}
