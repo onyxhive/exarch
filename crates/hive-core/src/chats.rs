@@ -98,7 +98,7 @@ impl AgentCommand {
         }
     }
 
-    fn parse(text: &str) -> AgentCommand {
+    pub(crate) fn parse(text: &str) -> AgentCommand {
         match text {
             "claude-lyxa" => AgentCommand::ClaudeLyxa,
             "claude-lyxa-team" => AgentCommand::ClaudeLyxaTeam,
@@ -130,7 +130,7 @@ impl PermissionMode {
         }
     }
 
-    fn parse(text: &str) -> PermissionMode {
+    pub(crate) fn parse(text: &str) -> PermissionMode {
         match text {
             "acceptEdits" => PermissionMode::AcceptEdits,
             "auto" => PermissionMode::Auto,
@@ -213,7 +213,7 @@ pub struct NewChat {
     pub title: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ChatOptions {
     pub command: AgentCommand,
@@ -262,7 +262,7 @@ fn is_agent_name(value: &str) -> bool {
         && value.chars().all(|character| character.is_ascii_alphanumeric() || "-_.:".contains(character))
 }
 
-fn validated_agent(agent: &str) -> AppResult<()> {
+pub(crate) fn validated_agent(agent: &str) -> AppResult<()> {
     if !is_agent_name(agent) {
         return Err(AppError::Invalid("agent may only hold letters, digits and -_.:".into()));
     }

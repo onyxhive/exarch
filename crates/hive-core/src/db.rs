@@ -105,6 +105,21 @@ CREATE TABLE chat_search_progress (
     indexed_at INTEGER NOT NULL
 );
 "#,
+    r#"
+CREATE TABLE session_presets (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    command TEXT NOT NULL,
+    model TEXT NOT NULL,
+    effort TEXT NOT NULL,
+    permission_mode TEXT NOT NULL,
+    fast_mode INTEGER NOT NULL,
+    ultracode INTEGER NOT NULL,
+    agent TEXT NOT NULL,
+    prompt TEXT
+);
+"#,
 ];
 
 pub struct Db(Mutex<Connection>);

@@ -53,6 +53,10 @@ fn route_library(hive: &Hive, command: &str, args: &Value) -> Routed {
         "detach_tag" => reply(hive.detach_tag(&text(args, "workspaceId")?, &text(args, "tagId")?)),
         "get_settings" => reply(hive.get_settings()),
         "set_setting" => reply(hive.set_setting(&text(args, "key")?, &text(args, "value")?)),
+        "list_presets" => reply(hive.list_presets()),
+        "create_preset" => reply(hive.create_preset(&arg(args, "draft")?)),
+        "rename_preset" => reply(hive.rename_preset(&text(args, "presetId")?, &text(args, "name")?)),
+        "delete_preset" => reply(hive.delete_preset(&text(args, "presetId")?)),
         _ => return Ok(None),
     };
     value.map(Some)
