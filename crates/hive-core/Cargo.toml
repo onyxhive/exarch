@@ -15,6 +15,7 @@ base64 = "0.23"
 getrandom = "0.3"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 time = { version = "0.3.55", features = ["parsing"] }
+jiff = "0.2.40"
 sha2 = "0.10"
 symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4", "wav", "pcm"] }
 whisper-rs = "0.16"
