@@ -22,7 +22,7 @@ import { needsRespawn, RESPAWN_LOCKED } from "@desktop/liveOptions";
 import { isTurnActiveStatus } from "@desktop/status";
 import { displayTitle } from "@desktop/tasks";
 import type { Chat, FeedItem } from "@desktop/types";
-import { useChatFeed, useChats } from "@/hive/chats";
+import { useChat, useChatFeed } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { FollowLatest } from "@/hive/followLatest";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
@@ -108,7 +108,7 @@ function SendButton({ canSend, canStop, onSend, onStop }: SendButtonProps) {
 function Conversation({ client }: HiveConnection) {
   const { chatId } = useLocalSearchParams<{ chatId: string }>();
   const status = useHiveStatus(client);
-  const { chats, upsertChat } = useChats(client);
+  const { chat, updateChat } = useChat(client, chatId);
   const { feed, error, isShowingSaved, dismissError, send, stop, decide, answer, loadOlder, isLoadingOlder } =
     useChatFeed(client, chatId);
   const [optionError, setOptionError] = useState<string | null>(null);
@@ -120,7 +120,6 @@ function Conversation({ client }: HiveConnection) {
   const isKeyboardVisible = useKeyboardVisible();
   const list = useRef<FlatList<FeedItem>>(null);
   const newestFirst = useMemo(() => [...feed.items].reverse(), [feed.items]);
-  const chat = chats.find((candidate) => candidate.id === chatId);
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
@@ -177,7 +176,7 @@ function Conversation({ client }: HiveConnection) {
       return;
     }
     try {
-      upsertChat(await client.call<Chat>("update_chat_options", { chatId, options: { ...current, ...change } }));
+      updateChat(await client.call<Chat>("update_chat_options", { chatId, options: { ...current, ...change } }));
     } catch (failure) {
       setOptionError(errorMessage(failure));
     }

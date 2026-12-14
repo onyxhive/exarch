@@ -31,6 +31,7 @@ import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
 import { persistLater } from "./persistLater";
 import { saveTranscript, savedTranscript } from "./savedTranscripts";
+import { fetchChat, isChat } from "./singleChat";
 import { withLiveEvents, withNewestPage, type CachedTranscript } from "./transcriptCache";
 
 const LIVE_FLUSH_MS = 40;
@@ -43,6 +44,10 @@ function isChatList(value: unknown): value is Chat[] {
 
 function chatListKey(cacheKey: string): string {
   return `${cacheKey}:chats`;
+}
+
+function chatKey(cacheKey: string, chatId: string): string {
+  return `${cacheKey}:chat:${chatId}`;
 }
 
 function olderPagesBefore(transcript: CachedTranscript | null): OlderPages {
@@ -76,6 +81,38 @@ export function useChats(client: HiveClient) {
   const upsertChat = (chat: Chat) => setData((current) => upsert(current ?? saved, chat));
   useHiveEvent<Chat>(client, CHAT_UPDATED, upsertChat);
   return { chats: data ?? saved ?? [], isLoaded: data !== null, error, upsertChat };
+}
+
+export function useChat(client: HiveClient, chatId: string) {
+  const status = useHiveStatus(client);
+  const [cacheKey] = useState(() => cacheKeyOf(client));
+  const [chat, setChat] = useState(() => readCached(chatKey(cacheKey, chatId), isChat));
+
+  const updateChat = useCallback(
+    (latest: Chat) => {
+      setChat(latest);
+      writeCached(chatKey(cacheKey, chatId), JSON.stringify(latest));
+    },
+    [cacheKey, chatId],
+  );
+
+  useEffect(() => {
+    if (status !== "online") return;
+    let isCurrent = true;
+    fetchChat(client, chatId).then(
+      (fetched) => isCurrent && updateChat(fetched),
+      () => undefined,
+    );
+    return () => {
+      isCurrent = false;
+    };
+  }, [client, chatId, status, updateChat]);
+
+  useHiveEvent<Chat>(client, CHAT_UPDATED, (updated) => {
+    if (updated.id === chatId) updateChat(updated);
+  });
+
+  return { chat, updateChat };
 }
 
 async function newestHistoryPage(client: HiveClient, chatId: string): Promise<HistoryPage> {
