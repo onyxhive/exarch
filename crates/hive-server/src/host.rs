@@ -6,7 +6,7 @@ use std::time::Duration;
 use hive_core::error::{AppError, AppResult};
 use hive_core::subprocess::{self, Limits, Output};
 
-use crate::identity::{TailnetNode, tailnet_node_of};
+use crate::identity::{Tailnet, TailnetNode, tailnet_node_of};
 use crate::machines::{Machine, machines_of};
 
 pub const DEFAULT_PORT: u16 = 7878;
@@ -19,6 +19,7 @@ const TAILSCALE_PROGRAMS: [&str; 4] = [
     "/opt/homebrew/bin/tailscale",
     "/usr/local/bin/tailscale",
 ];
+const SELF_STATUS_ARGS: [&str; 3] = ["status", "--json", "--peers=false"];
 const TAILSCALE_MISSING: &str =
     "Tailscale is not installed or not connected. Start Tailscale, or pass an explicit bind address";
 const HOSTNAME_PROGRAM: &str = "hostname";
@@ -51,12 +52,20 @@ fn tailscale_answer(args: &[&str]) -> Option<String> {
     (output.is_success && !output.is_truncated).then_some(output.stdout)
 }
 
-pub(crate) fn whois_json(peer: IpAddr) -> Option<String> {
-    tailscale_answer(&["whois", "--json", &peer.to_string()])
+pub(crate) struct InstalledTailscale;
+
+impl Tailnet for InstalledTailscale {
+    fn whois_json(&self, peer: IpAddr) -> Option<String> {
+        tailscale_answer(&["whois", "--json", &peer.to_string()])
+    }
+
+    fn self_status_json(&self) -> Option<String> {
+        tailscale_answer(&SELF_STATUS_ARGS)
+    }
 }
 
 pub fn tailnet_node() -> io::Result<TailnetNode> {
-    let status = tailscale_answer(&["status", "--json", "--peers=false"])
+    let status = tailscale_answer(&SELF_STATUS_ARGS)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, TAILSCALE_MISSING))?;
     tailnet_node_of(&status).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
