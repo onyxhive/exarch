@@ -14,7 +14,7 @@ xattr -dr com.apple.quarantine "/Applications/Onyx Hive.app"
 
 ## Server (onyxhive)
 
-`onyxhive` runs the hive headless on a Linux or macOS machine so the phone app can drive it over [Tailscale](https://tailscale.com). It only listens on the machine's Tailscale address, and every connection needs the remote token.
+`onyxhive` runs the hive headless on a Linux or macOS machine so the phone app can drive it over [Tailscale](https://tailscale.com). It only listens on the machine's Tailscale address. Your own Tailscale devices connect without a token: the hive asks Tailscale who is connecting and lets in devices signed in as the machine's owner. Anything else needs the remote token.
 
 ```sh
 cargo install --path crates/onyxhive
@@ -23,7 +23,9 @@ onyxhive project add Work ~/code/my-repo
 onyxhive serve
 ```
 
-To keep it running on Linux, install the systemd user unit:
+A tagged machine (one added with an auth key, like most servers) has no owner, so Tailscale sign-in stays off until you name the logins to let in, with `--allow-login you@example.com` (repeatable) or `ONYXHIVE_ALLOW_LOGIN=you@example.com,other@example.com`. `serve` prints the machine name and who can sign in.
+
+To keep it running on Linux, install the systemd user unit, and fill in `ONYXHIVE_ALLOW_LOGIN=` in it if the machine is tagged:
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -33,16 +35,16 @@ systemctl --user enable --now onyxhive
 sudo loginctl enable-linger "$USER"
 ```
 
-Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every paired phone within 30 seconds, even while `serve` is running. `serve` takes `--bind ADDR` and `--port N` (default 7878).
+Data lives in `~/.local/share/onyx-hive` on Linux (`--data-dir` to change it). `onyxhive workspace list` shows workspaces and projects, `onyxhive token` prints the token and `onyxhive token --rotate` replaces it, which signs out every paired phone within 30 seconds, even while `serve` is running. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
 
 ## Phone app
 
-The Expo app in `mobile/` pairs with a hive by address and token:
+The Expo app in `mobile/` pairs with a hive by its machine name. Type the name, done:
 
-- On a Mac, open **Settings > Remote access** in Onyx Hive, turn it on, and copy the address and token.
-- On a server, use the address `onyxhive serve` prints and the output of `onyxhive token`.
+- On a Mac, open **Settings > Remote access** in Onyx Hive, turn it on, and type the machine name it shows (like `my-macbook`) in the phone app.
+- On a server, type the machine name `onyxhive serve` prints.
 
-The phone must be on the same tailnet. Rotating the token disconnects every phone until it is paired again.
+The phone must be on the same tailnet and signed in to Tailscale as an allowed login. Leave the token empty for that. A device outside your account needs the token from **Settings > Remote access** or `onyxhive token`; rotating it disconnects every phone that uses it until it is paired again.
 
 ## Development
 

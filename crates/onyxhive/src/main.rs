@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -5,21 +6,28 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use hive_core::Hive;
-use hive_server::{DEFAULT_PORT, HEARTBEAT, remote_token, rotate_remote_token, tailscale_ipv4, token_path};
+use hive_server::{
+    DEFAULT_PORT, HEARTBEAT, ServerOptions, TailnetNode, remote_token, rotate_remote_token, tailnet_node,
+    tailscale_ipv4,
+};
 use tokio::signal::unix::{SignalKind, signal};
 
 type Outcome = Result<(), Box<dyn Error>>;
 
 const DATA_DIR_NAME: &str = "onyx-hive";
+const ALLOW_LOGIN_VARIABLE: &str = "ONYXHIVE_ALLOW_LOGIN";
+const LOGIN_SEPARATOR: char = ',';
 const USAGE: &str = "\
 Usage:
-  onyxhive serve [--bind ADDR] [--port N] [--data-dir DIR]
+  onyxhive serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--data-dir DIR]
   onyxhive token [--rotate] [--data-dir DIR]
   onyxhive workspace list [--data-dir DIR]
   onyxhive workspace add <name> [--data-dir DIR]
   onyxhive project add <workspace> <path> [--data-dir DIR]
 
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
+Devices signed in to Tailscale as this machine's owner connect without a token.
+--allow-login, or ONYXHIVE_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
 The default port is 7878 and the default data dir is ~/.local/share/onyx-hive on Linux.";
 
 struct Options {
@@ -27,6 +35,7 @@ struct Options {
     data_dir: Option<PathBuf>,
     bind: Option<IpAddr>,
     port: u16,
+    allowed_logins: Vec<String>,
     is_rotation: bool,
     is_help: bool,
 }
@@ -41,6 +50,7 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
         data_dir: None,
         bind: None,
         port: DEFAULT_PORT,
+        allowed_logins: Vec::new(),
         is_rotation: false,
         is_help: false,
     };
@@ -55,6 +65,7 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
                 let port = flag_value(&argument, &mut arguments)?;
                 options.port = port.parse().map_err(|_| format!("{port} is not a port number"))?;
             }
+            "--allow-login" => options.allowed_logins.push(flag_value(&argument, &mut arguments)?),
             "--rotate" => options.is_rotation = true,
             "-h" | "--help" => options.is_help = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
@@ -71,17 +82,45 @@ fn data_dir(options: &Options) -> Result<PathBuf, String> {
     dirs::data_dir().map(|folder| folder.join(DATA_DIR_NAME)).ok_or_else(|| "no data dir found, pass --data-dir".into())
 }
 
+fn allowed_logins(options: &Options, node: Option<&TailnetNode>) -> BTreeSet<String> {
+    let from_environment = std::env::var(ALLOW_LOGIN_VARIABLE).unwrap_or_default();
+    let explicit = from_environment.split(LOGIN_SEPARATOR).chain(options.allowed_logins.iter().map(String::as_str));
+    let owner = node.and_then(|node| node.owner_login.as_deref());
+    owner.into_iter().chain(explicit).map(str::trim).filter(|login| !login.is_empty()).map(str::to_string).collect()
+}
+
+fn print_pairing(ip: IpAddr, node: Option<&TailnetNode>, allowed_logins: &BTreeSet<String>) {
+    match node.and_then(|node| node.magic_dns_name.as_deref()) {
+        Some(name) => println!("Type this machine name in the phone app: {name} ({ip})"),
+        None => println!("Type this address in the phone app: {ip}"),
+    }
+    if allowed_logins.is_empty() {
+        println!("Tailscale sign-in is off: this machine has no Tailscale owner (tagged) and no login is allowed.");
+        println!("Turn it on with --allow-login you@example.com or {ALLOW_LOGIN_VARIABLE}=you@example.com");
+    } else {
+        let logins: Vec<&str> = allowed_logins.iter().map(String::as_str).collect();
+        println!("Tailscale sign-in is on for: {}", logins.join(", "));
+    }
+    println!("Other devices need the token, print it with: onyxhive token");
+}
+
 fn serve(options: &Options, data_dir: &Path) -> Outcome {
     let ip = match options.bind {
         Some(ip) => ip,
         None => IpAddr::V4(tailscale_ipv4()?),
     };
+    let node = tailnet_node().ok();
+    let allowed_logins = allowed_logins(options, node.as_ref());
     let hive = Hive::open(data_dir)?;
     hive.start_reaper();
-    let server = hive_server::start(hive.clone(), SocketAddr::new(ip, options.port), HEARTBEAT)?;
+    let server_options = ServerOptions {
+        address: SocketAddr::new(ip, options.port),
+        heartbeat: HEARTBEAT,
+        allowed_logins: allowed_logins.clone(),
+    };
+    let server = hive_server::start(hive.clone(), server_options)?;
     println!("Onyx Hive is listening on {}", server.socket_url());
-    println!("Pair the phone app with that address and the token in {}", token_path(data_dir).display());
-    println!("Print the token with: onyxhive token");
+    print_pairing(ip, node.as_ref(), &allowed_logins);
     wait_for_stop_signal()?;
     println!("Stopping Onyx Hive");
     server.stop();

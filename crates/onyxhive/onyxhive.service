@@ -4,6 +4,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
+Environment=ONYXHIVE_ALLOW_LOGIN=
 ExecStart=%h/.cargo/bin/onyxhive serve
 Restart=on-failure
 RestartSec=10
