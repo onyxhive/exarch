@@ -48,7 +48,8 @@ export function RemoteAccessSection() {
   }
 
   const problem = failure ?? status?.error ?? loaded.error;
-  const phoneAddress = status?.machineName ?? status?.address;
+  const shortMachineName = status?.machineName?.split(".")[0];
+  const phoneAddress = shortMachineName || status?.address;
   return (
     <SettingsSection title="Remote access">
       <SettingsRow
