@@ -67,6 +67,13 @@
       ],
       "expo-asset",
       [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow $(PRODUCT_NAME) to pick photos and screenshots you send to your agents.",
+          "cameraPermission": "Allow $(PRODUCT_NAME) to take photos you send to your agents."
+        }
+      ],
+      [
         "expo-share-intent",
         {
           "androidIntentFilters": ["text/*"],

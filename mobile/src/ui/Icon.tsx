@@ -33,6 +33,13 @@ const GLYPHS = {
     </>
   ),
   mic: <Path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3" />,
+  image: (
+    <>
+      <Rect x={3} y={4} width={18} height={16} rx={2} />
+      <Circle cx={8.5} cy={9.5} r={1.5} />
+      <Path d="M21 15l-5-5-10 10" />
+    </>
+  ),
 };
 
 export type IconName = keyof typeof GLYPHS;

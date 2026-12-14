@@ -18,6 +18,7 @@ import { cacheKeyOf, errorMessage, useHiveStatus, type HiveConnection } from "@/
 import { readCached, writeCached } from "@/hive/deviceCache";
 import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
+import { usePhotoAttachments } from "@/hive/photoAttachments";
 import { useWorkspaces } from "@/hive/sessionBoard";
 import { useVoiceMessage, type VoiceUpload } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
@@ -25,6 +26,7 @@ import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
+import { AttachPhotoButton, PendingPhotos } from "@/ui/PhotoAttachments";
 import { TextField } from "@/ui/TextField";
 import { MicButton, RecordingBar } from "@/ui/VoiceControls";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
@@ -34,6 +36,7 @@ const NO_PROJECT = "";
 const PROMPT_MIN_HEIGHT = 140;
 const DICTATE_LABEL = "Hold to dictate the prompt";
 const DICTATE_HINT = "Hold the mic to dictate";
+const PHOTO_ONLY_TITLE = "Photo";
 const DEFAULT_OPTIONS: Omit<ChatOptions, "command"> = {
   model: DEFAULT_MODEL,
   effort: DEFAULT_EFFORT,
@@ -65,6 +68,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const [isStarting, setIsStarting] = useState(false);
   const isOnline = status === "online";
   const voice = useVoiceMessage({ client, isOnline, onError: setError, deliver: insertSpokenPrompt });
+  const attachments = usePhotoAttachments(setError);
 
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId) ?? workspaces[0];
   const projects = workspace?.projects ?? [];
@@ -86,7 +90,8 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
     ultracode: preferred.ultracode && isUltracodeAvailable,
   };
   const lists = { commands, models, agents, isUltracodeAvailable };
-  const canStart = Boolean(project) && text.trim() !== "" && isOnline && !isStarting && !problem;
+  const hasMessage = text.trim() !== "" || attachments.photos.length > 0;
+  const canStart = Boolean(project) && hasMessage && isOnline && !isStarting && !problem && !attachments.isPreparing;
 
   async function insertSpokenPrompt(upload: VoiceUpload) {
     const spoken = (await client.call<Transcript>("transcribe_audio", { ...upload })).text.trim();
@@ -110,12 +115,13 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   async function start() {
     if (!project) return;
     const prompt = text.trim();
-    const draft: ChatDraft = { ...options, projectId: project.id, provider: "Claude Code", title: titleFrom(prompt) };
+    const title = titleFrom(prompt) || PHOTO_ONLY_TITLE;
+    const draft: ChatDraft = { ...options, projectId: project.id, provider: "Claude Code", title };
     setIsStarting(true);
     try {
       const chat = await client.call<Chat>("create_chat", { draft });
       rememberPicks(project.id);
-      await client.call("send_message", { chatId: chat.id, text: prompt, attachments: [] });
+      await client.call("send_message", { chatId: chat.id, text: prompt, attachments: attachments.photos });
       router.replace({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId: chat.id } });
     } catch (failure) {
       setError(errorMessage(failure));
@@ -140,16 +146,16 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
           minHeight={PROMPT_MIN_HEIGHT}
           accessibilityLabel="Prompt"
         />
-        {voice.isSupported && (
-          <View style={styles.voiceRow}>
-            {voice.hold.phase === "idle" ? (
-              <Text style={styles.voiceHint}>{DICTATE_HINT}</Text>
-            ) : (
-              <RecordingBar voice={voice} />
-            )}
-            <MicButton voice={voice} isEnabled={isOnline} label={DICTATE_LABEL} />
-          </View>
-        )}
+        <PendingPhotos attachments={attachments} />
+        <View style={styles.voiceRow}>
+          <AttachPhotoButton attachments={attachments} isEnabled={isOnline} />
+          {voice.isSupported && voice.hold.phase !== "idle" ? (
+            <RecordingBar voice={voice} />
+          ) : (
+            <Text style={styles.voiceHint}>{voice.isSupported ? DICTATE_HINT : ""}</Text>
+          )}
+          {voice.isSupported && <MicButton voice={voice} isEnabled={isOnline} label={DICTATE_LABEL} />}
+        </View>
         <View style={styles.group}>
           {workspaces.length > 1 && workspace && (
             <Dropdown

@@ -26,6 +26,7 @@ import { useChat, useChatFeed } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { FollowLatest } from "@/hive/followLatest";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
+import { usePhotoAttachments } from "@/hive/photoAttachments";
 import { useVoiceMessage } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
@@ -33,6 +34,7 @@ import { ChatShortcuts } from "@/ui/ChatShortcuts";
 import { FeedItemView } from "@/ui/FeedItemView";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
+import { AttachPhotoButton, PendingPhotos } from "@/ui/PhotoAttachments";
 import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
 import { ChatImageSourceContext } from "@/ui/UserImages";
@@ -125,8 +127,9 @@ function Conversation({ hive, client }: HiveConnection) {
   const imageSource = useMemo(() => ({ client, chatId }), [client, chatId]);
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
-  const hasDraft = draft.trim() !== "";
   const isOnline = status === "online";
+  const attachments = usePhotoAttachments(setOptionError);
+  const hasDraft = draft.trim() !== "" || attachments.photos.length > 0;
   const voice = useVoiceMessage({
     client,
     isOnline,
@@ -193,10 +196,12 @@ function Conversation({ hive, client }: HiveConnection) {
 
   function submit() {
     const text = draft.trim();
-    if (!text || !isOnline) return;
+    const { photos } = attachments;
+    if (!hasDraft || !isOnline || attachments.isPreparing) return;
     setDraft("");
+    attachments.clear();
     jumpToLatest();
-    void send(text);
+    void send(text, photos);
   }
 
   function dismissErrors() {
@@ -269,7 +274,9 @@ function Conversation({ hive, client }: HiveConnection) {
             <AgentOptionControls look="chip" options={optionsOf(chat)} lists={optionLists} onChange={changeOptions} />
           </ScrollView>
         )}
+        <PendingPhotos attachments={attachments} />
         <View style={styles.composer}>
+          {!isVoiceActive && <AttachPhotoButton attachments={attachments} isEnabled={isOnline} />}
           {isVoiceActive ? (
             <RecordingBar voice={voice} />
           ) : (
@@ -287,7 +294,7 @@ function Conversation({ hive, client }: HiveConnection) {
           )}
           {voice.isSupported && (!hasDraft || isVoiceActive) && <MicButton voice={voice} isEnabled={isOnline} />}
           <SendButton
-            canSend={hasDraft && isOnline}
+            canSend={hasDraft && isOnline && !attachments.isPreparing}
             canStop={isRunning && !hasDraft && isOnline}
             onSend={submit}
             onStop={stop}

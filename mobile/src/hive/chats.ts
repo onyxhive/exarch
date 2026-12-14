@@ -14,7 +14,7 @@ import {
   withSentMessage,
   type ChatFeed,
 } from "@desktop/feed";
-import type { Chat, PermissionDecision, RuleScope } from "@desktop/types";
+import type { Chat, ImageAttachment, PermissionDecision, RuleScope } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
 import { readCached, writeCached } from "./deviceCache";
@@ -249,12 +249,13 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     [client, chatId],
   );
 
-  async function send(text: string) {
+  async function send(text: string, attachments: ImageAttachment[]) {
     try {
-      await client.call("send_message", { chatId, text, attachments: [] });
+      await client.call("send_message", { chatId, text, attachments });
     } catch (failure) {
       const message = errorMessage(failure);
-      setFeed((current) => reduceFeed(withSentMessage(current, text, []), { kind: "processExited", message }));
+      const unsent = (current: ChatFeed) => withSentMessage(current, text, attachments);
+      setFeed((current) => reduceFeed(unsent(current), { kind: "processExited", message }));
       setError(message);
     }
   }
