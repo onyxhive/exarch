@@ -24,6 +24,7 @@ import { displayTitle } from "@desktop/tasks";
 import type { Chat, FeedItem } from "@desktop/types";
 import { useChatFeed, useChats } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { FollowLatest } from "@/hive/followLatest";
 import { Banner } from "@/ui/Banner";
 import { Dropdown } from "@/ui/Dropdown";
 import { FeedItemView } from "@/ui/FeedItemView";
@@ -37,10 +38,10 @@ const NEAR_BOTTOM_PX = 80;
 const SCROLL_THROTTLE_MS = 100;
 const COMPOSER_MAX_HEIGHT = 160;
 const OLDER_PAGE_THRESHOLD_SCREENS = 0.5;
-const PINNED_TO_NEWEST = { minIndexForVisible: 0, autoscrollToTopThreshold: NEAR_BOTTOM_PX };
+const KEEP_READING_POSITION = { minIndexForVisible: 1 };
 
-function isScrolledNearBottom(event: NativeSyntheticEvent<NativeScrollEvent>): boolean {
-  return event.nativeEvent.contentOffset.y < NEAR_BOTTOM_PX;
+function distanceFromLatest(event: NativeSyntheticEvent<NativeScrollEvent>): number {
+  return event.nativeEvent.contentOffset.y;
 }
 
 function feedItemKey(item: FeedItem): string {
@@ -111,7 +112,8 @@ function Conversation({ client }: HiveConnection) {
   );
   const [optionError, setOptionError] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const [isAwayFromLatest, setIsAwayFromLatest] = useState(false);
+  const [follow] = useState(() => new FollowLatest(NEAR_BOTTOM_PX));
+  const [isFollowingLatest, setIsFollowingLatest] = useState(true);
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const isKeyboardVisible = useKeyboardVisible();
@@ -134,6 +136,23 @@ function Conversation({ client }: HiveConnection) {
     [isRunning, decide, answer],
   );
 
+  function showFollowState() {
+    setIsFollowingLatest(follow.isFollowingLatest());
+  }
+
+  function startUserScroll() {
+    follow.userScrollStarted();
+  }
+
+  function endUserScroll() {
+    follow.userScrollEnded();
+  }
+
+  function trackScroll(event: NativeSyntheticEvent<NativeScrollEvent>) {
+    follow.scrolled(distanceFromLatest(event));
+    showFollowState();
+  }
+
   async function changeOptions(change: OptionChange) {
     if (!chat) return;
     const current = optionsOf(chat);
@@ -149,7 +168,8 @@ function Conversation({ client }: HiveConnection) {
   }
 
   function jumpToLatest() {
-    setIsAwayFromLatest(false);
+    follow.jumpedToLatest();
+    showFollowState();
     list.current?.scrollToOffset({ offset: 0, animated: true });
   }
 
@@ -181,8 +201,12 @@ function Conversation({ client }: HiveConnection) {
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
           scrollEventThrottle={SCROLL_THROTTLE_MS}
-          maintainVisibleContentPosition={PINNED_TO_NEWEST}
-          onScroll={(event) => setIsAwayFromLatest(!isScrolledNearBottom(event))}
+          maintainVisibleContentPosition={isFollowingLatest ? undefined : KEEP_READING_POSITION}
+          onScrollBeginDrag={startUserScroll}
+          onScrollEndDrag={endUserScroll}
+          onMomentumScrollBegin={startUserScroll}
+          onMomentumScrollEnd={endUserScroll}
+          onScroll={trackScroll}
           onEndReached={loadOlder}
           onEndReachedThreshold={OLDER_PAGE_THRESHOLD_SCREENS}
           ListHeaderComponent={isRunning ? <WorkingRow activity={activity} /> : undefined}
@@ -192,7 +216,7 @@ function Conversation({ client }: HiveConnection) {
             ) : undefined
           }
         />
-        {isAwayFromLatest && (
+        {!isFollowingLatest && (
           <Pressable
             style={({ pressed }) => [styles.latest, pressed && styles.latestPressed]}
             onPress={jumpToLatest}
