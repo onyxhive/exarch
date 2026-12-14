@@ -20,6 +20,15 @@ import {
 import type { Chat, PermissionDecision, RuleScope } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
+import {
+  FULL_HISTORY_COMMAND,
+  HISTORY_PAGE_COMMAND,
+  lacksHistoryPages,
+  OlderPages,
+  wholeHistory,
+  withOlderItems,
+  type HistoryPage,
+} from "./historyPages";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
 
 function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
@@ -36,27 +45,41 @@ export function useChats(client: HiveClient) {
   return { chats: data ?? [], isLoaded: data !== null, error, upsertChat };
 }
 
+async function newestHistoryPage(client: HiveClient, chatId: string): Promise<HistoryPage> {
+  try {
+    return await client.call<HistoryPage>(HISTORY_PAGE_COMMAND, { chatId });
+  } catch (failure) {
+    if (!lacksHistoryPages(failure)) throw failure;
+    return wholeHistory(await client.call<LineEvent[]>(FULL_HISTORY_COMMAND, { chatId }));
+  }
+}
+
 export function useChatFeed(client: HiveClient, chatId: string) {
   const status = useHiveStatus(client);
   const [feed, setFeed] = useState<ChatFeed>(EMPTY_FEED);
   const [error, setError] = useState<string | null>(null);
   const [liveDuringLoad] = useState(() => new LoadBuffer<LineEvent>());
   const [loadedHistory] = useState(() => new LoadedHistory());
+  const [olderPages] = useState(() => new OlderPages());
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
   useEffect(() => {
     if (status !== "online") return;
     let isCurrent = true;
     liveDuringLoad.begin();
+    olderPages.reset(null);
+    setIsLoadingOlder(false);
     const settleLoad = (base: (current: ChatFeed) => ChatFeed) => {
       const live = liveDuringLoad.heldItems().filter((event) => !loadedHistory.contains(event));
       liveDuringLoad.end();
       setFeed((current) => live.reduce(reduceLiveFeed, base(current)));
     };
-    client.call<LineEvent[]>("load_chat_history", { chatId }).then(
-      (events) => {
+    newestHistoryPage(client, chatId).then(
+      (page) => {
         if (!isCurrent) return;
-        loadedHistory.record(events);
-        settleLoad(() => feedFromHistory(events));
+        loadedHistory.record(page.events);
+        olderPages.reset(page.beforeCursor);
+        settleLoad(() => feedFromHistory(page.events));
       },
       (failure) => {
         if (!isCurrent) return;
@@ -68,7 +91,28 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       isCurrent = false;
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, liveDuringLoad, loadedHistory]);
+  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages]);
+
+  function loadOlder() {
+    const request = olderPages.nextRequest();
+    if (!request) return;
+    olderPages.start(request);
+    setIsLoadingOlder(true);
+    client.call<HistoryPage>(HISTORY_PAGE_COMMAND, { chatId, before: request.before }).then(
+      (page) => {
+        if (!olderPages.isCurrent(request)) return;
+        olderPages.settle(request, page.beforeCursor);
+        setFeed((current) => withOlderItems(current, feedFromHistory(page.events).items));
+        setIsLoadingOlder(false);
+      },
+      (failure) => {
+        if (!olderPages.isCurrent(request)) return;
+        olderPages.settle(request, request.before);
+        setError(errorMessage(failure));
+        setIsLoadingOlder(false);
+      },
+    );
+  }
 
   useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
     if (payload.chatId !== chatId) return;
@@ -110,5 +154,5 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   const answer = (requestId: string, answers: Record<string, string>) =>
     perform("answer_question", { requestId, answers }, (current) => withAnswers(current, requestId, answers));
 
-  return { feed, error, dismissError: () => setError(null), send, stop, decide, answer };
+  return { feed, error, dismissError: () => setError(null), send, stop, decide, answer, loadOlder, isLoadingOlder };
 }
