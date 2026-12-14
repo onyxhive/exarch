@@ -10,6 +10,7 @@ pub mod folders;
 pub mod git;
 pub mod hive;
 pub mod notifier;
+pub mod phone_approvals;
 pub mod process;
 pub mod project_files;
 pub mod project_rules;

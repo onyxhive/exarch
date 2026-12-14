@@ -10,6 +10,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::chats::{Chat, ChatState};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
+use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::settings::stored_setting;
 
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
@@ -24,6 +25,8 @@ const CHAT_LINK: &str = "onyxhive://open";
 const TEST_TITLE: &str = "Onyx Hive";
 const TEST_BODY: &str = "Phone notifications work";
 const TEST_TAG: &str = "bell";
+const APPROVE_LABEL: &str = "Approve";
+const DENY_LABEL: &str = "Deny";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NtfyTarget {
@@ -99,6 +102,27 @@ impl Alert {
     }
 }
 
+pub struct PendingApproval<'a> {
+    pub request_id: &'a str,
+    pub tool: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApprovalButtons {
+    pub url: String,
+    pub tokens: ApprovalTokens,
+}
+
+impl ApprovalButtons {
+    fn header(&self) -> String {
+        [(APPROVE_LABEL, &self.tokens.approve), (DENY_LABEL, &self.tokens.deny)]
+            .map(|(label, token)| {
+                format!("http, {label}, {}, method=POST, body={}, clear=true", self.url, token.as_str())
+            })
+            .join("; ")
+    }
+}
+
 pub struct AlertContext<'a> {
     pub workspace: &'a str,
     pub chat: &'a Chat,
@@ -113,6 +137,7 @@ pub struct PhoneNotification {
     pub tag: &'static str,
     pub priority: &'static str,
     pub click: Option<String>,
+    pub buttons: Option<ApprovalButtons>,
 }
 
 impl PhoneNotification {
@@ -129,6 +154,7 @@ impl PhoneNotification {
             tag: alert.tag(),
             priority: alert.priority(),
             click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", chat.id)),
+            buttons: None,
         }
     }
 
@@ -139,6 +165,7 @@ impl PhoneNotification {
             tag: TEST_TAG,
             priority: "default",
             click: None,
+            buttons: None,
         }
     }
 
@@ -150,6 +177,9 @@ impl PhoneNotification {
         ];
         if let Some(click) = &self.click {
             headers.push(("Click", click.clone()));
+        }
+        if let Some(buttons) = &self.buttons {
+            headers.push(("Actions", buttons.header()));
         }
         headers
     }
@@ -206,6 +236,8 @@ pub struct Notifier {
     fixed_target: Mutex<Option<NtfyTarget>>,
     link_host: Mutex<Option<String>>,
     last_states: Mutex<HashMap<String, ChatState>>,
+    approval_url: Mutex<Option<String>>,
+    approvals: PhoneApprovals,
 }
 
 impl Default for Notifier {
@@ -221,6 +253,8 @@ impl Notifier {
             fixed_target: Mutex::new(None),
             link_host: Mutex::new(None),
             last_states: Mutex::new(HashMap::new()),
+            approval_url: Mutex::new(None),
+            approvals: PhoneApprovals::default(),
         }
     }
 
@@ -243,19 +277,33 @@ impl Notifier {
         NtfyTarget::new(&url, &token)
     }
 
-    fn notification_for(&self, connection: &Connection, chat: &Chat, tool: Option<&str>) -> Option<PhoneNotification> {
+    fn notification_for(
+        &self,
+        connection: &Connection,
+        chat: &Chat,
+        approval: Option<&PendingApproval<'_>>,
+    ) -> Option<PhoneNotification> {
         let alert = self.alert_on_change(chat)?;
         if !self.is_enabled(connection) {
             return None;
         }
         let workspace = workspace_name(connection, &chat.workspace_id).unwrap_or_default();
         let link_host = locked(&self.link_host).clone();
+        let tool = approval.and_then(|approval| approval.tool);
         let context = AlertContext { workspace: &workspace, chat, tool, link_host: link_host.as_deref() };
-        Some(PhoneNotification::of(alert, &context))
+        let buttons =
+            approval.filter(|_| alert == Alert::Approval).and_then(|approval| self.buttons_for(chat, approval));
+        Some(PhoneNotification { buttons, ..PhoneNotification::of(alert, &context) })
     }
 
-    pub fn notify(&self, connection: &Connection, chat: &Chat, tool: Option<&str>) {
-        let Some(notification) = self.notification_for(connection, chat, tool) else { return };
+    fn buttons_for(&self, chat: &Chat, approval: &PendingApproval<'_>) -> Option<ApprovalButtons> {
+        let url = locked(&self.approval_url).clone()?;
+        let tokens = self.approvals.issue(&chat.id, approval.request_id).ok()?;
+        Some(ApprovalButtons { url, tokens })
+    }
+
+    pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
+        let Some(notification) = self.notification_for(connection, chat, approval) else { return };
         let Ok(target) = self.configured_target(connection) else { return };
         let sender = self.sender.clone();
         thread::spawn(move || {
@@ -276,6 +324,32 @@ impl Notifier {
     pub fn use_link_host(&self, host: Option<String>) {
         *locked(&self.link_host) = host;
     }
+
+    pub fn accept_approvals_at(&self, url: String) {
+        *locked(&self.approval_url) = Some(url);
+    }
+
+    pub fn stop_approvals(&self) {
+        *locked(&self.approval_url) = None;
+        self.approvals.revoke_all();
+    }
+
+    #[cfg(test)]
+    pub(crate) fn issue_approval(&self, chat_id: &str, request_id: &str) -> AppResult<ApprovalTokens> {
+        self.approvals.issue(chat_id, request_id)
+    }
+
+    pub fn redeem_approval(&self, presented: &str) -> AppResult<PhoneDecision> {
+        self.approvals.redeem(presented)
+    }
+
+    pub fn revoke_approval(&self, chat_id: &str, request_id: &str) {
+        self.approvals.revoke(chat_id, request_id);
+    }
+
+    pub fn revoke_chat_approvals(&self, chat_id: &str) {
+        self.approvals.revoke_chat(chat_id);
+    }
 }
 
 impl Hive {
@@ -285,6 +359,14 @@ impl Hive {
 
     pub fn link_phone_notifications_to(&self, host: Option<String>) {
         self.notifier().use_link_host(host);
+    }
+
+    pub fn accept_phone_approvals_at(&self, url: String) {
+        self.notifier().accept_approvals_at(url);
+    }
+
+    pub fn stop_phone_approvals(&self) {
+        self.notifier().stop_approvals();
     }
 
     pub fn send_test_phone_notification(&self) -> AppResult<()> {
@@ -304,6 +386,7 @@ mod tests {
     use crate::workspaces::{ensure_default_workspace, workspaces};
 
     const URL: &str = "http://onyx.example.ts.net:2586/hive";
+    const APPROVAL_URL: &str = "http://100.64.0.1:7878/phone-approval";
     const RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
 
     struct Recorder(Mutex<mpsc::Sender<(NtfyTarget, PhoneNotification)>>);
@@ -393,6 +476,7 @@ mod tests {
                 tag: "warning",
                 priority: "high",
                 click: Some("onyxhive://open?host=mac.ts.net&chat=chat-1".into()),
+                buttons: None,
             }
         );
         let unlinked = AlertContext { workspace: "", chat: &chat, tool: None, link_host: None };
@@ -411,6 +495,7 @@ mod tests {
             tag: "x",
             priority: "default",
             click: Some("onyxhive://open?host=h&chat=c".into()),
+            buttons: None,
         };
         let headers = notification.headers();
         assert_eq!(headers[0], ("Title", format!("=?UTF-8?B?{}?=", STANDARD.encode("Work · Fix"))));
@@ -425,15 +510,62 @@ mod tests {
         let (notifier, received) = recording_notifier();
         notifier.use_link_host(Some("mac.example.ts.net".into()));
         let connection = db.connection();
+        let approval = PendingApproval { request_id: "r1", tool: Some("Edit") };
         for state in [ChatState::Running, ChatState::Permission, ChatState::Permission] {
-            notifier.notify(&connection, &chat(&workspace_id, state), Some("Edit"));
+            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
         }
         let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
         assert_eq!(target, NtfyTarget::new(URL, "tk_secret").unwrap());
         assert_eq!(target.authorization().as_deref(), Some("Bearer tk_secret"));
         assert_eq!(notification.title, "Personal · Fix the login bug");
         assert_eq!(notification.body, "Needs your approval: Edit");
+        assert_eq!(notification.buttons, None);
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn an_approval_alert_carries_single_use_approve_and_deny_buttons_beside_the_chat_link() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        notifier.use_link_host(Some("mac.example.ts.net".into()));
+        notifier.accept_approvals_at(APPROVAL_URL.into());
+        let connection = db.connection();
+        let approval = PendingApproval { request_id: "r1", tool: Some("Bash") };
+        for state in [ChatState::Running, ChatState::Permission] {
+            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
+        }
+        let (_, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        let tokens = notification.buttons.clone().unwrap().tokens;
+        let expected = format!(
+            "http, Approve, {APPROVAL_URL}, method=POST, body={}, clear=true; \
+             http, Deny, {APPROVAL_URL}, method=POST, body={}, clear=true",
+            tokens.approve.as_str(),
+            tokens.deny.as_str()
+        );
+        let headers = notification.headers();
+        assert!(headers.contains(&("Actions", expected)));
+        assert!(headers.contains(&("Click", "onyxhive://open?host=mac.example.ts.net&chat=chat-1".into())));
+        let decided = notifier.redeem_approval(tokens.approve.as_str()).unwrap();
+        assert_eq!((decided.chat_id.as_str(), decided.request_id.as_str()), ("chat-1", "r1"));
+        assert!(notifier.redeem_approval(tokens.deny.as_str()).is_err());
+    }
+
+    #[test]
+    fn stopping_approvals_drops_the_buttons_and_every_outstanding_token() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        notifier.accept_approvals_at(APPROVAL_URL.into());
+        let connection = db.connection();
+        let approval = PendingApproval { request_id: "r1", tool: None };
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), Some(&approval));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Permission), Some(&approval));
+        let (_, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        notifier.stop_approvals();
+        let tokens = notification.buttons.unwrap().tokens;
+        assert!(notifier.redeem_approval(tokens.approve.as_str()).is_err());
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), Some(&approval));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Permission), Some(&approval));
+        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.buttons, None);
     }
 
     #[test]
