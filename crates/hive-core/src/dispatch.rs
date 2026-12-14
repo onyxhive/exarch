@@ -6,11 +6,13 @@ use crate::error::AppResult;
 use crate::git::NewBranch;
 use crate::hive::Hive;
 use crate::runtime::PermissionAnswer;
+use crate::voice_audio::VoiceClip;
 
 type Routed = Result<Option<Value>, String>;
 type Route = fn(&Hive, &str, &Value) -> Routed;
 
-const ROUTES: [Route; 5] = [route_library, route_chats, route_workdirs, route_pull_requests, route_processes];
+const ROUTES: [Route; 6] =
+    [route_library, route_chats, route_workdirs, route_pull_requests, route_processes, route_voice];
 
 fn arg<T: DeserializeOwned>(args: &Value, key: &str) -> Result<T, String> {
     let value = args.get(key).cloned().unwrap_or(Value::Null);
@@ -151,6 +153,21 @@ fn route_processes(hive: &Hive, command: &str, args: &Value) -> Routed {
             reply(hive.terminal_resize(&text(args, "terminalId")?, arg(args, "cols")?, arg(args, "rows")?))
         }
         "terminal_close" => reply(hive.terminal_close(&text(args, "terminalId")?)),
+        _ => return Ok(None),
+    };
+    value.map(Some)
+}
+
+fn voice_clip(args: &Value) -> Result<VoiceClip, String> {
+    Ok(VoiceClip { audio_base64: text(args, "audioBase64")?, mime_type: text(args, "mimeType")? })
+}
+
+fn route_voice(hive: &Hive, command: &str, args: &Value) -> Routed {
+    let value = match command {
+        "voice_status" => reply(hive.voice_status()),
+        "prepare_voice" => reply(hive.prepare_voice()),
+        "transcribe_audio" => reply(hive.transcribe_audio(&voice_clip(args)?)),
+        "send_voice_message" => reply(hive.send_voice_message(&text(args, "chatId")?, &voice_clip(args)?)),
         _ => return Ok(None),
     };
     value.map(Some)

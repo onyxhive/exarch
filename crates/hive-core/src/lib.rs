@@ -25,6 +25,9 @@ pub mod tags;
 pub mod terminals;
 pub mod transcripts;
 pub mod usage;
+pub mod voice;
+pub mod voice_audio;
+pub mod voice_model;
 pub mod workspaces;
 pub mod worktrees;
 

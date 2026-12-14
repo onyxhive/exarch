@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::notifier::PHONE_NOTIFICATIONS_SETTING;
+use crate::voice_model::{VOICE_MODEL_NAMES, VOICE_MODEL_SETTING};
 use crate::worktrees::WORK_IN_WORKTREES_SETTING;
 
 const MAX_KEY_LENGTH: usize = 64;
@@ -34,6 +35,7 @@ const CHOICES: &[(&str, &[&str])] = &[
     (START_FROM_REMOTE_SETTING, TOGGLE_VALUES),
     (REMOTE_ACCESS_SETTING, TOGGLE_VALUES),
     (PERMISSION_MODE_SETTING, &["default", "acceptEdits", "auto", "plan", "bypassPermissions"]),
+    (VOICE_MODEL_SETTING, VOICE_MODEL_NAMES),
 ];
 
 pub fn stored_setting(connection: &Connection, key: &str) -> AppResult<Option<String>> {

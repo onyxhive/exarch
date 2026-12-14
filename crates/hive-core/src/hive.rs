@@ -13,6 +13,7 @@ use crate::prs::GitHub;
 use crate::runtime::AgentRuntime;
 use crate::scripts::ScriptRuns;
 use crate::terminals::Terminals;
+use crate::voice::Voice;
 use crate::workspaces;
 
 const DATABASE_FILE: &str = "onyx-hive.sqlite3";
@@ -27,6 +28,7 @@ struct Shared {
     project_files: ProjectFiles,
     script_runs: ScriptRuns,
     terminals: Terminals,
+    voice: Voice,
 }
 
 #[derive(Clone)]
@@ -61,6 +63,7 @@ impl Hive {
             project_files: ProjectFiles::default(),
             script_runs: ScriptRuns::default(),
             terminals: Terminals::default(),
+            voice: Voice::default(),
         };
         Hive { shared: Arc::new(shared) }
     }
@@ -103,6 +106,10 @@ impl Hive {
 
     pub(crate) fn terminals(&self) -> &Terminals {
         &self.shared.terminals
+    }
+
+    pub(crate) fn voice(&self) -> &Voice {
+        &self.shared.voice
     }
 
     pub fn shutdown(&self) {
