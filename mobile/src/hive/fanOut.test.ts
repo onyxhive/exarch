@@ -12,6 +12,7 @@ import {
   withChatState,
   withGroupRemembered,
   withRetryStarting,
+  withoutGroup,
   withRunProgress,
   type FanOutGroup,
   type RunTarget,
@@ -174,4 +175,14 @@ test("accepts saved groups and rejects damaged ones", () => {
   assert.equal(isFanOutGroupList([badSection]), false);
   const badOptions = { ...group, runs: [{ ...group.runs[0], target: { ...targetOn("a"), options: { model: "x" } } }] };
   assert.equal(isFanOutGroupList([badOptions]), false);
+});
+
+test("forgets only the deleted group", () => {
+  const first = { ...groupOn("a"), id: "first" };
+  const second = { ...groupOn("b"), id: "second" };
+  assert.deepEqual(
+    withoutGroup([first, second], "first").map((group) => group.id),
+    ["second"],
+  );
+  assert.deepEqual(withoutGroup([first], "missing"), [first]);
 });

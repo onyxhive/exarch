@@ -1,8 +1,8 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { describeTally, type FanOutGroup } from "@/hive/fanOut";
-import { useFanOutGroups } from "@/hive/fanOutGroups";
+import { forgetGroup, useFanOutGroups } from "@/hive/fanOutGroups";
 import { Button, IconButton } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { colors, sizes, space, type } from "@/ui/theme";
@@ -18,14 +18,24 @@ function openNewGroup() {
   router.push("/runs/new");
 }
 
+function confirmForget(group: FanOutGroup) {
+  Alert.alert(`Delete ${group.title}?`, "It leaves this list. The sessions stay on each machine.", [
+    { text: "Cancel", style: "cancel" },
+    { text: "Delete", style: "destructive", onPress: () => forgetGroup(group.id) },
+  ]);
+}
+
 function GroupRow({ group }: { group: FanOutGroup }) {
   const startedAt = new Date(group.createdAt).toLocaleString(undefined, STARTED_AT_FORMAT);
   return (
     <Pressable
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       onPress={() => router.push({ pathname: "/runs/[groupId]", params: { groupId: group.id } })}
+      onLongPress={() => confirmForget(group)}
       accessibilityRole="button"
-      accessibilityHint="Opens how each machine is doing"
+      accessibilityHint="Opens how each machine is doing. Long press to delete."
+      accessibilityActions={[{ name: "delete", label: "Delete" }]}
+      onAccessibilityAction={() => confirmForget(group)}
     >
       <View style={styles.rowText}>
         <Text style={styles.title} numberOfLines={1}>

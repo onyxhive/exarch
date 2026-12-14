@@ -115,6 +115,10 @@ export function withGroupRemembered(groups: readonly FanOutGroup[], group: FanOu
   return (isKnown ? replaced : [group, ...others]).slice(0, RECENT_GROUP_LIMIT);
 }
 
+export function withoutGroup(groups: readonly FanOutGroup[], groupId: string): FanOutGroup[] {
+  return groups.filter((group) => group.id !== groupId);
+}
+
 export function describeTally(group: FanOutGroup): string {
   const statuses = group.runs.map((run) => runStatusOf(run.progress));
   return TALLY_ORDER.flatMap((status) => {
