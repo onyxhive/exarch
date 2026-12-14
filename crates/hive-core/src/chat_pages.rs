@@ -6,6 +6,7 @@ use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
 use crate::chats::{CHAT_COLUMNS, Chat, ChatState, chat_from_row};
+use crate::db::now_millis;
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 
@@ -13,6 +14,9 @@ const DEFAULT_PAGE_LIMIT: i64 = 30;
 const MIN_PAGE_LIMIT: i64 = 1;
 const MAX_PAGE_LIMIT: i64 = 100;
 const CURSOR_SEPARATOR: char = ':';
+const DEFAULT_CHANGES_LIMIT: i64 = 200;
+const MAX_CHANGES_LIMIT: i64 = 500;
+const MAX_CHANGES_GAP_MS: i64 = 3 * 24 * 60 * 60 * 1000;
 const ALL_STATES: [ChatState; 6] = [
     ChatState::Running,
     ChatState::Permission,
@@ -44,6 +48,23 @@ pub struct ChatScope {
 pub struct ChatPage {
     pub chats: Vec<Chat>,
     pub next_cursor: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatChangesQuery {
+    pub since: i64,
+    pub workspace_id: Option<String>,
+    pub project_id: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatChanges {
+    pub chats: Vec<Chat>,
+    pub as_of: i64,
+    pub is_complete: bool,
 }
 
 pub type ChatCounts = BTreeMap<ChatState, i64>;
@@ -115,6 +136,29 @@ pub fn chat_page(connection: &Connection, query: &ChatPageQuery) -> AppResult<Ch
     Ok(ChatPage { chats, next_cursor })
 }
 
+fn is_too_old(since: i64, as_of: i64) -> bool {
+    as_of - since > MAX_CHANGES_GAP_MS
+}
+
+pub fn chat_changes(connection: &Connection, query: &ChatChangesQuery, as_of: i64) -> AppResult<ChatChanges> {
+    if is_too_old(query.since, as_of) {
+        return Ok(ChatChanges { chats: Vec::new(), as_of, is_complete: false });
+    }
+    let limit = query.limit.unwrap_or(DEFAULT_CHANGES_LIMIT).clamp(MIN_PAGE_LIMIT, MAX_CHANGES_LIMIT);
+    let mut statement = connection.prepare(&format!(
+        "SELECT {CHAT_COLUMNS} FROM chats \
+         WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) \
+         AND (updated_at >= ?3 OR last_user_message_at >= ?3) \
+         ORDER BY updated_at DESC, id DESC LIMIT ?4"
+    ))?;
+    let mut chats = statement
+        .query_map(params![query.workspace_id, query.project_id, query.since, limit + 1], chat_from_row)?
+        .collect::<Result<Vec<_>, _>>()?;
+    let is_complete = chats.len() as i64 <= limit;
+    chats.truncate(limit as usize);
+    Ok(ChatChanges { chats, as_of, is_complete })
+}
+
 pub fn chat_counts(connection: &Connection, scope: &ChatScope) -> AppResult<ChatCounts> {
     let mut statement = connection.prepare(
         "SELECT state, COUNT(*) FROM chats \
@@ -139,6 +183,10 @@ impl Hive {
 
     pub fn chat_counts(&self, scope: &ChatScope) -> AppResult<ChatCounts> {
         chat_counts(&self.db().connection(), scope)
+    }
+
+    pub fn list_chats_changed(&self, query: &ChatChangesQuery) -> AppResult<ChatChanges> {
+        chat_changes(&self.db().connection(), query, now_millis())
     }
 }
 
@@ -270,5 +318,53 @@ mod tests {
         assert_eq!(project.unwrap()[&ChatState::Failed], 1);
         let all = chat_counts(&connection, &ChatScope::default()).unwrap();
         assert_eq!(all.values().sum::<i64>(), 4);
+    }
+
+    fn changes(connection: &Connection, since: i64, limit: Option<i64>) -> ChatChanges {
+        let query = ChatChangesQuery { since, limit, ..ChatChangesQuery::default() };
+        chat_changes(connection, &query, 1_000).unwrap()
+    }
+
+    #[test]
+    fn lists_chats_whose_state_or_user_messages_changed_since_a_moment_newest_first() {
+        let db = seeded();
+        let connection = db.connection();
+        for (id, updated_at) in [("old", 100), ("moved", 500), ("edge", 400), ("fresh", 900)] {
+            insert(&connection, id, "p1", ChatState::Done, updated_at);
+        }
+        connection.execute("UPDATE chats SET last_user_message_at = 700 WHERE id = 'old'", []).unwrap();
+        let changed = changes(&connection, 400, None);
+        assert_eq!(
+            changed.chats.iter().map(|chat| chat.id.as_str()).collect::<Vec<_>>(),
+            ["fresh", "moved", "edge", "old"]
+        );
+        assert_eq!((changed.as_of, changed.is_complete), (1_000, true));
+        assert!(changes(&connection, 950, None).chats.is_empty());
+    }
+
+    #[test]
+    fn marks_changes_incomplete_past_the_limit_or_when_the_gap_is_too_old() {
+        let db = seeded();
+        let connection = db.connection();
+        for (id, updated_at) in [("a", 10), ("b", 20), ("c", 30)] {
+            insert(&connection, id, "p1", ChatState::Review, updated_at);
+        }
+        let limited = changes(&connection, 0, Some(2));
+        assert_eq!((limited.chats.len(), limited.is_complete), (2, false));
+        let query = ChatChangesQuery { since: 0, ..ChatChangesQuery::default() };
+        let stale = chat_changes(&connection, &query, MAX_CHANGES_GAP_MS + 1).unwrap();
+        assert_eq!((stale.chats.len(), stale.is_complete, stale.as_of), (0, false, MAX_CHANGES_GAP_MS + 1));
+    }
+
+    #[test]
+    fn scopes_changes_to_a_workspace_or_project() {
+        let db = seeded();
+        let connection = db.connection();
+        insert(&connection, "here", "p2", ChatState::Running, 50);
+        insert(&connection, "there", "p3", ChatState::Running, 60);
+        let in_workspace =
+            ChatChangesQuery { since: 0, workspace_id: Some("w1".into()), ..ChatChangesQuery::default() };
+        let scoped = chat_changes(&connection, &in_workspace, 1_000).unwrap();
+        assert_eq!(scoped.chats.iter().map(|chat| chat.id.as_str()).collect::<Vec<_>>(), ["here"]);
     }
 }

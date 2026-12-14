@@ -67,6 +67,7 @@ fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
         "list_chats" => reply(hive.list_chats()),
         "list_chats_page" => reply(hive.list_chats_page(&all_args(args)?)),
         "chat_counts" => reply(hive.chat_counts(&all_args(args)?)),
+        "list_chats_changed" => reply(hive.list_chats_changed(&all_args(args)?)),
         "create_chat" => reply(hive.create_chat(arg(args, "draft")?)),
         "set_chat_state" => reply(hive.set_chat_state(&text(args, "chatId")?, arg(args, "state")?)),
         "remove_chat_worktree" => reply(hive.remove_chat_worktree(&text(args, "chatId")?)),
@@ -345,6 +346,20 @@ mod tests {
         let counts = hive.dispatch("chat_counts", &json!({"workspaceId": chat["workspaceId"]})).unwrap();
         assert_eq!(counts["review"], 1);
         assert_eq!(counts["done"], 0);
+    }
+
+    #[test]
+    fn lists_changed_chats_over_the_wire_with_the_hive_clock() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let changes = hive.dispatch("list_chats_changed", &json!({"since": chat["updatedAt"]})).unwrap();
+        assert_eq!(changes["chats"], json!([chat]));
+        assert_eq!(changes["isComplete"], true);
+        assert!(changes["asOf"].as_i64().unwrap() >= chat["updatedAt"].as_i64().unwrap());
+        assert!(hive.dispatch("list_chats_changed", &json!({})).unwrap_err().starts_with("invalid arguments"));
     }
 
     #[test]

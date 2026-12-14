@@ -18,10 +18,11 @@ use crate::identity::IdentityGate;
 use crate::token::{stored_token, tokens_match};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 29] = [
+pub const REMOTE_COMMANDS: [&str; 30] = [
     "list_chats",
     "list_chats_page",
     "chat_counts",
+    "list_chats_changed",
     "list_workspaces",
     "create_workspace",
     "rename_workspace",
