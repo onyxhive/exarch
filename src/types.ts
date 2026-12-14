@@ -43,6 +43,7 @@ export interface Chat {
   permissionMode: PermissionMode;
   fastMode: boolean;
   ultracode: boolean;
+  agent: string;
   sessionId: string;
   title: string;
   state: TaskStatus;
@@ -148,6 +149,7 @@ export interface Task {
   permissionMode: PermissionMode;
   fastMode: boolean;
   ultracode: boolean;
+  agent: string;
   elapsed: string;
   workingSince: number;
   lastUserMessageAt: number;

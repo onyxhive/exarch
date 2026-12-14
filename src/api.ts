@@ -26,6 +26,7 @@ export interface ChatDraft {
   permissionMode: PermissionMode;
   fastMode?: boolean;
   ultracode?: boolean;
+  agent?: string;
   title: string;
 }
 
@@ -36,6 +37,7 @@ export interface ChatOptions {
   permissionMode: PermissionMode;
   fastMode: boolean;
   ultracode: boolean;
+  agent: string;
 }
 
 export type Settings = Record<string, string>;

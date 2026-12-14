@@ -49,8 +49,8 @@ function feedItemKey(item: FeedItem): string {
 }
 
 function optionsOf(chat: Chat): ChatOptions {
-  const { command, model, effort, permissionMode, fastMode, ultracode } = chat;
-  return { command, model, effort, permissionMode, fastMode, ultracode };
+  const { command, model, effort, permissionMode, fastMode, ultracode, agent } = chat;
+  return { command, model, effort, permissionMode, fastMode, ultracode, agent };
 }
 
 function WorkingRow({ activity }: { activity: string | null }) {

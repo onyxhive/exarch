@@ -31,6 +31,7 @@ export interface ChatActions {
   onChangePermissionMode: (mode: PermissionMode) => void;
   onChangeFastMode: (isEnabled: boolean) => void;
   onChangeUltracode: (isEnabled: boolean) => void;
+  onChangeAgent: (agent: string) => void;
   onOpenSubagents: (agentId: string | null) => void;
   onToggleSubagentTray: () => void;
 }
@@ -213,6 +214,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
       onPermissionModeChange={actions.onChangePermissionMode}
       fastMode={{ isEnabled: task.fastMode, onChange: actions.onChangeFastMode }}
       ultracode={isUltracodeAvailable ? ultracodeToggle : undefined}
+      agentType={{ agents: capabilities?.agents ?? [], agent: task.agent, onChange: actions.onChangeAgent }}
     />
   );
 

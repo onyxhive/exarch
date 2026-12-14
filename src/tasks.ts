@@ -77,6 +77,7 @@ export function toTask(chat: Chat, feed: ChatFeed, now: number): Task {
     permissionMode: chat.permissionMode,
     fastMode: chat.fastMode,
     ultracode: chat.ultracode,
+    agent: chat.agent,
     elapsed: elapsedSince(chat.updatedAt, now),
     workingSince: feed.turnStartedAt ?? chat.updatedAt,
     lastUserMessageAt: chat.lastUserMessageAt,

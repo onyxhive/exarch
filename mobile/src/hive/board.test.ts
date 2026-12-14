@@ -34,6 +34,7 @@ function chat(id: string, state: TaskStatus, updatedAt: number, overrides: Parti
     permissionMode: "default",
     fastMode: false,
     ultracode: false,
+    agent: "",
     sessionId: id,
     title: id,
     state,

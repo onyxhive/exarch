@@ -292,6 +292,7 @@ export default function App() {
       withSelectedChat((chatId) => chatState.changeOptions(chatId, { command, model, effort })),
     onChangeFastMode: (fastMode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { fastMode })),
     onChangeUltracode: (ultracode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { ultracode })),
+    onChangeAgent: (agent) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { agent })),
     onOpenSubagents: openSubagents,
     onToggleSubagentTray: () => remember(SUBAGENT_TRAY_COLLAPSED_SETTING, String(!isSubagentTrayCollapsed)),
     onChangePermissionMode: (permissionMode) => {

@@ -149,8 +149,8 @@ export function useChats(input: ChatsInput) {
   async function changeOptions(chatId: string, update: Partial<ChatOptions>) {
     const chat = chatsRef.current.find((candidate) => candidate.id === chatId);
     if (!chat) return;
-    const { command, model, effort, permissionMode, fastMode, ultracode } = chat;
-    const current = { command, model, effort, permissionMode, fastMode, ultracode };
+    const { command, model, effort, permissionMode, fastMode, ultracode, agent } = chat;
+    const current = { command, model, effort, permissionMode, fastMode, ultracode, agent };
     try {
       upsertChat(await api.updateChatOptions(chatId, { ...current, ...update }));
     } catch (error) {

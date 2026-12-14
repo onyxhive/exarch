@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { Check, ChevronDown, Search, Star, Zap } from "lucide-react";
 import { CLAUDE_COMMANDS, DEFAULT_MODEL } from "../agentOptions";
+import { agentLabelOf, MAIN_AGENT } from "../agentTypes";
 import type { OptionLock } from "../liveOptions";
 import { isFullAccess, PERMISSION_MODE_INFO, type PermissionMode } from "../permissionModes";
 import {
@@ -13,6 +14,7 @@ import {
   type PopupAlign,
   type PopupSide,
 } from "./ComposerControls";
+import { AgentTypeMenu, type AgentTypeChoice } from "./AgentTypeMenu";
 import { PermissionModeMenu } from "./PermissionModeMenu";
 import { ProviderLogo } from "./ProviderLogo";
 import { cn, Kbd, MENU_POPUP } from "./ui";
@@ -33,6 +35,7 @@ interface AgentPickerProps {
   onPermissionModeChange: (mode: PermissionMode) => void;
   fastMode?: Toggle;
   ultracode?: Toggle;
+  agentType?: AgentTypeChoice;
   side?: PopupSide;
   align?: PopupAlign;
   lockReasonFor?: OptionLock;
@@ -280,7 +283,7 @@ interface PickerPanelProps extends AgentPickerProps {
 
 function PickerPanel(props: PickerPanelProps) {
   const { choice, models, efforts, permissionMode, onChange, onPermissionModeChange, fastMode, ultracode } = props;
-  const { lockReasonFor } = props;
+  const { agentType, lockReasonFor } = props;
   const [tab, setTab] = useState(choice.command);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
@@ -390,7 +393,8 @@ function PickerPanel(props: PickerPanelProps) {
       </div>
       <div className="flex items-center gap-2 border-t border-border/70 px-2 py-1.5">
         {fastMode && <SpeedToggle {...fastMode} />}
-        <span className="ms-auto">
+        <span className="ms-auto flex items-center gap-1">
+          {agentType && <AgentTypeMenu {...agentType} lockReasonFor={lockReasonFor} />}
           <PermissionModeMenu mode={permissionMode} onPick={onPermissionModeChange} lockReasonFor={lockReasonFor} />
         </span>
       </div>
@@ -399,12 +403,14 @@ function PickerPanel(props: PickerPanelProps) {
 }
 
 export function AgentPicker(props: AgentPickerProps) {
-  const { choice, models, efforts, permissionMode } = props;
+  const { choice, models, efforts, permissionMode, agentType } = props;
   const { side = "bottom", align = "start" } = props;
   const popup = usePopup();
   const modelLabel = models.find((model) => model.value === choice.model)?.label ?? choice.model;
   const hasFullAccess = isFullAccess(permissionMode);
   const permissionLabel = PERMISSION_MODE_INFO[permissionMode].shortLabel;
+  const agent = agentType?.agent ?? MAIN_AGENT;
+  const summary = [choice.command, agentLabelOf(agent), modelLabel, `${choice.effort} effort`, permissionLabel];
 
   return (
     <div className="relative" ref={popup.rootRef}>
@@ -412,7 +418,7 @@ export function AgentPicker(props: AgentPickerProps) {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={popup.isOpen}
-        aria-label={`Agent: ${choice.command}, ${modelLabel}, ${choice.effort} effort, ${permissionLabel}`}
+        aria-label={`Agent: ${summary.join(", ")}`}
         className={CONTROL_CLASS}
         onClick={popup.toggle}
       >
@@ -420,6 +426,9 @@ export function AgentPicker(props: AgentPickerProps) {
         <span className="max-w-36 truncate">{modelLabel}</span>
         {efforts.length > 0 && <EffortGlyph levels={efforts} current={choice.effort} />}
         <span className="font-normal text-muted-foreground @max-[30rem]:hidden">{commandNameOf(choice.command)}</span>
+        {agent !== MAIN_AGENT && (
+          <span className="max-w-24 truncate font-normal text-muted-foreground @max-[30rem]:hidden">{agent}</span>
+        )}
         <ChevronDown className="-me-1 size-3.5" />
         {hasFullAccess && (
           <span

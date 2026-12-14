@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Check, ChevronDown, Folder, FolderGit2, FolderPlus, TriangleAlert } from "lucide-react";
 import { effortOptionsFor, modelChoices, pickOption } from "../agentChoices";
 import { CODEX_COMMAND, DEFAULT_EFFORT, DEFAULT_MODEL } from "../agentOptions";
+import { MAIN_AGENT, pickAgent } from "../agentTypes";
 import { newChatDraftKey } from "../composerDrafts";
 import type { PermissionMode } from "../permissionModes";
 import type { ImageAttachment, Project, Workspace } from "../types";
@@ -21,6 +22,7 @@ export interface ChatStart extends AgentChoice {
   permissionMode: PermissionMode;
   fastMode: boolean;
   ultracode: boolean;
+  agent: string;
 }
 
 interface NewChatProps {
@@ -107,6 +109,7 @@ export function NewChat(props: NewChatProps) {
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(props.initialPermissionMode);
   const [fastMode, setFastMode] = useState(false);
   const [ultracode, setUltracode] = useState(false);
+  const [preferredAgent, setPreferredAgent] = useState(MAIN_AGENT);
 
   const project = workspace.projects.find((candidate) => candidate.id === projectId) ?? workspace.projects[0];
   const isCodex = choice.provider === "Codex";
@@ -125,6 +128,8 @@ export function NewChat(props: NewChatProps) {
   const effortOptions = effortOptionsFor(models.find((candidate) => candidate.value === model));
   const effort = pickOption(effortOptions, choice.effort, DEFAULT_EFFORT);
   const resolvedChoice: AgentChoice = { ...choice, command, model, effort };
+  const agents = capabilities?.agents ?? [];
+  const agent = pickAgent(agents, preferredAgent);
 
   function pickPermissionMode(mode: PermissionMode) {
     setPermissionMode(mode);
@@ -133,7 +138,8 @@ export function NewChat(props: NewChatProps) {
 
   function start(text: string, attachments: ImageAttachment[]) {
     if (!project) return;
-    onStart({ ...resolvedChoice, text, attachments, projectId: project.id, permissionMode, fastMode, ultracode });
+    const options = { permissionMode, fastMode, ultracode, agent };
+    onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
   }
 
   function sendBlockedReason(): string | undefined {
@@ -166,6 +172,7 @@ export function NewChat(props: NewChatProps) {
       onPermissionModeChange={pickPermissionMode}
       fastMode={{ isEnabled: fastMode, onChange: setFastMode }}
       ultracode={isUltracodeAvailable ? { isEnabled: ultracode, onChange: setUltracode } : undefined}
+      agentType={{ agents, agent, onChange: setPreferredAgent }}
     />
   );
 
