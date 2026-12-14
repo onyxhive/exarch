@@ -90,6 +90,7 @@ export const HIVE_STATUS_COLOR: Record<HiveStatus, string> = {
   connecting: colors.approval,
   online: colors.success,
   offline: colors.mutedForeground,
+  restarting: colors.approval,
   unauthorized: colors.error,
   notAllowed: colors.error,
 };
@@ -98,6 +99,7 @@ export const HIVE_STATUS_LABEL: Record<HiveStatus, string> = {
   connecting: "Connecting",
   online: "Online",
   offline: "Offline, retrying",
+  restarting: "Restarting",
   unauthorized: "Token rejected",
   notAllowed: "Not recognized",
 };

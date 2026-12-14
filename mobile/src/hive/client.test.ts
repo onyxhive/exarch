@@ -153,6 +153,52 @@ test("reconnects with backoff, resets after hello, and stops on 4401", () => {
   }
 });
 
+test("shows a restarting hive until it greets again, retrying every two seconds", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  try {
+    const hive = fakeHive();
+    const restarts: unknown[] = [];
+    hive.client.on("hive-restarting", (payload) => restarts.push(payload));
+    hive.client.start();
+    hive.greet();
+    hive.push({ type: "event", name: "hive-restarting", payload: { stoppedAgents: 0 } });
+    assert.equal(hive.client.currentStatus(), "restarting");
+    assert.deepEqual(restarts, [{ stoppedAgents: 0 }]);
+
+    for (const attempt of [2, 3, 4, 5, 6]) {
+      hive.latest().handlers.onClose(1006);
+      assert.equal(hive.client.currentStatus(), "restarting");
+      mock.timers.tick(1999);
+      assert.equal(hive.sockets.length, attempt - 1);
+      mock.timers.tick(1);
+      assert.equal(hive.sockets.length, attempt);
+      assert.equal(hive.client.currentStatus(), "restarting");
+    }
+
+    hive.greet();
+    assert.equal(hive.client.currentStatus(), "online");
+    hive.latest().handlers.onClose(1006);
+    assert.equal(hive.client.currentStatus(), "offline");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("stops calling a hive restarting once it has been gone two minutes", () => {
+  mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  try {
+    const hive = fakeHive();
+    hive.client.start();
+    hive.greet();
+    hive.push({ type: "event", name: "hive-restarting", payload: { stoppedAgents: 1 } });
+    mock.timers.tick(120_000);
+    hive.latest().handlers.onClose(1006);
+    assert.equal(hive.client.currentStatus(), "offline");
+  } finally {
+    mock.timers.reset();
+  }
+});
+
 test("resume skips the backoff while offline but not after 4401 or while online", () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {

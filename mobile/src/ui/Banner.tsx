@@ -16,6 +16,7 @@ const STATUS_DETAIL: Record<HiveStatus, string> = {
   connecting: "Reaching the hive over Tailscale",
   online: "",
   offline: "Check that the Mac is awake and on your tailnet",
+  restarting: "Reconnecting as soon as the hive is back",
   unauthorized: "Edit the hive and paste the current token",
   notAllowed: "This machine doesn't recognize your device",
 };
@@ -43,7 +44,11 @@ export function Banner({ status, error, onDismiss, onEditHive, isShowingSaved = 
     const color = HIVE_STATUS_COLOR[status];
     return (
       <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="polite">
-        {status === "connecting" ? <ActivityIndicator size="small" color={color} accessibilityLabel="Connecting" /> : <Dot color={color} />}
+        {status === "connecting" || status === "restarting" ? (
+          <ActivityIndicator size="small" color={color} accessibilityLabel={HIVE_STATUS_LABEL[status]} />
+        ) : (
+          <Dot color={color} />
+        )}
         <Text style={styles.text}>
           <Text style={[styles.title, { color }]}>{HIVE_STATUS_LABEL[status]}</Text>
           <Text style={styles.detail}>{`  ${detailOf(status, isShowingSaved)}`}</Text>

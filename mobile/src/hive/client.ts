@@ -3,7 +3,7 @@ export interface HiveIdentity {
   version: string;
 }
 
-export type HiveStatus = "connecting" | "online" | "offline" | "unauthorized" | "notAllowed";
+export type HiveStatus = "connecting" | "online" | "offline" | "restarting" | "unauthorized" | "notAllowed";
 
 export interface SocketHandlers {
   onMessage: (text: string) => void;
@@ -22,6 +22,7 @@ export interface HiveClientOptions {
   token: string;
   openSocket?: SocketOpener;
   random?: () => number;
+  now?: () => number;
 }
 
 type ServerMessage =
@@ -45,6 +46,9 @@ type HeaderWebSocket = new (
 
 export const DEFAULT_PORT = 7878;
 export const UNAUTHORIZED_CLOSE_CODE = 4401;
+export const HIVE_RESTARTING = "hive-restarting";
+const RESTART_RETRY_MS = 2000;
+const RESTART_WAIT_MS = 120_000;
 const SOCKET_PATH = "/ws";
 const WATCH_CHATS_COMMAND = "watch_chats";
 const PREFER_IMAGE_REFS_COMMAND = "prefer_image_refs";
@@ -118,6 +122,7 @@ export class HiveClient {
   private readonly token: string;
   private readonly openSocket: SocketOpener;
   private readonly random: () => number;
+  private readonly now: () => number;
   private readonly pending = new Map<string, PendingCall>();
   private readonly eventListeners = new Map<string, Set<EventListener>>();
   private readonly statusListeners = new Set<() => void>();
@@ -130,12 +135,14 @@ export class HiveClient {
   private callCount = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private isRunning = false;
+  private restartingUntil = 0;
 
   constructor(options: HiveClientOptions) {
     this.url = socketUrlOf(options.address);
     this.token = options.token;
     this.openSocket = options.openSocket ?? openWebSocket;
     this.random = options.random ?? Math.random;
+    this.now = options.now ?? (() => Date.now());
   }
 
   start(): void {
@@ -147,6 +154,7 @@ export class HiveClient {
 
   stop(): void {
     this.isRunning = false;
+    this.restartingUntil = 0;
     this.disconnect();
     this.setStatus("offline");
   }
@@ -230,7 +238,7 @@ export class HiveClient {
     this.generation += 1;
     const generation = this.generation;
     const isCurrent = () => generation === this.generation;
-    this.setStatus("connecting");
+    this.setStatus(this.isRestarting() ? "restarting" : "connecting");
     this.socket = this.openSocket(this.url, this.token, {
       onMessage: (text) => isCurrent() && this.receive(text),
       onClose: (code) => isCurrent() && this.handleClose(code),
@@ -250,13 +258,26 @@ export class HiveClient {
     const message = parseServerMessage(text);
     if (!message) return;
     if (message.type === "hello") return this.greet(message.hive);
-    if (message.type === "event") return this.emit(message.name, message.payload);
+    if (message.type === "event") return this.receiveEvent(message.name, message.payload);
     this.settle(message);
+  }
+
+  private receiveEvent(name: string, payload: unknown): void {
+    if (name === HIVE_RESTARTING) {
+      this.restartingUntil = this.now() + RESTART_WAIT_MS;
+      this.setStatus("restarting");
+    }
+    this.emit(name, payload);
+  }
+
+  private isRestarting(): boolean {
+    return this.now() < this.restartingUntil;
   }
 
   private greet(identity: HiveIdentity): void {
     this.identity = identity;
     this.attempt = 0;
+    this.restartingUntil = 0;
     this.preferImageRefs();
     this.announceWatchedChats();
     this.setStatus("online");
@@ -281,12 +302,12 @@ export class HiveClient {
       this.setStatus(this.token.trim() === "" ? "notAllowed" : "unauthorized");
       return;
     }
-    this.setStatus("offline");
+    this.setStatus(this.isRestarting() ? "restarting" : "offline");
     if (this.isRunning) this.scheduleReconnect();
   }
 
   private scheduleReconnect(): void {
-    const delay = reconnectDelayMs(this.attempt, this.random);
+    const delay = this.isRestarting() ? RESTART_RETRY_MS : reconnectDelayMs(this.attempt, this.random);
     this.attempt += 1;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
