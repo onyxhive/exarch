@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   CHAT_EVENT,
   CHAT_OPTION_REJECTED,
@@ -26,7 +26,10 @@ import {
   withOlderItems,
   type HistoryPage,
 } from "./historyPages";
+import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
+
+const LIVE_FLUSH_MS = 40;
 
 function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
   const current = chats ?? [];
@@ -59,10 +62,20 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   const [loadedHistory] = useState(() => new LoadedHistory());
   const [olderPages] = useState(() => new OlderPages());
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [liveBatch] = useState(
+    () =>
+      new LiveBatch<LineEvent>({
+        apply: (events) => setFeed((current) => events.reduce(reduceLiveFeed, current)),
+        canWait: (event) => event.kind === "textDelta",
+        delayMs: LIVE_FLUSH_MS,
+        timer: TIMEOUT_FLUSH_TIMER,
+      }),
+  );
 
   useEffect(() => {
     if (status !== "online") return;
     let isCurrent = true;
+    liveBatch.discard();
     liveDuringLoad.begin();
     olderPages.reset(null);
     setIsLoadingOlder(false);
@@ -86,9 +99,10 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     );
     return () => {
       isCurrent = false;
+      liveBatch.discard();
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages]);
+  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch]);
 
   function loadOlder() {
     const request = olderPages.nextRequest();
@@ -115,19 +129,22 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     if (payload.chatId !== chatId) return;
     if (liveDuringLoad.isHolding()) return liveDuringLoad.hold(payload.event);
     if (loadedHistory.contains(payload.event)) return;
-    setFeed((current) => reduceLiveFeed(current, payload.event));
+    liveBatch.push(payload.event);
   });
   useHiveEvent<OptionRejectedPayload>(client, CHAT_OPTION_REJECTED, (payload) => {
     if (payload.chatId === chatId) setError(payload.message);
   });
 
-  async function perform(cmd: string, args: Record<string, unknown>) {
-    try {
-      await client.call(cmd, { chatId, ...args });
-    } catch (failure) {
-      setError(errorMessage(failure));
-    }
-  }
+  const perform = useCallback(
+    async (cmd: string, args: Record<string, unknown>) => {
+      try {
+        await client.call(cmd, { chatId, ...args });
+      } catch (failure) {
+        setError(errorMessage(failure));
+      }
+    },
+    [client, chatId],
+  );
 
   async function send(text: string) {
     try {
@@ -141,11 +158,16 @@ export function useChatFeed(client: HiveClient, chatId: string) {
 
   const stop = () => perform("interrupt_chat", {});
 
-  const decide = (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) =>
-    perform("answer_permission", { requestId, decision, suggestion });
+  const decide = useCallback(
+    (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) =>
+      perform("answer_permission", { requestId, decision, suggestion }),
+    [perform],
+  );
 
-  const answer = (requestId: string, answers: Record<string, string>) =>
-    perform("answer_question", { requestId, answers });
+  const answer = useCallback(
+    (requestId: string, answers: Record<string, string>) => perform("answer_question", { requestId, answers }),
+    [perform],
+  );
 
   return { feed, error, dismissError: () => setError(null), send, stop, decide, answer, loadOlder, isLoadingOlder };
 }
