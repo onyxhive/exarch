@@ -8,6 +8,7 @@ import {
   startRun,
   withChatState,
   withGroupRemembered,
+  withoutGroup,
   withRetryStarting,
   withRunProgress,
   type FanOutGroup,
@@ -15,9 +16,11 @@ import {
   type RunProgress,
 } from "./fanOut";
 import { newSessionPicksKey } from "./newSessionPicks";
+import { whenOnline } from "./onlineWait";
 import { savedHives } from "./savedHives";
 
 const GROUPS_KEY = "v1:fan-out-groups";
+const RECONNECT_WAIT_MS = 10_000;
 const REMOVED_PROBLEM = "This machine was removed from the phone";
 const listeners = new Set<() => void>();
 
@@ -32,10 +35,14 @@ function groupById(groupId: string): FanOutGroup | null {
   return groups.find((group) => group.id === groupId) ?? null;
 }
 
-function remember(group: FanOutGroup): void {
-  groups = withGroupRemembered(groups, group);
+function replaceGroups(next: FanOutGroup[]): void {
+  groups = next;
   writeCached(GROUPS_KEY, JSON.stringify(groups));
   listeners.forEach((listener) => listener());
+}
+
+function remember(group: FanOutGroup): void {
+  replaceGroups(withGroupRemembered(groups, group));
 }
 
 function update(groupId: string, change: (group: FanOutGroup) => FanOutGroup): void {
@@ -54,7 +61,7 @@ async function progressOf(group: FanOutGroup, run: FanOutRun): Promise<RunProgre
   const hive = savedHives().find((saved) => saved.id === run.target.hiveId);
   if (!hive) return { phase: "notStarted", chatId: null, problem: REMOVED_PROBLEM };
   const client = clientFor(hive);
-  if (client.currentStatus() !== "online") {
+  if (!(await whenOnline(client, RECONNECT_WAIT_MS))) {
     return { phase: "notStarted", chatId: null, problem: `${hive.name} is not connected` };
   }
   const progress = await startRun(client, group, run);
@@ -94,4 +101,8 @@ export function retryRun(groupId: string, hiveId: string): void {
 
 export function noteChatState(groupId: string, hiveId: string, state: TaskStatus): void {
   update(groupId, (group) => withChatState(group, hiveId, state));
+}
+
+export function forgetGroup(groupId: string): void {
+  replaceGroups(withoutGroup(groups, groupId));
 }

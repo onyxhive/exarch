@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import * as SecureStore from "expo-secure-store";
-import { helloIdentityOf, openWebSocket, socketUrlOf, type HiveClient, type HiveSocket } from "./client";
+import { helloIdentityOf, openWebSocket, socketUrlOf, type HiveSocket } from "./client";
 import { clientFor } from "./connections";
 import {
   hostOf,
@@ -11,6 +11,7 @@ import {
   type ProbeResult,
   type TailnetMachine,
 } from "./discovery";
+import { whenOnline } from "./onlineWait";
 import { newHiveId, saveHive, savedHives, type SavedHive } from "./savedHives";
 
 export interface Discovery {
@@ -75,22 +76,9 @@ export function probeHive(address: string): Promise<ProbeResult> {
   });
 }
 
-function whenOnline(client: HiveClient): Promise<boolean> {
-  if (client.currentStatus() === "online") return Promise.resolve(true);
-  return new Promise((resolve) => {
-    const finish = (isOnline: boolean) => {
-      clearTimeout(timer);
-      unsubscribe();
-      resolve(isOnline);
-    };
-    const timer = setTimeout(() => finish(false), ONLINE_WAIT_MS);
-    const unsubscribe = client.onStatusChange(() => client.currentStatus() === "online" && finish(true));
-  });
-}
-
 async function machinesKnownBy(hive: SavedHive): Promise<TailnetMachine[]> {
   const client = clientFor(hive);
-  if (!(await whenOnline(client))) return [];
+  if (!(await whenOnline(client, ONLINE_WAIT_MS))) return [];
   try {
     return parseMachines(await client.call<unknown>(LIST_MACHINES));
   } catch {
