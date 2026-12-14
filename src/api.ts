@@ -43,6 +43,8 @@ export type Settings = Record<string, string>;
 export interface RemoteStatus {
   isEnabled: boolean;
   address: string | null;
+  machineName: string | null;
+  ownerLogin: string | null;
   token: string | null;
   error: string | null;
 }

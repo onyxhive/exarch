@@ -5,9 +5,9 @@ import { CopyButton } from "./CopyButton";
 import { SettingsRow, SettingsSection, Switch } from "./settingsControls";
 import { GHOST_BUTTON } from "./ui";
 
-const REMOTE_ACCESS_DESCRIPTION =
-  "Lets the Onyx Hive phone app run chats on this Mac over Tailscale. " +
-  "Only devices on your tailnet with the token can connect.";
+const REMOTE_ACCESS_DESCRIPTION = "Lets the Onyx Hive phone app run chats on this Mac over Tailscale.";
+const OWNER_DEVICES_DESCRIPTION = "Your Tailscale devices can connect without a token. Type this name in the phone app.";
+const ADDRESS_DESCRIPTION = "Enter this address in the phone app.";
 const TOKEN_PREVIEW_LENGTH = 8;
 
 function CopyableValue({ label, shown, value }: { label: string; shown: string; value: string }) {
@@ -48,6 +48,7 @@ export function RemoteAccessSection() {
   }
 
   const problem = failure ?? status?.error ?? loaded.error;
+  const phoneAddress = status?.machineName ?? status?.address;
   return (
     <SettingsSection title="Remote access">
       <SettingsRow
@@ -61,17 +62,17 @@ export function RemoteAccessSection() {
           />
         }
       />
-      {status?.address && (
+      {phoneAddress && (
         <SettingsRow
           title="Address"
-          description="Enter this address in the phone app."
-          control={<CopyableValue label="Copy address" shown={status.address} value={status.address} />}
+          description={status?.ownerLogin ? OWNER_DEVICES_DESCRIPTION : ADDRESS_DESCRIPTION}
+          control={<CopyableValue label="Copy address" shown={phoneAddress} value={phoneAddress} />}
         />
       )}
       {status?.token && (
         <SettingsRow
-          title="Token"
-          description="Rotating the token signs out every paired phone."
+          title="Token (for devices outside your account)"
+          description="Rotating the token signs out every phone that uses it."
           control={
             <>
               <CopyableValue
