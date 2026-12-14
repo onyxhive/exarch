@@ -25,6 +25,7 @@ const EVENT_BACKLOG: usize = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 const THREAD_NAME: &str = "hive-server";
 const MALFORMED_TOKEN: &str = "the remote token must be 64 hex characters";
+const FORWARDED_EVENTS: [&str; 4] = ["chat-event", "chat-updated", "chat-option-rejected", "usage-updated"];
 
 pub struct ServerHandle {
     address: SocketAddr,
@@ -104,7 +105,7 @@ fn event_message(event: &HiveEvent) -> Utf8Bytes {
 
 fn forward_events(hive: &Hive, events: broadcast::Sender<Utf8Bytes>) -> SubscriptionId {
     hive.events().subscribe(move |event| {
-        if events.receiver_count() > 0 {
+        if events.receiver_count() > 0 && FORWARDED_EVENTS.contains(&event.name) {
             let _ = events.send(event_message(event));
         }
     })

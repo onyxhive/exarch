@@ -31,6 +31,9 @@ const MALFORMED_CALL: &str = "malformed call";
 const BEARER_PREFIX: &str = "Bearer ";
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const REPLY_BACKLOG: usize = 64;
+const RESYNC_CLOSE_CODE: u16 = 1013;
+const UNAUTHORIZED_REASON: &str = "unauthorized";
+const RESYNC_REASON: &str = "fell behind, reconnect";
 
 #[derive(Clone)]
 pub(crate) struct ServerState {
@@ -50,7 +53,7 @@ pub(crate) async fn upgrade(State(state): State<ServerState>, headers: HeaderMap
     let is_authorized = presented_token(&headers).is_some_and(|token| tokens_match(token, &state.token));
     ws.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
         if !is_authorized {
-            return refuse(socket).await;
+            return close(socket, UNAUTHORIZED_CLOSE_CODE, UNAUTHORIZED_REASON).await;
         }
         serve_client(socket, state).await
     })
@@ -60,8 +63,8 @@ fn presented_token(headers: &HeaderMap) -> Option<&str> {
     headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix(BEARER_PREFIX)
 }
 
-async fn refuse(mut socket: WebSocket) {
-    let frame = CloseFrame { code: UNAUTHORIZED_CLOSE_CODE, reason: Utf8Bytes::from_static("unauthorized") };
+async fn close(mut socket: WebSocket, code: u16, reason: &'static str) {
+    let frame = CloseFrame { code, reason: Utf8Bytes::from_static(reason) };
     let _ = socket.send(Message::Close(Some(frame))).await;
 }
 
@@ -84,7 +87,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState) {
             Some(reply) = replies.recv() => reply,
             event = events.recv() => match event {
                 Ok(event) => event,
-                Err(_) => return,
+                Err(_) => return close(socket, RESYNC_CLOSE_CODE, RESYNC_REASON).await,
             },
         };
         if socket.send(Message::Text(outgoing)).await.is_err() {

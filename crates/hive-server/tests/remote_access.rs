@@ -80,6 +80,10 @@ async fn serves_allowed_commands_and_events_to_a_paired_phone_only() {
     let error = unsuggested["error"].as_str().unwrap();
     assert!(!error.starts_with("invalid argument"), "{error}");
 
+    hive.emit("terminal-output", &json!({"id": "t1", "data": "secret"}));
+    hive.emit("terminal-exited", &json!({"id": "t1"}));
+    hive.emit("script-output", &json!({"id": "s1", "data": "secret"}));
+    hive.emit("script-exited", &json!({"id": "s1"}));
     hive.emit("chat-updated", &json!({"id": "c1", "title": "Hello"}));
     let event = next_json(&mut client).await;
     assert_eq!(event, json!({"type": "event", "name": "chat-updated", "payload": {"id": "c1", "title": "Hello"}}));
