@@ -250,6 +250,29 @@ mod tests {
     }
 
     #[test]
+    fn announces_created_chats_and_state_changes_with_the_chat_as_payload() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let seen = recorded_events(&hive);
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let created = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let moved = hive.dispatch("set_chat_state", &json!({"chatId": created["id"], "state": "done"})).unwrap();
+        assert!(hive.dispatch("set_chat_state", &json!({"chatId": "ghost", "state": "done"})).is_err());
+        assert_eq!(moved["state"], "done");
+        let announced: Vec<(String, Value)> = seen
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|event| {
+                let (name, payload) = event.split_once('=').unwrap();
+                (name.to_string(), serde_json::from_str(payload).unwrap())
+            })
+            .collect();
+        assert_eq!(announced, vec![(CHAT_UPDATED.to_string(), created), (CHAT_UPDATED.to_string(), moved)]);
+    }
+
+    #[test]
     fn pages_chats_and_counts_them_over_the_wire() {
         let (hive, folder) = scratch_hive();
         let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();

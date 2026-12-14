@@ -9,6 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::hive::Hive;
 use crate::prs::{ChatPullRequest, GitHub};
+use crate::runtime::CHAT_UPDATED;
 use crate::settings::{BRANCH_PREFIX_SETTING, START_FROM_REMOTE_SETTING, stored_setting};
 use crate::workspaces::project;
 use crate::worktrees::{self, WORK_IN_WORKTREES_SETTING, Worktree, WorktreeRequest};
@@ -478,7 +479,9 @@ impl Hive {
             (PathBuf::from(project(&connection, &draft.project_id)?.path), worktree_request(&connection, &draft.title)?)
         };
         let checkout = checkout_for(&self.worktrees_root(), &root, request)?;
-        insert_chat(&self.db().connection(), draft, checkout)
+        let created = insert_chat(&self.db().connection(), draft, checkout)?;
+        self.emit(CHAT_UPDATED, &created);
+        Ok(created)
     }
 
     pub fn remove_chat_worktree(&self, chat_id: &str) -> AppResult<Chat> {
@@ -503,7 +506,9 @@ impl Hive {
     pub fn set_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
         let connection = self.db().connection();
         update_state(&connection, chat_id, state)?;
-        chat(&connection, chat_id)
+        let updated = chat(&connection, chat_id)?;
+        self.emit(CHAT_UPDATED, &updated);
+        Ok(updated)
     }
 }
 
