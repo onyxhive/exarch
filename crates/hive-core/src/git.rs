@@ -408,7 +408,8 @@ fn apply_default_base_divergence(git: &Git, status: &mut GitStatus) -> AppResult
 }
 
 pub fn status(git: &Git) -> AppResult<GitStatus> {
-    let mut status = parse_status(&git.output(&["status", "--porcelain=v2", "--branch", "-z"])?);
+    let mut status =
+        parse_status(&git.output(&["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=all"])?);
     apply_default_base_divergence(git, &mut status)?;
     let mut counts = line_counts(git, &[])?;
     for (path, (added, removed)) in line_counts(git, &["--cached"])? {
@@ -884,6 +885,25 @@ mod tests {
         git.output(&["checkout", "--", "a.txt"]).unwrap();
         checkout(&git, "main").unwrap();
         assert_eq!(current_branch(&git).unwrap().as_deref(), Some("main"));
+    }
+
+    #[test]
+    fn lists_each_file_of_an_untracked_folder_so_a_secret_inside_can_be_left_out() {
+        let Some((root, git)) = scratch_repo("untracked-folder") else { return };
+        write(&root, "a.txt", "one\n");
+        commit(&git, "start", &[]).unwrap();
+        write(&root, "newd/.env.local", "TOKEN=1\n");
+        write(&root, "newd/readme.md", "hi\n");
+        let listed = status(&git).unwrap().files;
+        let paths: Vec<(&str, bool)> = listed.iter().map(|file| (file.path.as_str(), file.is_secret)).collect();
+        assert_eq!(paths, vec![("newd/.env.local", true), ("newd/readme.md", false)]);
+        assert!(crate::git_review::file_diff(&git, "newd/readme.md").unwrap().text.contains("+hi"));
+        let kept: Vec<String> = listed.into_iter().filter(|file| !file.is_secret).map(|file| file.path).collect();
+        assert!(crate::git_review::unconfirmed_secrets(&git, &kept, &[]).unwrap().is_empty());
+        commit(&git, "readme", &kept).unwrap();
+        let left: Vec<String> = status(&git).unwrap().files.into_iter().map(|file| file.path).collect();
+        assert_eq!(left, vec!["newd/.env.local"]);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
