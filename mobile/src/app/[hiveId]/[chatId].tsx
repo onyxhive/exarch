@@ -26,6 +26,7 @@ import { useChatFeed, useChats } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { FollowLatest } from "@/hive/followLatest";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
+import { useVoiceMessage } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
 import { FeedItemView } from "@/ui/FeedItemView";
@@ -33,6 +34,7 @@ import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
+import { MicButton, RecordingBar } from "@/ui/VoiceControls";
 
 const NEAR_BOTTOM_PX = 80;
 const SCROLL_THROTTLE_MS = 100;
@@ -123,6 +125,8 @@ function Conversation({ client }: HiveConnection) {
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
   const isOnline = status === "online";
+  const voice = useVoiceMessage({ client, chatId, isOnline, onError: setOptionError });
+  const isVoiceActive = voice.hold.phase !== "idle";
   const { capabilities } = useHiveCapabilities(client, chat?.command ?? "", chat?.projectId);
   const isUltracodeAvailable = useHiveUltracode(client, chat?.command ?? "", chat?.projectId, chat?.model ?? "");
   const optionLists = {
@@ -252,17 +256,22 @@ function Conversation({ client }: HiveConnection) {
           </ScrollView>
         )}
         <View style={styles.composer}>
-          <TextInput
-            style={styles.input}
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={isOnline ? "Message the agent" : OFFLINE_PLACEHOLDER}
-            placeholderTextColor={colors.placeholder}
-            selectionColor={colors.primary}
-            cursorColor={colors.foreground}
-            multiline
-            accessibilityLabel="Message"
-          />
+          {isVoiceActive ? (
+            <RecordingBar voice={voice} />
+          ) : (
+            <TextInput
+              style={styles.input}
+              value={draft}
+              onChangeText={setDraft}
+              placeholder={isOnline ? "Message the agent" : OFFLINE_PLACEHOLDER}
+              placeholderTextColor={colors.placeholder}
+              selectionColor={colors.primary}
+              cursorColor={colors.foreground}
+              multiline
+              accessibilityLabel="Message"
+            />
+          )}
+          {voice.isSupported && (!hasDraft || isVoiceActive) && <MicButton voice={voice} isEnabled={isOnline} />}
           <SendButton
             canSend={hasDraft && isOnline}
             canStop={isRunning && !hasDraft && isOnline}

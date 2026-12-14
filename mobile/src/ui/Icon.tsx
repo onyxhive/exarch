@@ -24,6 +24,7 @@ const GLYPHS = {
     </>
   ),
   stop: <Rect x={7} y={7} width={10} height={10} rx={2} fill="currentColor" stroke="none" />,
+  mic: <Path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM19 11a7 7 0 0 1-14 0M12 18v3" />,
 };
 
 export type IconName = keyof typeof GLYPHS;
