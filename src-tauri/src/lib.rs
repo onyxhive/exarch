@@ -50,6 +50,7 @@ pub fn run() {
             forward_events_to_window(app.handle().clone(), &hive);
             hive.start_reaper();
             hive.start_search_indexer();
+            hive.start_scheduler();
             resume_remote_access(app, &hive);
             app.manage(hive);
             app.manage(voice::VoiceRecorder::default());
@@ -72,6 +73,12 @@ pub fn run() {
             commands::create_preset,
             commands::rename_preset,
             commands::delete_preset,
+            commands::list_schedules,
+            commands::create_schedule,
+            commands::update_schedule,
+            commands::set_schedule_enabled,
+            commands::delete_schedule,
+            commands::run_schedule,
             commands::list_chats,
             commands::search_chats,
             commands::create_chat,

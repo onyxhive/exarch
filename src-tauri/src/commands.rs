@@ -12,6 +12,7 @@ use hive_core::presets::{PresetDraft, SessionPreset};
 use hive_core::protocol::{Capabilities, LineEvent, RuleScope};
 use hive_core::prs::{MergeMethod, PrAuthorFilter, PrCheck, PrState, PullRequest, PullRequestDetail, PullRequestDraft};
 use hive_core::runtime::{PermissionAnswer, PermissionDecision};
+use hive_core::schedules::{Schedule, ScheduleDraft};
 use hive_core::scripts::ProjectScript;
 use hive_core::session_worktrees::SessionWorktree;
 use hive_core::subagents::Subagent;
@@ -107,6 +108,36 @@ pub fn rename_preset(hive: State<'_, Hive>, preset_id: String, name: String) -> 
 #[tauri::command]
 pub fn delete_preset(hive: State<'_, Hive>, preset_id: String) -> AppResult<()> {
     hive.delete_preset(&preset_id)
+}
+
+#[tauri::command]
+pub fn list_schedules(hive: State<'_, Hive>) -> AppResult<Vec<Schedule>> {
+    hive.list_schedules()
+}
+
+#[tauri::command]
+pub fn create_schedule(hive: State<'_, Hive>, draft: ScheduleDraft) -> AppResult<Schedule> {
+    hive.create_schedule(&draft)
+}
+
+#[tauri::command]
+pub fn update_schedule(hive: State<'_, Hive>, schedule_id: String, draft: ScheduleDraft) -> AppResult<Schedule> {
+    hive.update_schedule(&schedule_id, &draft)
+}
+
+#[tauri::command]
+pub fn set_schedule_enabled(hive: State<'_, Hive>, schedule_id: String, enabled: bool) -> AppResult<Schedule> {
+    hive.set_schedule_enabled(&schedule_id, enabled)
+}
+
+#[tauri::command]
+pub fn delete_schedule(hive: State<'_, Hive>, schedule_id: String) -> AppResult<()> {
+    hive.delete_schedule(&schedule_id)
+}
+
+#[tauri::command]
+pub async fn run_schedule(hive: State<'_, Hive>, schedule_id: String) -> AppResult<Schedule> {
+    on_hive(&hive, move |hive| hive.run_schedule(&schedule_id)).await
 }
 
 #[tauri::command]
