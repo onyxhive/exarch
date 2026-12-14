@@ -1,13 +1,13 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::chats;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
-use crate::protocol::{LineEvent, Source, StreamParser};
+use crate::protocol::{AgentEvent, LineEvent, Source, StreamParser};
 use crate::runtime::rename_chat;
 
 const DEFAULT_CONFIG_DIR: &str = ".claude";
@@ -15,6 +15,24 @@ const ALTERNATE_CONFIG_PREFIX: &str = ".claude-";
 const PROJECTS_DIR: &str = "projects";
 const TRANSCRIPT_EXTENSION: &str = "jsonl";
 const TITLE_LINE_MARKER: &str = "-title\"";
+const DEFAULT_HISTORY_PAGE_EVENTS: usize = 60;
+const MIN_HISTORY_PAGE_EVENTS: usize = 1;
+const MAX_HISTORY_PAGE_EVENTS: usize = 1000;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HistoryPageQuery {
+    pub chat_id: String,
+    pub before: Option<String>,
+    pub limit: Option<usize>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryPage {
+    pub events: Vec<LineEvent>,
+    pub before_cursor: Option<String>,
+}
 
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -104,6 +122,62 @@ pub fn history(transcript: &Path) -> AppResult<Vec<LineEvent>> {
     Ok(events)
 }
 
+fn tool_use_id(event: &AgentEvent) -> Option<&str> {
+    match event {
+        AgentEvent::ToolStarted { tool_use_id, .. }
+        | AgentEvent::ToolFinished { tool_use_id, .. }
+        | AgentEvent::SubagentStarted { tool_use_id, .. }
+        | AgentEvent::SubagentProgress { tool_use_id, .. }
+        | AgentEvent::SubagentFinished { tool_use_id, .. } => Some(tool_use_id),
+        _ => None,
+    }
+}
+
+fn last_mention_by_first_mention(events: &[LineEvent]) -> Vec<usize> {
+    let mut first_mentions = HashMap::new();
+    let mut reach: Vec<usize> = (0..events.len()).collect();
+    for (index, event) in events.iter().enumerate() {
+        if let Some(id) = tool_use_id(&event.event) {
+            let first = *first_mentions.entry(id).or_insert(index);
+            reach[first] = index;
+        }
+    }
+    reach
+}
+
+fn turn_starts(events: &[LineEvent]) -> Vec<usize> {
+    let reach = last_mention_by_first_mention(events);
+    let mut furthest_open = 0;
+    let mut starts = vec![0];
+    for (index, event) in events.iter().enumerate() {
+        let is_user_message = matches!(event.event, AgentEvent::UserText { .. });
+        if index > 0 && is_user_message && furthest_open < index {
+            starts.push(index);
+        }
+        furthest_open = furthest_open.max(reach[index]);
+    }
+    starts
+}
+
+fn decoded_cursor(cursor: &str, event_count: usize) -> AppResult<usize> {
+    cursor
+        .parse()
+        .ok()
+        .filter(|end| *end <= event_count)
+        .ok_or_else(|| AppError::Invalid("the cursor is not one this hive handed out".into()))
+}
+
+fn history_page_limit(requested: Option<usize>) -> usize {
+    requested.unwrap_or(DEFAULT_HISTORY_PAGE_EVENTS).clamp(MIN_HISTORY_PAGE_EVENTS, MAX_HISTORY_PAGE_EVENTS)
+}
+
+pub fn history_page(mut events: Vec<LineEvent>, before: Option<&str>, limit: usize) -> AppResult<HistoryPage> {
+    let end = before.map_or(Ok(events.len()), |cursor| decoded_cursor(cursor, events.len()))?;
+    let start = turn_starts(&events[..end]).into_iter().rev().find(|start| end - start >= limit).unwrap_or(0);
+    events.truncate(end);
+    Ok(HistoryPage { events: events.split_off(start), before_cursor: (start > 0).then(|| start.to_string()) })
+}
+
 pub fn session_title(transcript: &Path) -> AppResult<Option<String>> {
     let mut titles = SessionTitles::default();
     for_each_line(transcript, |line| titles.record(line))?;
@@ -120,6 +194,11 @@ impl Hive {
             rename_chat(self, chat_id, &title);
         }
         history(&transcript)
+    }
+
+    pub fn load_chat_history_page(&self, query: &HistoryPageQuery) -> AppResult<HistoryPage> {
+        let events = self.load_chat_history(&query.chat_id)?;
+        history_page(events, query.before.as_deref(), history_page_limit(query.limit))
     }
 }
 
@@ -179,6 +258,75 @@ mod tests {
         assert!(matches!(&events[2].event, AgentEvent::ToolStarted { tool_use_id, .. } if tool_use_id == "t1"));
         assert_eq!(events[3].event, AgentEvent::ToolFinished { tool_use_id: "t1".into(), is_error: false });
         assert_eq!(events[3].line_id, None);
+    }
+
+    fn paged_transcript() -> Vec<LineEvent> {
+        let home = scratch_home("paged");
+        let transcript = home.join("session.jsonl");
+        let lines = [
+            r#"{"type":"user","message":{"role":"user","content":"one"}}"#,
+            r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"a"}]}}"#,
+            r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":"two"}}"#,
+            r#"{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"b"}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":"three"}}"#,
+            r#"{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]}}"#,
+            r#"{"type":"user","message":{"role":"user","content":[{"type":"text","text":"steer"},{"type":"tool_result","tool_use_id":"t2","content":"y"}]}}"#,
+            r#"{"type":"assistant","message":{"id":"m4","content":[{"type":"text","text":"c"}]}}"#,
+        ];
+        std::fs::write(&transcript, lines.join("\n")).unwrap();
+        let events = history(&transcript).unwrap();
+        assert_eq!(events.len(), 11, "{events:?}");
+        events
+    }
+
+    fn user_texts(page: &HistoryPage) -> Vec<&str> {
+        page.events
+            .iter()
+            .filter_map(|event| match &event.event {
+                AgentEvent::UserText { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn starts_with_the_newest_whole_turns() {
+        let events = paged_transcript();
+        let newest = history_page(events.clone(), None, 1).unwrap();
+        assert_eq!(user_texts(&newest), ["three", "steer"]);
+        assert_eq!(newest.events[..], events[6..]);
+        assert_eq!(newest.before_cursor.as_deref(), Some("6"));
+        let wider = history_page(events.clone(), None, 6).unwrap();
+        assert_eq!(user_texts(&wider), ["two", "three", "steer"]);
+        assert_eq!(history_page(events, None, 100).unwrap().before_cursor, None);
+    }
+
+    #[test]
+    fn pages_back_to_the_start_without_splitting_a_turn_or_a_tool_call() {
+        let events = paged_transcript();
+        let middle = history_page(events.clone(), Some("6"), 1).unwrap();
+        assert_eq!(user_texts(&middle), ["two"]);
+        assert_eq!(middle.before_cursor.as_deref(), Some("4"));
+        let oldest = history_page(events.clone(), middle.before_cursor.as_deref(), 1).unwrap();
+        assert_eq!(oldest.events[..], events[..4]);
+        assert!(matches!(&oldest.events[3].event, AgentEvent::ToolFinished { tool_use_id, .. } if tool_use_id == "t1"));
+        assert_eq!(oldest.before_cursor, None);
+    }
+
+    #[test]
+    fn rejects_cursors_it_never_handed_out() {
+        let events = paged_transcript();
+        assert!(history_page(events.clone(), Some("12"), 1).is_err());
+        assert!(history_page(events, Some("later"), 1).is_err());
+    }
+
+    #[test]
+    fn refuses_a_page_for_an_unknown_chat() {
+        let hive = Hive::in_memory(&scratch_home("unknown-chat")).unwrap();
+        let query = HistoryPageQuery { chat_id: "nope".into(), ..HistoryPageQuery::default() };
+        assert_eq!(hive.load_chat_history_page(&query).unwrap_err().to_string(), "chat not found");
     }
 
     #[test]

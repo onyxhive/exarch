@@ -85,6 +85,7 @@ fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
         "plan_usage" => reply(hive.plan_usage(arg(args, "command")?)),
         "refresh_plan_usage" => reply(hive.refresh_plan_usage(arg(args, "command")?)),
         "load_chat_history" => reply(hive.load_chat_history(&text(args, "chatId")?)),
+        "load_chat_history_page" => reply(hive.load_chat_history_page(&all_args(args)?)),
         "list_subagents" => reply(hive.list_subagents(&text(args, "chatId")?)),
         "list_session_worktrees" => reply(hive.list_session_worktrees(&text(args, "chatId")?)),
         "session_worktree_diff" => reply(hive.session_worktree_diff(
