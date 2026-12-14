@@ -321,3 +321,20 @@ async fn streams_chat_events_only_for_the_chats_a_phone_watches() {
     server.stop();
     hive.shutdown();
 }
+
+#[tokio::test]
+async fn a_phone_can_ask_for_image_references_and_fetch_an_image_on_its_own() {
+    let (hive, server, token) = started_server("image-refs", HEARTBEAT);
+    let mut phone = connect(&server, &token).await;
+    assert_eq!(next_json(&mut phone).await["type"], "hello");
+
+    let preferred = call(&mut phone, "1", "prefer_image_refs", json!({})).await;
+    assert_eq!(preferred, json!({"type": "result", "id": "1", "ok": true, "data": null}));
+
+    let image = json!({"chatId": "missing", "lineId": "u1", "index": 0});
+    let fetched = call(&mut phone, "2", "load_chat_image", image).await;
+    assert_eq!(fetched, json!({"type": "result", "id": "2", "ok": false, "error": "chat not found"}));
+
+    server.stop();
+    hive.shutdown();
+}

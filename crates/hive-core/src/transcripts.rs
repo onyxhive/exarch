@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::chats;
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
-use crate::protocol::{AgentEvent, LineEvent, Source, StreamParser};
+use crate::protocol::{AgentEvent, LineEvent, Source, StreamParser, UserImage};
 use crate::runtime::rename_chat;
 
 const DEFAULT_CONFIG_DIR: &str = ".claude";
@@ -25,6 +25,14 @@ pub struct HistoryPageQuery {
     pub chat_id: String,
     pub before: Option<String>,
     pub limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ChatImageQuery {
+    pub chat_id: String,
+    pub line_id: String,
+    pub index: usize,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -178,6 +186,17 @@ pub fn history_page(mut events: Vec<LineEvent>, before: Option<&str>, limit: usi
     Ok(HistoryPage { events: events.split_off(start), before_cursor: (start > 0).then(|| start.to_string()) })
 }
 
+pub fn image_at(events: Vec<LineEvent>, line_id: &str, index: usize) -> AppResult<UserImage> {
+    events
+        .into_iter()
+        .filter(|event| event.line_id.as_deref() == Some(line_id))
+        .find_map(|event| match event.event {
+            AgentEvent::UserText { images, .. } => images.into_iter().nth(index),
+            _ => None,
+        })
+        .ok_or(AppError::NotFound("image"))
+}
+
 pub fn session_title(transcript: &Path) -> AppResult<Option<String>> {
     let mut titles = SessionTitles::default();
     for_each_line(transcript, |line| titles.record(line))?;
@@ -189,6 +208,10 @@ impl Hive {
         let mut events = self.transcript_history(chat_id)?;
         events.extend(self.runtime().pending_prompts(chat_id));
         Ok(events)
+    }
+
+    pub fn load_chat_image(&self, query: &ChatImageQuery) -> AppResult<UserImage> {
+        image_at(self.transcript_history(&query.chat_id)?, &query.line_id, query.index)
     }
 
     fn transcript_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
@@ -264,6 +287,24 @@ mod tests {
         assert!(matches!(&events[2].event, AgentEvent::ToolStarted { tool_use_id, .. } if tool_use_id == "t1"));
         assert_eq!(events[3].event, AgentEvent::ToolFinished { tool_use_id: "t1".into(), is_error: false });
         assert_eq!(events[3].line_id, None);
+    }
+
+    #[test]
+    fn finds_an_image_by_its_transcript_line_and_position() {
+        let image = |data: &str| UserImage { media_type: "image/png".into(), data_base64: data.into() };
+        let events = vec![
+            LineEvent {
+                event: AgentEvent::Text { message_id: "m1".into(), text: "a".into() },
+                line_id: Some("u1".into()),
+            },
+            LineEvent {
+                event: AgentEvent::UserText { text: "look".into(), images: vec![image("AAAA"), image("BBBB")] },
+                line_id: Some("u1".into()),
+            },
+        ];
+        assert_eq!(image_at(events.clone(), "u1", 1).unwrap(), image("BBBB"));
+        assert!(matches!(image_at(events.clone(), "u1", 2), Err(AppError::NotFound(_))));
+        assert!(matches!(image_at(events, "u2", 0), Err(AppError::NotFound(_))));
     }
 
     fn paged_transcript() -> Vec<LineEvent> {

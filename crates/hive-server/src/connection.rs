@@ -15,11 +15,12 @@ use tokio::time::{self, Instant};
 
 use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
+use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS, with_image_refs};
 use crate::token::{stored_token, tokens_match};
 use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
-pub const REMOTE_COMMANDS: [&str; 35] = [
+pub const REMOTE_COMMANDS: [&str; 36] = [
     "list_chats",
     "get_chat",
     "list_chats_page",
@@ -43,6 +44,7 @@ pub const REMOTE_COMMANDS: [&str; 35] = [
     "send_message",
     "load_chat_history",
     "load_chat_history_page",
+    "load_chat_image",
     "interrupt_chat",
     "answer_permission",
     "answer_question",
@@ -153,6 +155,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
     let mut heartbeat = time::interval_at(Instant::now() + state.heartbeat, state.heartbeat);
     let mut last_heard = Instant::now();
     let mut watch = ChatWatch::default();
+    let mut images = ImageDelivery::default();
     if socket.send(Message::Text(state.hello.clone())).await.is_err() {
         return;
     }
@@ -163,11 +166,17 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
                         let Some(call) = parse_call(text.as_str()) else { continue };
-                        if !is_watch_call(&call) {
-                            answer(&state.hive, call, &replier);
-                            continue;
+                        match call.command.as_deref() {
+                            Some(WATCH_CHATS) => Message::Text(result_message(&call.id, watch.replace(&call.args))),
+                            Some(PREFER_IMAGE_REFS) => {
+                                images = ImageDelivery::Refs;
+                                Message::Text(result_message(&call.id, Ok(Value::Null)))
+                            }
+                            _ => {
+                                answer(&state.hive, call, images, &replier);
+                                continue;
+                            }
                         }
-                        Message::Text(result_message(&call.id, watch.replace(&call.args)))
                     }
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
                     Some(Ok(_)) => continue,
@@ -200,15 +209,15 @@ fn parse_call(text: &str) -> Option<Call> {
     Some(Call { id, command, args })
 }
 
-fn is_watch_call(call: &Call) -> bool {
-    call.command.as_deref() == Some(WATCH_CHATS)
-}
-
-fn answer(hive: &Hive, call: Call, replier: &mpsc::Sender<Utf8Bytes>) {
+fn answer(hive: &Hive, call: Call, images: ImageDelivery, replier: &mpsc::Sender<Utf8Bytes>) {
     let hive = hive.clone();
     let replier = replier.clone();
     tokio::spawn(async move {
-        let outcome = run_call(hive, call.command, call.args).await;
+        let reshapes_images = images.reshapes(call.command.as_deref());
+        let mut outcome = run_call(hive, call.command, call.args).await;
+        if let (true, Ok(result)) = (reshapes_images, outcome.as_mut()) {
+            with_image_refs(result);
+        }
         let _ = replier.send(result_message(&call.id, outcome)).await;
     });
 }

@@ -1,6 +1,7 @@
 mod connection;
 mod host;
 mod identity;
+mod image_refs;
 mod machines;
 mod phone_approval;
 mod token;
