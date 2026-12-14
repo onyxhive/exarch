@@ -7,7 +7,7 @@ use serde::Deserialize;
 use crate::chats;
 use crate::error::AppResult;
 use crate::hive::Hive;
-use crate::protocol::{AgentEvent, Source, StreamParser};
+use crate::protocol::{LineEvent, Source, StreamParser};
 use crate::runtime::rename_chat;
 
 const DEFAULT_CONFIG_DIR: &str = ".claude";
@@ -97,10 +97,10 @@ pub fn for_each_line(transcript: &Path, mut on_line: impl FnMut(&str)) -> AppRes
     Ok(())
 }
 
-pub fn history(transcript: &Path) -> AppResult<Vec<AgentEvent>> {
+pub fn history(transcript: &Path) -> AppResult<Vec<LineEvent>> {
     let mut parser = StreamParser::new(Source::Transcript);
     let mut events = Vec::new();
-    for_each_line(transcript, |line| events.extend(parser.parse_line(line)))?;
+    for_each_line(transcript, |line| events.extend(parser.parse_line_events(line)))?;
     Ok(events)
 }
 
@@ -111,7 +111,7 @@ pub fn session_title(transcript: &Path) -> AppResult<Option<String>> {
 }
 
 impl Hive {
-    pub fn load_chat_history(&self, chat_id: &str) -> AppResult<Vec<AgentEvent>> {
+    pub fn load_chat_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
         let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
         let Some(transcript) = find(&session_id) else {
             return Ok(Vec::new());
@@ -126,6 +126,7 @@ impl Hive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::AgentEvent;
 
     const SESSION: &str = "ef40303a-7b7d-4e3e-b1ec-5bb732289b8a";
 
@@ -161,20 +162,23 @@ mod tests {
         let transcript = home.join("session.jsonl");
         let lines = [
             r#"{"type":"queue-operation","operation":"enqueue"}"#,
-            r#"{"type":"user","isSidechain":false,"message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#,
+            r#"{"type":"user","uuid":"u1","isSidechain":false,"message":{"role":"user","content":[{"type":"text","text":"hi"}]}}"#,
             r#"{"type":"user","isMeta":true,"message":{"role":"user","content":"<local-command-caveat>"}}"#,
             r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"thinking","thinking":""}]}}"#,
-            r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}"#,
+            r#"{"type":"assistant","uuid":"a2","message":{"id":"m1","content":[{"type":"text","text":"ok"}]}}"#,
             r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]}}"#,
             r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}"#,
         ];
         std::fs::write(&transcript, lines.join("\n")).unwrap();
         let events = history(&transcript).unwrap();
         assert_eq!(events.len(), 4, "{events:?}");
-        assert_eq!(events[0], AgentEvent::UserText { text: "hi".into(), images: Vec::new() });
-        assert_eq!(events[1], AgentEvent::Text { message_id: "m1".into(), text: "ok".into() });
-        assert!(matches!(&events[2], AgentEvent::ToolStarted { tool_use_id, .. } if tool_use_id == "t1"));
-        assert_eq!(events[3], AgentEvent::ToolFinished { tool_use_id: "t1".into(), is_error: false });
+        assert_eq!(events[0].event, AgentEvent::UserText { text: "hi".into(), images: Vec::new() });
+        assert_eq!(events[0].line_id.as_deref(), Some("u1"));
+        assert_eq!(events[1].event, AgentEvent::Text { message_id: "m1".into(), text: "ok".into() });
+        assert_eq!(events[1].line_id.as_deref(), Some("a2"));
+        assert!(matches!(&events[2].event, AgentEvent::ToolStarted { tool_use_id, .. } if tool_use_id == "t1"));
+        assert_eq!(events[3].event, AgentEvent::ToolFinished { tool_use_id: "t1".into(), is_error: false });
+        assert_eq!(events[3].line_id, None);
     }
 
     #[test]

@@ -7,7 +7,7 @@ use hive_core::error::{AppError, AppResult};
 use hive_core::explorer::{DirEntry, FileContent};
 use hive_core::git::{Branches, CommitResult, Diff, GitStatus, GitTarget, NewBranch};
 use hive_core::hive::Hive;
-use hive_core::protocol::{AgentEvent, Capabilities, RuleScope};
+use hive_core::protocol::{Capabilities, LineEvent, RuleScope};
 use hive_core::prs::{MergeMethod, PrAuthorFilter, PrCheck, PrState, PullRequest, PullRequestDetail, PullRequestDraft};
 use hive_core::runtime::{PermissionAnswer, PermissionDecision};
 use hive_core::scripts::ProjectScript;
@@ -182,7 +182,7 @@ pub async fn refresh_plan_usage(hive: State<'_, Hive>, command: AgentCommand) ->
 }
 
 #[tauri::command]
-pub fn load_chat_history(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<AgentEvent>> {
+pub fn load_chat_history(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<LineEvent>> {
     hive.load_chat_history(&chat_id)
 }
 

@@ -18,7 +18,7 @@ use crate::hive::Hive;
 use crate::process::{self, Launch, SessionFlag};
 use crate::project_rules;
 use crate::protocol::{
-    self, AgentEvent, Capabilities, ControlNotice, PermissionRequest, RuleScope, Source, StreamParser,
+    self, AgentEvent, Capabilities, ControlNotice, LineEvent, PermissionRequest, RuleScope, Source, StreamParser,
 };
 use crate::transcripts;
 use crate::usage::{PlanUsage, RateLimitWindows, UsageReport};
@@ -186,7 +186,7 @@ fn chat_options(chat: &Chat) -> ChatOptions {
 #[serde(rename_all = "camelCase")]
 struct ChatEventPayload<'a> {
     chat_id: &'a str,
-    event: &'a AgentEvent,
+    event: &'a LineEvent,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -299,7 +299,7 @@ pub struct AgentRuntime {
     usage: Mutex<HashMap<AgentCommand, UsageReport>>,
 }
 
-fn emit_event(hive: &Hive, chat_id: &str, event: &AgentEvent) {
+fn emit_event(hive: &Hive, chat_id: &str, event: &LineEvent) {
     hive.emit(CHAT_EVENT, &ChatEventPayload { chat_id, event });
 }
 
@@ -491,23 +491,24 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
         let mut parser = StreamParser::new(Source::Live);
         read_lines(stdout, |line| {
             process.touch();
-            let events = parser.parse_line(line);
+            let events = parser.parse_line_events(line);
             for request in parser.take_permission_requests() {
                 locked(&process.permissions).insert(request.request_id.clone(), request);
             }
             for notice in parser.take_control_notices() {
                 apply_notice(&hive, &chat_id, &process, notice);
             }
-            for event in &events {
-                apply_event(&hive, &chat_id, &process, event);
-                emit_event(&hive, &chat_id, event);
+            for line_event in &events {
+                apply_event(&hive, &chat_id, &process, &line_event.event);
+                emit_event(&hive, &chat_id, line_event);
             }
         });
         wait_for_exit(&process);
         hive.runtime().forget(&chat_id, &process);
         let activity = locked(&process.activity);
         if activity.is_busy() && !activity.is_closing {
-            emit_event(&hive, &chat_id, &AgentEvent::ProcessExited { message: exit_message(&process) });
+            let exited = AgentEvent::ProcessExited { message: exit_message(&process) };
+            emit_event(&hive, &chat_id, &LineEvent { event: exited, line_id: None });
             change_state(&hive, &chat_id, ChatState::Failed);
         }
     });

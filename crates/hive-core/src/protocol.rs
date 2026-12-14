@@ -208,6 +208,15 @@ pub enum AgentEvent {
     },
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LineEvent {
+    #[serde(flatten)]
+    pub event: AgentEvent,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub line_id: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PermissionRequest {
     pub request_id: String,
@@ -308,6 +317,7 @@ enum Delta {
 
 #[derive(Debug, Deserialize)]
 struct AssistantLine {
+    uuid: Option<String>,
     message: AssistantMessage,
     parent_tool_use_id: Option<String>,
     #[serde(default, rename = "isSidechain")]
@@ -357,6 +367,7 @@ struct ImageSourceLine {
 
 #[derive(Debug, Deserialize)]
 struct UserLine {
+    uuid: Option<String>,
     message: UserMessage,
     parent_tool_use_id: Option<String>,
     #[serde(default, rename = "isMeta")]
@@ -468,6 +479,7 @@ struct SubagentLaunch {
 
 pub struct StreamParser {
     source: Source,
+    line_id: Option<String>,
     current_message_id: Option<String>,
     pending_permissions: Vec<PermissionRequest>,
     notices: Vec<ControlNotice>,
@@ -598,6 +610,7 @@ impl StreamParser {
     pub fn new(source: Source) -> Self {
         StreamParser {
             source,
+            line_id: None,
             current_message_id: None,
             pending_permissions: Vec::new(),
             notices: Vec::new(),
@@ -614,7 +627,14 @@ impl StreamParser {
         std::mem::take(&mut self.pending_permissions)
     }
 
+    pub fn parse_line_events(&mut self, line: &str) -> Vec<LineEvent> {
+        let events = self.parse_line(line);
+        let line_id = self.line_id.take();
+        events.into_iter().map(|event| LineEvent { event, line_id: line_id.clone() }).collect()
+    }
+
     pub fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
+        self.line_id = None;
         let Some(json) = json_start(line) else {
             return Vec::new();
         };
@@ -740,6 +760,7 @@ impl StreamParser {
     }
 
     fn assistant_events(&mut self, assistant: AssistantLine) -> Vec<AgentEvent> {
+        self.line_id = assistant.uuid;
         let parent = assistant.parent_tool_use_id;
         let is_nested = parent.is_some() || assistant.is_sidechain;
         let message_id = assistant.message.id;
@@ -802,6 +823,7 @@ impl StreamParser {
     }
 
     fn user_events(&mut self, user: UserLine) -> Vec<AgentEvent> {
+        self.line_id = user.uuid;
         let shows_text = self.source == Source::Transcript
             && user.parent_tool_use_id.is_none()
             && !user.is_meta
@@ -1222,6 +1244,28 @@ mod tests {
         assert!(!live.iter().any(|event| matches!(event, AgentEvent::UserText { .. })));
         let (transcript, _) = parse_all(Source::Transcript, PROBE_TWO);
         assert!(transcript.contains(&AgentEvent::UserText { text: "Now just say bye.".into(), images: Vec::new() }));
+    }
+
+    #[test]
+    fn tags_live_events_with_the_uuid_of_their_stream_line() {
+        let mut parser = StreamParser::new(Source::Live);
+        let events: Vec<LineEvent> = PROBE_TWO.lines().flat_map(|line| parser.parse_line_events(line)).collect();
+        let call = events.iter().find(|line_event| matches!(line_event.event, AgentEvent::ToolStarted { .. })).unwrap();
+        assert_eq!(call.line_id.as_deref(), Some("352bb02a-bd41-4264-bffd-bb1b462ffa21"));
+        let reply = events.iter().find(|line_event| matches!(line_event.event, AgentEvent::Text { .. })).unwrap();
+        assert_eq!(reply.line_id.as_deref(), Some("6507aaad-21a1-422a-b946-225ff8f1fb39"));
+        let delta = events.iter().find(|line_event| matches!(line_event.event, AgentEvent::TextDelta { .. })).unwrap();
+        assert_eq!(delta.line_id, None);
+    }
+
+    #[test]
+    fn serializes_the_line_id_beside_the_event_fields() {
+        let text = AgentEvent::Text { message_id: "m1".into(), text: "ok".into() };
+        let lined = LineEvent { event: text.clone(), line_id: Some("u1".into()) };
+        let expected = json!({"kind": "text", "messageId": "m1", "text": "ok", "lineId": "u1"});
+        assert_eq!(serde_json::to_value(&lined).unwrap(), expected);
+        let unlined = LineEvent { event: text, line_id: None };
+        assert_eq!(serde_json::to_value(&unlined).unwrap(), json!({"kind": "text", "messageId": "m1", "text": "ok"}));
     }
 
     #[test]
