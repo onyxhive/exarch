@@ -43,7 +43,8 @@ test("formats costs and token counts the way people read them", () => {
     "250M",
     "1.2B",
   ]);
-  assert.equal(totalTokens({ inputTokens: 1, outputTokens: 2, cacheWriteTokens: 3, cacheReadTokens: 4, costUsd: 0 }), 10);
+  const mixed = { inputTokens: 1, outputTokens: 2, cacheWriteTokens: 3, cacheReadTokens: 4, costUsd: 0 };
+  assert.equal(totalTokens(mixed), 10);
   assert.equal(spendSummary(windows(1, 2, 30)), "$1.00 today · $2.00 7 days · $30.00 30 days");
 });
 
@@ -54,7 +55,11 @@ test("totals one machine across its accounts", () => {
 });
 
 test("adds every machine per account and ranks chats across machines", () => {
-  const mac = costs([["claude", windows(1, 1, 1)], ["claude-lyxa", windows(2, 2, 2)]], [chat("a", 5), chat("b", 1)], ["x"]);
+  const macAccounts: [string, WindowSpend][] = [
+    ["claude", windows(1, 1, 1)],
+    ["claude-lyxa", windows(2, 2, 2)],
+  ];
+  const mac = costs(macAccounts, [chat("a", 5), chat("b", 1)], ["x"]);
   const server = costs([["claude", windows(4, 4, 4)]], [chat("c", 3), chat("idle", 0)], ["x", "w"]);
   const combined = combinedCosts([
     { machine: "mac", costs: mac },
@@ -83,7 +88,11 @@ test("adds every machine per account and ranks chats across machines", () => {
 });
 
 test("ranks by the chosen window and drops chats that cost nothing there", () => {
-  const ranked = costliestFirst([{ ...windows(0, 3, 3), id: "x" }, { ...windows(2, 2, 9), id: "y" }], "today");
+  const chats = [
+    { ...windows(0, 3, 3), id: "x" },
+    { ...windows(2, 2, 9), id: "y" },
+  ];
+  const ranked = costliestFirst(chats, "today");
   assert.deepEqual(
     ranked.map((chat) => chat.id),
     ["y"],

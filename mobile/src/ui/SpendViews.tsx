@@ -48,7 +48,13 @@ export function WindowPicker({ value, onChange }: WindowPickerProps) {
 export function tokenDetail(spend: Spend): string {
   if (totalTokens(spend) === 0) return "No tokens";
   const cache = spend.cacheReadTokens + spend.cacheWriteTokens;
-  return `${formatTokens(totalTokens(spend))} tokens · ${formatTokens(spend.inputTokens)} in · ${formatTokens(spend.outputTokens)} out · ${formatTokens(cache)} cache`;
+  const parts = [
+    `${formatTokens(totalTokens(spend))} tokens`,
+    `${formatTokens(spend.inputTokens)} in`,
+    `${formatTokens(spend.outputTokens)} out`,
+    `${formatTokens(cache)} cache`,
+  ];
+  return parts.join(" · ");
 }
 
 interface SpendRowProps {
@@ -96,7 +102,10 @@ function Meter({ label, window, now }: { label: string; window: UsageWindow; now
         <View
           style={[
             styles.fill,
-            { width: `${Math.min(window.utilization, FULL_PERCENT)}%`, backgroundColor: meterColor(window.utilization) },
+            {
+              width: `${Math.min(window.utilization, FULL_PERCENT)}%`,
+              backgroundColor: meterColor(window.utilization),
+            },
           ]}
         />
       </View>

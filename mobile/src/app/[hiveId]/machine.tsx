@@ -22,10 +22,17 @@ import { InfoGroup, InfoRow } from "@/ui/InfoRows";
 import { colors, space, type } from "@/ui/theme";
 
 const ROLE_LABEL: Record<VolumeRole, string> = { data: "hive data", projects: "projects" };
+const REFRESH_HINT = "Pull down to check again.";
 
 function percentColor(percent: number): string | undefined {
   const tone = toneOfPercent(percent);
   return tone === "ok" ? undefined : HEALTH_TONE_COLOR[tone];
+}
+
+function checkedNote(health: MachineHealth | null): string {
+  if (!health) return REFRESH_HINT;
+  const time = new Date(health.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return `Checked ${time}. ${REFRESH_HINT}`;
 }
 
 function HealthRows({ health }: { health: MachineHealth }) {
@@ -91,6 +98,10 @@ function Machine({ hive, client }: HiveConnection) {
   const action = useHiveAction();
   const canRestart = status === "online" && !action.isBusy;
 
+  async function restart(force: boolean) {
+    await client.call<null>(RESTART_HIVE, { force });
+  }
+
   function confirmRestart() {
     const prompt = restartPrompt(hive.name, health.data?.runningAgents ?? 0);
     Alert.alert(prompt.title, prompt.message, [
@@ -98,7 +109,7 @@ function Machine({ hive, client }: HiveConnection) {
       {
         text: prompt.force ? "Stop agents and restart" : "Restart",
         style: "destructive",
-        onPress: () => void action.run(() => client.call<null>(RESTART_HIVE, { force: prompt.force }).then(() => undefined)),
+        onPress: () => void action.run(() => restart(prompt.force)),
       },
     ]);
   }
@@ -137,11 +148,7 @@ function Machine({ hive, client }: HiveConnection) {
           accessibilityHint="Asks before restarting"
           onPress={confirmRestart}
         />
-        <Text style={styles.hint}>
-          {health.data
-            ? `Checked ${new Date(health.data.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Pull down to check again.`
-            : "Pull down to check again."}
-        </Text>
+        <Text style={styles.hint}>{checkedNote(health.data)}</Text>
       </ScrollView>
     </>
   );

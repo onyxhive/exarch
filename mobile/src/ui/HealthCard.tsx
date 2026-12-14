@@ -21,7 +21,11 @@ function CardBody({ reading }: { reading: Reading<MachineHealth> }) {
   if (!health) {
     return (
       <>
-        {reading.error ? <Dot color={colors.mutedForeground} /> : <ActivityIndicator size="small" color={colors.mutedForeground} />}
+        {reading.error ? (
+          <Dot color={colors.mutedForeground} />
+        ) : (
+          <ActivityIndicator size="small" color={colors.mutedForeground} />
+        )}
         <Text style={[styles.summary, styles.muted]} numberOfLines={2}>
           {reading.error ? "Machine health unavailable" : "Checking this machine"}
         </Text>

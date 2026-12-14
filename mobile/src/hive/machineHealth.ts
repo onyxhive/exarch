@@ -102,10 +102,16 @@ export function healthSummary(health: MachineHealth): string {
   return parts.join(" · ");
 }
 
-export function restartPrompt(machine: string, runningAgents: number): { title: string; message: string; force: boolean } {
-  if (runningAgents === 0) {
-    return { title: `Restart ${machine}?`, message: "The hive stops and starts again. This phone reconnects on its own.", force: false };
-  }
+export interface RestartPrompt {
+  title: string;
+  message: string;
+  force: boolean;
+}
+
+const QUIET_RESTART_MESSAGE = "The hive stops and starts again. This phone reconnects on its own.";
+
+export function restartPrompt(machine: string, runningAgents: number): RestartPrompt {
+  if (runningAgents === 0) return { title: `Restart ${machine}?`, message: QUIET_RESTART_MESSAGE, force: false };
   const agents = runningAgents === 1 ? "1 agent is" : `${runningAgents} agents are`;
   return {
     title: `Restart ${machine} now?`,
