@@ -1,0 +1,10 @@
+[package]
+name = "onyxhive"
+version = "0.10.0"
+description = "Headless Onyx Hive server for phones on your tailnet"
+edition = "2024"
+
+[dependencies]
+hive-core = { path = "../hive-core" }
+hive-server = { path = "../hive-server" }
+dirs = "7.0.0"
