@@ -17,6 +17,7 @@ pub mod protocol;
 pub mod prs;
 pub mod runtime;
 pub mod scripts;
+pub mod secrets;
 pub mod session_worktrees;
 pub mod settings;
 pub mod subagents;

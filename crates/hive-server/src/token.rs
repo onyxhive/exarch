@@ -3,6 +3,9 @@ use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
+pub(crate) use hive_core::secrets::secrets_match as tokens_match;
+use hive_core::secrets::{is_hex_of_length, random_hex};
+
 pub const TOKEN_FILE: &str = "remote-token";
 const STAGED_TOKEN_FILE: &str = "remote-token.tmp";
 const TOKEN_BYTES: usize = 32;
@@ -29,7 +32,7 @@ pub fn remote_token(data_dir: &Path) -> io::Result<String> {
 }
 
 pub fn rotate_remote_token(data_dir: &Path) -> io::Result<String> {
-    let token = fresh_token()?;
+    let token = random_hex(TOKEN_BYTES)?;
     fs::create_dir_all(data_dir)?;
     let staged = data_dir.join(STAGED_TOKEN_FILE);
     let _ = fs::remove_file(&staged);
@@ -47,19 +50,7 @@ pub(crate) fn stored_token(data_dir: &Path) -> Option<String> {
 }
 
 pub(crate) fn is_well_formed(token: &str) -> bool {
-    token.len() == TOKEN_LENGTH && token.bytes().all(|byte| byte.is_ascii_hexdigit())
-}
-
-pub(crate) fn tokens_match(presented: &str, expected: &str) -> bool {
-    let difference =
-        presented.bytes().zip(expected.bytes()).fold(0u8, |difference, (left, right)| difference | (left ^ right));
-    presented.len() == expected.len() && std::hint::black_box(difference) == 0
-}
-
-fn fresh_token() -> io::Result<String> {
-    let mut bytes = [0u8; TOKEN_BYTES];
-    getrandom::fill(&mut bytes).map_err(|error| io::Error::other(error.to_string()))?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    is_hex_of_length(token, TOKEN_LENGTH)
 }
 
 #[cfg(test)]
@@ -91,13 +82,5 @@ mod tests {
         fs::create_dir_all(&folder).unwrap();
         fs::write(token_path(&folder), "short").unwrap();
         assert!(is_well_formed(&remote_token(&folder).unwrap()));
-    }
-
-    #[test]
-    fn matches_only_identical_tokens() {
-        assert!(tokens_match("abc123", "abc123"));
-        assert!(!tokens_match("abc124", "abc123"));
-        assert!(!tokens_match("abc12", "abc123"));
-        assert!(!tokens_match("", "abc123"));
     }
 }
