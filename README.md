@@ -44,7 +44,9 @@ The Expo app in `mobile/` pairs with a hive by its machine name. Type the name, 
 - On a Mac, open **Settings > Remote access** in Onyx Hive, turn it on, and type the machine name it shows (like `my-macbook`) in the phone app.
 - On a server, type the machine name `onyxhive serve` prints.
 
-The phone must be on the same tailnet and signed in to Tailscale as an allowed login. Leave the token empty for that. A device outside your account needs the token from **Settings > Remote access** or `onyxhive token`; rotating it disconnects every phone that uses it until it is paired again.
+After the first hive answers, the phone asks it for the tailnet's machines and adds every other hive it finds on its own; machines without a hive sit under **Other machines**.
+
+The phone must be on the same tailnet and signed in to Tailscale as an allowed login. Leave the token empty for that. A device outside your account needs a token, under **Advanced** in the hive form, from **Settings > Remote access** or `onyxhive token`; rotating it disconnects every phone that uses it until it is paired again.
 
 ## Development
 
