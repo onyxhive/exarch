@@ -6,14 +6,17 @@ import { useSavedHives, type SavedHive } from "./savedHives";
 interface Connection {
   key: string;
   client: HiveClient;
+  connectionId: string;
 }
 
 export interface HiveConnection {
   hive: SavedHive;
   client: HiveClient;
+  connectionId: string;
 }
 
 const connections = new Map<string, Connection>();
+let openedConnectionCount = 0;
 
 AppState.addEventListener("change", (state) => {
   if (state === "active") connections.forEach(({ client }) => client.reconnectNow());
@@ -23,15 +26,21 @@ function connectionKey(hive: SavedHive): string {
   return `${hive.address}\n${hive.token}`;
 }
 
-export function clientFor(hive: SavedHive): HiveClient {
+function connectionFor(hive: SavedHive): Connection {
   const key = connectionKey(hive);
   const existing = connections.get(hive.id);
-  if (existing?.key === key) return existing.client;
+  if (existing?.key === key) return existing;
   existing?.client.stop();
+  openedConnectionCount += 1;
   const client = new HiveClient({ address: hive.address, token: hive.token });
-  connections.set(hive.id, { key, client });
+  const connection = { key, client, connectionId: `${hive.id}#${openedConnectionCount}` };
+  connections.set(hive.id, connection);
   client.start();
-  return client;
+  return connection;
+}
+
+export function clientFor(hive: SavedHive): HiveClient {
+  return connectionFor(hive).client;
 }
 
 export function disconnect(hiveId: string): void {
@@ -45,7 +54,9 @@ export function errorMessage(error: unknown): string {
 
 export function useHive(hiveId: string): HiveConnection | null {
   const hive = useSavedHives().find((saved) => saved.id === hiveId);
-  return hive ? { hive, client: clientFor(hive) } : null;
+  if (!hive) return null;
+  const { client, connectionId } = connectionFor(hive);
+  return { hive, client, connectionId };
 }
 
 export function useHiveStatus(client: HiveClient): HiveStatus {

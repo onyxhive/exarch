@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { StyleSheet, Text } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useHive, type HiveConnection } from "@/hive/connections";
@@ -8,7 +8,7 @@ export function HiveGate({ render }: { render: (connection: HiveConnection) => R
   const { hiveId } = useLocalSearchParams<{ hiveId: string }>();
   const connection = useHive(hiveId);
   if (!connection) return <Text style={styles.missing}>This hive was removed.</Text>;
-  return render(connection);
+  return <Fragment key={connection.connectionId}>{render(connection)}</Fragment>;
 }
 
 const styles = StyleSheet.create({
