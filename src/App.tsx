@@ -33,7 +33,8 @@ import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
 import { isTurnActiveStatus, statusSectionsOf } from "./status";
 import { setPullRequestOpener } from "./links";
-import { applyPreferences, areInAppNotificationsOn, isToggleOn } from "./preferences";
+import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn, isToggleOn } from "./preferences";
+import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotifications";
 import { useSettings } from "./useSettings";
 import { useWorkbench, type SidePanelTab } from "./useWorkbench";
 import { useWorkspaces } from "./useWorkspaces";
@@ -128,10 +129,18 @@ export default function App() {
   const selectedTaskIdRef = useRef(selectedTaskId);
   selectedTaskIdRef.current = selectedTaskId;
 
+  function notifyInBackground(chat: Chat) {
+    if (isWindowFocused() || !areSystemNotificationsOn()) return;
+    const workspaceName = workspaces.find((candidate) => candidate.id === chat.workspaceId)?.name;
+    const title = displayTitle(chat.title);
+    notifySystem(chat.id, workspaceName ? `${workspaceName} · ${title}` : title, chat.state);
+  }
+
   function announce(chat: Chat, previous: TaskStatus | undefined) {
     const headline = ATTENTION_HEADLINES[chat.state];
-    if (!previous || !isTurnActiveStatus(previous)) return;
-    if (!headline || chat.id === selectedTaskIdRef.current || !areInAppNotificationsOn()) return;
+    if (!previous || !isTurnActiveStatus(previous) || !headline) return;
+    notifyInBackground(chat);
+    if (chat.id === selectedTaskIdRef.current || !areInAppNotificationsOn()) return;
     const toast: Toast = {
       id: `${chat.id}-${chat.state}-${Date.now()}`,
       taskId: chat.id,
@@ -264,13 +273,21 @@ export default function App() {
     if (chat) setSelectedTaskId(chat.id);
   }
 
+  function openChat(chatId: string) {
+    const chat = chats.find((candidate) => candidate.id === chatId);
+    if (!chat) return;
+    workspaceActions.onSelect(chat.workspaceId);
+    openTask(chat.id);
+  }
+
+  const openChatRef = useRef(openChat);
+  openChatRef.current = openChat;
+
+  useEffect(() => watchWindowFocus((chatId) => openChatRef.current(chatId)), []);
+
   function openNotification(toast: Toast) {
     notificationHistory.markRead(toast.id);
-    const chat = chats.find((candidate) => candidate.id === toast.taskId);
-    if (chat) {
-      workspaceActions.onSelect(chat.workspaceId);
-      openTask(chat.id);
-    }
+    openChat(toast.taskId);
     dismissToast(toast.id);
   }
 

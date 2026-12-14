@@ -6,6 +6,10 @@ export const DIFF_COLOR_SCHEME_SETTING = "diffColorScheme";
 export const TIMESTAMP_FORMAT_SETTING = "timestampFormat";
 export const SEND_SHORTCUT_SETTING = "sendShortcut";
 export const IN_APP_NOTIFICATIONS_SETTING = "inAppNotifications";
+export const SYSTEM_NOTIFICATIONS_SETTING = "systemNotifications";
+export const PHONE_NOTIFICATIONS_SETTING = "phoneNotifications";
+export const PHONE_NOTIFICATIONS_URL_SETTING = "phoneNotificationsUrl";
+export const PHONE_NOTIFICATIONS_TOKEN_SETTING = "phoneNotificationsToken";
 export const BRANCH_PREFIX_SETTING = "worktreeBranchPrefix";
 export const START_FROM_REMOTE_SETTING = "worktreesStartFromRemote";
 export const DEFAULT_BRANCH_PREFIX = "onyx/";
@@ -53,6 +57,10 @@ export function timestampFormat(): TimestampFormat {
 
 export function areInAppNotificationsOn(): boolean {
   return isToggleOn(appliedSettings, IN_APP_NOTIFICATIONS_SETTING, true);
+}
+
+export function areSystemNotificationsOn(): boolean {
+  return isToggleOn(appliedSettings, SYSTEM_NOTIFICATIONS_SETTING, false);
 }
 
 export function sendNeedsModifier(prompt: string): boolean {

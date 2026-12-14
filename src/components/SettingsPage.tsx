@@ -22,6 +22,7 @@ import {
   SEND_SHORTCUT_SETTING,
   type SendShortcut,
   START_FROM_REMOTE_SETTING,
+  SYSTEM_NOTIFICATIONS_SETTING,
   TIMESTAMP_FORMAT_SETTING,
   type TimestampFormat,
 } from "../preferences";
@@ -38,8 +39,10 @@ import { useCapabilities } from "../useCapabilities";
 import { useLoaded } from "../useLoaded";
 import { MERGE_METHOD_LABELS, MERGE_METHODS, useMergeMethod } from "../useMergeMethod";
 import { useEditors } from "../useProjectTools";
+import { canSendSystemNotifications } from "../systemNotifications";
 import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls";
 import { OnyxMark } from "./OnyxMark";
+import { PhoneNotificationsSection } from "./PhoneNotificationsSection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { Segmented } from "./Segmented";
 import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
@@ -89,6 +92,11 @@ const PERMISSION_MODE_OPTIONS: SelectOption<PermissionMode>[] = PERMISSION_MODES
 }));
 
 const MERGE_METHOD_OPTIONS = MERGE_METHODS.map((method) => ({ value: method, label: MERGE_METHOD_LABELS[method] }));
+
+const SYSTEM_NOTIFICATIONS_DESCRIPTION =
+  "Show a macOS notification when a chat finishes, fails, or needs input or approval while this app is in the background.";
+const SYSTEM_NOTIFICATIONS_BLOCKED =
+  "macOS blocked notifications from Onyx Hive. Allow them in System Settings > Notifications.";
 
 const BRANCH_PREFIX_RULE = "Use up to 32 letters, digits, dashes, underscores, dots or slashes.";
 
@@ -255,6 +263,32 @@ function VersionRow() {
   );
 }
 
+function SystemNotificationsRow({ settings, onRemember }: SettingsGroupProps) {
+  const [isBlocked, setIsBlocked] = useState(false);
+
+  async function turnOn() {
+    const isAllowed = await canSendSystemNotifications();
+    setIsBlocked(!isAllowed);
+    onRemember(SYSTEM_NOTIFICATIONS_SETTING, String(isAllowed));
+  }
+
+  return (
+    <SettingsRow
+      title="System notifications"
+      description={isBlocked ? SYSTEM_NOTIFICATIONS_BLOCKED : SYSTEM_NOTIFICATIONS_DESCRIPTION}
+      control={
+        <Switch
+          label="System notifications"
+          isChecked={isToggleOn(settings, SYSTEM_NOTIFICATIONS_SETTING, false)}
+          onChange={(isChecked) =>
+            isChecked ? void turnOn() : onRemember(SYSTEM_NOTIFICATIONS_SETTING, String(isChecked))
+          }
+        />
+      }
+    />
+  );
+}
+
 function GeneralSections({ settings, onRemember }: SettingsGroupProps) {
   return (
     <>
@@ -272,6 +306,7 @@ function GeneralSections({ settings, onRemember }: SettingsGroupProps) {
             />
           }
         />
+        <SystemNotificationsRow settings={settings} onRemember={onRemember} />
       </SettingsSection>
       <SettingsSection title="Display">
         <SettingsRow
@@ -452,6 +487,7 @@ export function SettingsPage(props: SettingsPageProps) {
         </SettingsSection>
         <SourceControlSection projectId={firstProjectId} />
         <RemoteAccessSection />
+        <PhoneNotificationsSection settings={settings} onRemember={onRemember} />
         <SettingsSection title="Keybindings">
           <KeybindingRows />
         </SettingsSection>

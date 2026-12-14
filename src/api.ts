@@ -71,6 +71,7 @@ export const api = {
   setChatState: (chatId: string, state: TaskStatus) => invoke<Chat>("set_chat_state", { chatId, state }),
   getSettings: () => invoke<Settings>("get_settings"),
   setSetting: (key: string, value: string) => invoke<void>("set_setting", { key, value }),
+  sendTestPhoneNotification: () => invoke<void>("send_test_phone_notification"),
   sendMessage: (chatId: string, text: string, attachments: ImageAttachment[]) =>
     invoke<void>("send_message", { chatId, text, attachments }),
   interruptChat: (chatId: string) => invoke<void>("interrupt_chat", { chatId }),

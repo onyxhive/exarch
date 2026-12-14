@@ -46,6 +46,7 @@ fn is_enabled(hive: &Hive) -> AppResult<bool> {
 fn launched(hive: &Hive) -> io::Result<Remote> {
     let address = SocketAddr::new(IpAddr::V4(tailscale_ipv4()?), DEFAULT_PORT);
     let tailnet = tailnet_node().ok();
+    hive.link_phone_notifications_to(tailnet.as_ref().and_then(|node| node.magic_dns_name.clone()));
     let allowed_logins = tailnet.as_ref().and_then(|node| node.owner_login.clone()).into_iter().collect();
     let server = hive_server::start(hive.clone(), ServerOptions { address, heartbeat: HEARTBEAT, allowed_logins })?;
     Ok(Remote { server: Some(server), tailnet, error: None })

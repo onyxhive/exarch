@@ -44,6 +44,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let hive = open_hive(app)?;
             forward_events_to_window(app.handle().clone(), &hive);
@@ -72,6 +73,7 @@ pub fn run() {
             commands::remove_chat_worktree,
             commands::get_settings,
             commands::set_setting,
+            commands::send_test_phone_notification,
             commands::send_message,
             commands::interrupt_chat,
             commands::update_chat_options,
