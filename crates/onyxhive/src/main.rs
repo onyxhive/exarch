@@ -14,6 +14,10 @@ use hive_server::{
 };
 use tokio::signal::unix::{SignalKind, signal};
 
+mod schedule_commands;
+
+use schedule_commands::NewSchedule;
+
 type Outcome = Result<(), Box<dyn Error>>;
 
 const DATA_DIR_NAME: &str = "onyx-hive";
@@ -30,12 +34,17 @@ Usage:
   onyxhive workspace rename <workspace> <name> [--data-dir DIR]
   onyxhive project add <workspace> <path> [--data-dir DIR]
   onyxhive project remove <project id or path> [--data-dir DIR]
+  onyxhive schedule list [--data-dir DIR]
+  onyxhive schedule add <name> <project id or path> <timing> <prompt> [--data-dir DIR]
+  onyxhive schedule remove|enable|disable|run <schedule id or name> [--data-dir DIR]
 
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
 Devices signed in to Tailscale as this machine's owner connect without a token.
 --allow-login, or ONYXHIVE_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
 --ntfy-url, or ONYXHIVE_NTFY_URL=https://ntfy.example/topic, sends phone notifications there,
 with the access token in ONYXHIVE_NTFY_TOKEN.
+Schedule timing is every:30m, every:2h, daily:09:30, weekly:mon,fri@09:30 or once:2026-12-31T09:30
+in this machine's time zone. schedule run asks the running onyxhive serve to start it now.
 The default port is 7878 and the default data dir is ~/.local/share/onyx-hive on Linux.";
 
 struct Options {
@@ -142,6 +151,7 @@ fn serve(options: &Options, data_dir: &Path) -> Outcome {
     hive.start_reaper();
     hive.start_outside_write_watcher();
     hive.start_search_indexer();
+    hive.start_scheduler();
     let server_options = ServerOptions {
         address: SocketAddr::new(ip, options.port),
         heartbeat: HEARTBEAT,
@@ -233,6 +243,24 @@ fn remove_project(data_dir: &Path, project: &str) -> Outcome {
     Ok(())
 }
 
+fn add_schedule(data_dir: &Path, words: [&str; 4]) -> Outcome {
+    let [name, project, timing, prompt] = words;
+    let project_id = project_id(&Hive::open_shared(data_dir)?, project)?;
+    schedule_commands::add_schedule(data_dir, &NewSchedule { name, project_id, timing, prompt })
+}
+
+fn run_schedule_command(data_dir: &Path, words: &[&str]) -> Outcome {
+    match words {
+        ["list"] => schedule_commands::list_schedules(data_dir),
+        ["add", name, project, timing, prompt] => add_schedule(data_dir, [name, project, timing, prompt]),
+        ["remove", schedule] => schedule_commands::remove_schedule(data_dir, schedule),
+        ["enable", schedule] => schedule_commands::enable_schedule(data_dir, schedule),
+        ["disable", schedule] => schedule_commands::disable_schedule(data_dir, schedule),
+        ["run", schedule] => schedule_commands::run_schedule(data_dir, schedule),
+        _ => Err(USAGE.into()),
+    }
+}
+
 fn run(options: &Options) -> Outcome {
     let data_dir = data_dir(options)?;
     let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
@@ -244,6 +272,7 @@ fn run(options: &Options) -> Outcome {
         ["workspace", "rename", workspace, name] => rename_workspace(&data_dir, workspace, name),
         ["project", "add", workspace, folder] => add_project(&data_dir, workspace, folder),
         ["project", "remove", project] => remove_project(&data_dir, project),
+        ["schedule", rest @ ..] => run_schedule_command(&data_dir, rest),
         _ => Err(USAGE.into()),
     }
 }

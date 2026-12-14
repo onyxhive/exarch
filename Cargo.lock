@@ -2849,6 +2849,8 @@ dependencies = [
  "dirs",
  "hive-core",
  "hive-server",
+ "jiff",
+ "serde_json",
  "tokio",
 ]
 
