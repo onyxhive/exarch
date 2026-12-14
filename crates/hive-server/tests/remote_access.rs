@@ -281,3 +281,43 @@ async fn a_peer_tailscale_cannot_vouch_for_still_needs_the_token() {
     server.stop();
     hive.shutdown();
 }
+
+fn text_delta(chat_id: &str) -> Value {
+    json!({"chatId": chat_id, "event": {"kind": "textDelta", "messageId": "m1", "index": 0, "text": "hi"}})
+}
+
+async fn chat_ids_until_marker(client: &mut Client) -> Vec<String> {
+    let mut chat_ids = Vec::new();
+    loop {
+        let message = next_json(client).await;
+        if message["name"] == "chat-updated" {
+            return chat_ids;
+        }
+        chat_ids.push(message["payload"]["chatId"].as_str().unwrap().to_string());
+    }
+}
+
+#[tokio::test]
+async fn streams_chat_events_only_for_the_chats_a_phone_watches() {
+    let (hive, server, token) = started_server("watch", HEARTBEAT);
+    let mut legacy = connect(&server, &token).await;
+    let mut watching = connect(&server, &token).await;
+    assert_eq!(next_json(&mut legacy).await["type"], "hello");
+    assert_eq!(next_json(&mut watching).await["type"], "hello");
+
+    let watched = call(&mut watching, "1", "watch_chats", json!({"chatIds": ["c1"]})).await;
+    assert_eq!(watched, json!({"type": "result", "id": "1", "ok": true, "data": null}));
+    let refused = call(&mut watching, "2", "watch_chats", json!({"chatIds": "c1"})).await;
+    assert_eq!(refused["ok"], false);
+
+    hive.emit("chat-event", &text_delta("c2"));
+    hive.emit("chat-option-rejected", &json!({"chatId": "c2", "message": "no"}));
+    hive.emit("chat-event", &text_delta("c1"));
+    hive.emit("chat-updated", &json!({"id": "c2"}));
+
+    assert_eq!(chat_ids_until_marker(&mut watching).await, ["c1"]);
+    assert_eq!(chat_ids_until_marker(&mut legacy).await, ["c2", "c2", "c1"]);
+
+    server.stop();
+    hive.shutdown();
+}

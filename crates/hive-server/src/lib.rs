@@ -4,6 +4,7 @@ mod identity;
 mod machines;
 mod phone_approval;
 mod token;
+mod watch;
 
 use std::collections::BTreeSet;
 use std::io;
@@ -20,6 +21,7 @@ use tokio::sync::{broadcast, oneshot};
 
 use connection::ServerState;
 use identity::IdentityGate;
+use watch::ForwardedEvent;
 
 pub use connection::{NOT_ALLOWED_REMOTELY, REMOTE_COMMANDS, UNAUTHORIZED_CLOSE_CODE};
 pub use host::{DEFAULT_PORT, tailnet_node, tailscale_ipv4};
@@ -125,10 +127,10 @@ fn event_message(event: &HiveEvent) -> Utf8Bytes {
     format!(r#"{{"type":"event","name":{},"payload":{}}}"#, Value::from(event.name), event.payload.get()).into()
 }
 
-fn forward_events(hive: &Hive, events: broadcast::Sender<Utf8Bytes>) -> SubscriptionId {
+fn forward_events(hive: &Hive, events: broadcast::Sender<ForwardedEvent>) -> SubscriptionId {
     hive.events().subscribe(move |event| {
         if events.receiver_count() > 0 && FORWARDED_EVENTS.contains(&event.name) {
-            let _ = events.send(event_message(event));
+            let _ = events.send(ForwardedEvent::new(event, event_message(event)));
         }
     })
 }

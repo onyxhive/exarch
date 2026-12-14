@@ -16,6 +16,7 @@ use tokio::time::{self, Instant};
 use crate::host::tailnet_machines;
 use crate::identity::IdentityGate;
 use crate::token::{stored_token, tokens_match};
+use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
 pub const REMOTE_COMMANDS: [&str; 34] = [
@@ -70,7 +71,7 @@ pub(crate) struct ServerState {
     pub hive: Hive,
     pub data_dir: PathBuf,
     pub hello: Utf8Bytes,
-    pub events: broadcast::Sender<Utf8Bytes>,
+    pub events: broadcast::Sender<ForwardedEvent>,
     pub heartbeat: Duration,
     pub identity: IdentityGate,
 }
@@ -150,6 +151,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
     let (replier, mut replies) = mpsc::channel::<Utf8Bytes>(REPLY_BACKLOG);
     let mut heartbeat = time::interval_at(Instant::now() + state.heartbeat, state.heartbeat);
     let mut last_heard = Instant::now();
+    let mut watch = ChatWatch::default();
     if socket.send(Message::Text(state.hello.clone())).await.is_err() {
         return;
     }
@@ -159,8 +161,12 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                 last_heard = Instant::now();
                 match incoming {
                     Some(Ok(Message::Text(text))) => {
-                        answer(&state.hive, text.as_str(), &replier);
-                        continue;
+                        let Some(call) = parse_call(text.as_str()) else { continue };
+                        if !is_watch_call(&call) {
+                            answer(&state.hive, call, &replier);
+                            continue;
+                        }
+                        Message::Text(result_message(&call.id, watch.replace(&call.args)))
                     }
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return,
                     Some(Ok(_)) => continue,
@@ -168,7 +174,8 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
             },
             Some(reply) = replies.recv() => Message::Text(reply),
             event = events.recv() => match event {
-                Ok(event) => Message::Text(event),
+                Ok(event) if watch.wants(&event) => Message::Text(event.message()),
+                Ok(_) => continue,
                 Err(_) => return close(socket, RESYNC_CLOSE_CODE, RESYNC_REASON).await,
             },
             _ = heartbeat.tick() => match pulse(&state, &admission, last_heard).await {
@@ -192,8 +199,11 @@ fn parse_call(text: &str) -> Option<Call> {
     Some(Call { id, command, args })
 }
 
-fn answer(hive: &Hive, text: &str, replier: &mpsc::Sender<Utf8Bytes>) {
-    let Some(call) = parse_call(text) else { return };
+fn is_watch_call(call: &Call) -> bool {
+    call.command.as_deref() == Some(WATCH_CHATS)
+}
+
+fn answer(hive: &Hive, call: Call, replier: &mpsc::Sender<Utf8Bytes>) {
     let hive = hive.clone();
     let replier = replier.clone();
     tokio::spawn(async move {
