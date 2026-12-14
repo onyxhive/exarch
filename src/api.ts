@@ -5,6 +5,7 @@ import type { GitTarget } from "./gitApi";
 import type { PermissionMode } from "./permissionModes";
 import type { UsageReport } from "./planUsage";
 import type { PresetDraft, SessionPreset } from "./presets";
+import type { Schedule, ScheduleDraft } from "./schedules";
 import type {
   Chat,
   ImageAttachment,
@@ -78,6 +79,14 @@ export const api = {
   createPreset: (draft: PresetDraft) => invoke<SessionPreset>("create_preset", { draft }),
   renamePreset: (presetId: string, name: string) => invoke<SessionPreset>("rename_preset", { presetId, name }),
   deletePreset: (presetId: string) => invoke<void>("delete_preset", { presetId }),
+  listSchedules: () => invoke<Schedule[]>("list_schedules"),
+  createSchedule: (draft: ScheduleDraft) => invoke<Schedule>("create_schedule", { draft }),
+  updateSchedule: (scheduleId: string, draft: ScheduleDraft) =>
+    invoke<Schedule>("update_schedule", { scheduleId, draft }),
+  setScheduleEnabled: (scheduleId: string, enabled: boolean) =>
+    invoke<Schedule>("set_schedule_enabled", { scheduleId, enabled }),
+  deleteSchedule: (scheduleId: string) => invoke<void>("delete_schedule", { scheduleId }),
+  runSchedule: (scheduleId: string) => invoke<Schedule>("run_schedule", { scheduleId }),
   listTags: () => invoke<Tag[]>("list_tags"),
   createTag: (name: string, color: ColorTone) => invoke<Tag>("create_tag", { name, color }),
   setTagColor: (tagId: string, color: ColorTone) => invoke<void>("set_tag_color", { tagId, color }),

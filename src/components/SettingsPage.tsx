@@ -2,7 +2,8 @@ import { useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
 import { CLAUDE_COMMANDS, DEFAULT_EFFORT } from "../agentOptions";
-import type { Settings } from "../api";
+import { MAIN_AGENT } from "../agentTypes";
+import type { ChatOptions, Settings } from "../api";
 import { GH_NOT_INSTALLED, ghProblemOf, PREFERRED_EDITOR_SETTING, prApi, WORK_IN_WORKTREES_SETTING } from "../gitApi";
 import { comboKeys, KEYBINDINGS, SHORTCUT_COMMAND_TITLES, type ShortcutCommand } from "../keybindings";
 import {
@@ -44,6 +45,7 @@ import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls"
 import { OnyxMark } from "./OnyxMark";
 import { PhoneNotificationsSection } from "./PhoneNotificationsSection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
+import { SchedulesSection } from "./SchedulesSection";
 import { Segmented } from "./Segmented";
 import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
 import { cn, Kbd, TEXT_INPUT } from "./ui";
@@ -432,6 +434,12 @@ function SourceControlSection({ projectId }: { projectId: string | undefined }) 
   );
 }
 
+function defaultOptionsOf(choice: AgentChoice, settings: Settings): ChatOptions {
+  const { command, model, effort } = choice;
+  const permissionMode = defaultPermissionModeOf(settings);
+  return { command, model, effort, permissionMode, fastMode: false, ultracode: false, agent: MAIN_AGENT };
+}
+
 export function SettingsPage(props: SettingsPageProps) {
   const { settings, projects, defaultChoice, onDefaultChoiceChange, onRemember } = props;
   const firstProjectId = projects[0]?.id;
@@ -481,6 +489,7 @@ export function SettingsPage(props: SettingsPageProps) {
             </ul>
           </SettingsRow>
         </SettingsSection>
+        <SchedulesSection projects={projects} defaultOptions={defaultOptionsOf(defaultChoice, settings)} />
         <WorktreeSections settings={settings} onRemember={onRemember} />
         <SettingsSection title="Editor">
           <EditorRow settings={settings} onRemember={onRemember} />
