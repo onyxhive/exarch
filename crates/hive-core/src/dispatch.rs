@@ -250,6 +250,17 @@ mod tests {
     }
 
     #[test]
+    fn announces_tags_attached_to_or_detached_from_a_workspace() {
+        let (hive, _) = scratch_hive();
+        let workspace = first_workspace_id(&hive);
+        let tag = hive.dispatch("create_tag", &json!({"name": "client", "color": "sky"})).unwrap();
+        let seen = recorded_events(&hive);
+        hive.dispatch("attach_tag", &json!({"workspaceId": workspace, "tagId": tag["id"]})).unwrap();
+        hive.dispatch("detach_tag", &json!({"workspaceId": workspace, "tagId": tag["id"]})).unwrap();
+        assert_eq!(*seen.lock().unwrap(), vec![format!("{WORKSPACES_UPDATED}=null"); 2]);
+    }
+
+    #[test]
     fn announces_created_chats_and_state_changes_with_the_chat_as_payload() {
         let (hive, folder) = scratch_hive();
         let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();

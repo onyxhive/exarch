@@ -201,7 +201,7 @@ impl Hive {
         workspaces(&self.db().connection())
     }
 
-    fn announce_workspaces_changed(&self) {
+    pub(crate) fn announce_workspaces_changed(&self) {
         self.emit(WORKSPACES_UPDATED, &());
     }
 

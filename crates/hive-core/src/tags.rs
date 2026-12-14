@@ -147,11 +147,15 @@ impl Hive {
     }
 
     pub fn attach_tag(&self, workspace_id: &str, tag_id: &str) -> AppResult<()> {
-        attach(&self.db().connection(), workspace_id, tag_id)
+        attach(&self.db().connection(), workspace_id, tag_id)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 
     pub fn detach_tag(&self, workspace_id: &str, tag_id: &str) -> AppResult<()> {
-        detach(&self.db().connection(), workspace_id, tag_id)
+        detach(&self.db().connection(), workspace_id, tag_id)?;
+        self.announce_workspaces_changed();
+        Ok(())
     }
 }
 
