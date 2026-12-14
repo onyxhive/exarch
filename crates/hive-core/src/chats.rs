@@ -432,7 +432,10 @@ pub fn update_title(connection: &Connection, chat_id: &str, raw_title: &str) -> 
 }
 
 pub fn settle_orphaned_turns(connection: &Connection) -> AppResult<()> {
-    connection.execute("UPDATE chats SET state = 'review' WHERE state IN ('running', 'permission', 'question')", [])?;
+    connection.execute(
+        "UPDATE chats SET state = 'review', updated_at = ?1 WHERE state IN ('running', 'permission', 'question')",
+        [now_millis()],
+    )?;
     Ok(())
 }
 
@@ -664,6 +667,18 @@ mod tests {
         assert!(stamp_user_message(&connection, "ghost").is_err());
         let listed = serde_json::to_value(chat(&connection, &created.id).unwrap()).unwrap();
         assert!(listed["lastUserMessageAt"].is_i64());
+    }
+
+    #[test]
+    fn settles_orphaned_turns_as_a_fresh_change_so_reconnecting_phones_see_them() {
+        let db = Db::open_in_memory().unwrap();
+        let connection = db.connection();
+        let created = insert_chat(&connection, draft(project_id(&connection)), ChatCheckout::default()).unwrap();
+        connection.execute("UPDATE chats SET state = 'running', updated_at = 5 WHERE id = ?1", [&created.id]).unwrap();
+        settle_orphaned_turns(&connection).unwrap();
+        let settled = chat(&connection, &created.id).unwrap();
+        assert_eq!(settled.state, ChatState::Review);
+        assert!(settled.updated_at > 5);
     }
 
     #[test]
