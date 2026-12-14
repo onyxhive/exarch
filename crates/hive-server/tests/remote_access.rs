@@ -249,6 +249,51 @@ async fn lets_a_phone_save_rename_and_delete_session_presets_and_announces_each_
 }
 
 #[tokio::test]
+async fn lets_a_phone_save_switch_edit_and_delete_schedules_and_announces_each_change() {
+    let (hive, server, token) = started_server("schedules", HEARTBEAT);
+    let folder = scratch_dir("schedules-project");
+    std::fs::create_dir_all(&folder).unwrap();
+    let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+    let project = hive.add_project(&workspace_id, &folder).unwrap();
+    let mut client = connect(&server, &token).await;
+    next_json(&mut client).await;
+    let changed = json!({"type": "event", "name": "schedules-updated", "payload": null});
+    let options = json!({"command": "claude", "model": "opus", "effort": "high", "permissionMode": "plan",
+        "fastMode": false, "ultracode": false, "agent": ""});
+    let mut draft = json!({"name": "Nightly", "enabled": true, "timing": {"kind": "daily", "time": "02:00"},
+        "projectId": project.id, "options": options, "prompt": "Triage new issues", "skipIfRunning": true});
+
+    let (created, event) = sent(&mut client, "1", "create_schedule", json!({"draft": draft})).await;
+    assert_eq!(created["data"]["workspaceId"], workspace_id.as_str());
+    assert!(created["data"]["nextRunAt"].is_i64());
+    assert_eq!(event, changed);
+    let listed = call(&mut client, "2", "list_schedules", json!({})).await;
+    assert_eq!(listed["data"], json!([created["data"]]));
+
+    let switch = json!({"scheduleId": created["data"]["id"], "enabled": false});
+    let (switched, event) = sent(&mut client, "3", "set_schedule_enabled", switch).await;
+    assert_eq!(
+        (switched["data"]["enabled"].clone(), switched["data"]["nextRunAt"].clone()),
+        (json!(false), Value::Null)
+    );
+    assert_eq!(event, changed);
+
+    draft["timing"] = json!({"kind": "every", "amount": 2, "unit": "minutes"});
+    let refused =
+        call(&mut client, "4", "update_schedule", json!({"scheduleId": created["data"]["id"], "draft": draft})).await;
+    assert_eq!(refused["ok"], false);
+
+    let (deleted, event) =
+        sent(&mut client, "5", "delete_schedule", json!({"scheduleId": created["data"]["id"]})).await;
+    assert_eq!(deleted["ok"], true);
+    assert_eq!(event, changed);
+    assert!(hive.list_schedules().unwrap().is_empty());
+
+    server.stop();
+    hive.shutdown();
+}
+
+#[tokio::test]
 async fn lets_a_phone_check_voice_and_announces_voice_preparation() {
     let (hive, server, token) = started_server("voice", HEARTBEAT);
     let mut client = connect(&server, &token).await;
