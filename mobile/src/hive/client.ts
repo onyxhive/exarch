@@ -86,6 +86,11 @@ function parseServerMessage(text: string): ServerMessage | null {
   }
 }
 
+export function helloIdentityOf(text: string): HiveIdentity | null {
+  const message = parseServerMessage(text);
+  return message?.type === "hello" ? message.hive : null;
+}
+
 export function authorizationHeaders(token: string): Record<string, string> {
   const trimmed = token.trim();
   return trimmed === "" ? {} : { Authorization: `Bearer ${trimmed}` };

@@ -41,6 +41,10 @@ async function replaceHives(next: SavedHive[]): Promise<void> {
   listeners.forEach((listener) => listener());
 }
 
+export function savedHives(): SavedHive[] {
+  return hives;
+}
+
 export function useSavedHives(): SavedHive[] {
   return useSyncExternalStore(subscribe, () => hives);
 }
