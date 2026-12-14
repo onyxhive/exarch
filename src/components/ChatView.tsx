@@ -19,6 +19,7 @@ import { ProjectRootsContext, projectRootsOf } from "./projectPaths";
 import { QuestionDrawer, useQuestionAnswers, type QuestionRequest } from "./QuestionDrawer";
 import { SubagentLaunchLine } from "./SubagentLaunchLine";
 import { useDockHeight } from "./useDockHeight";
+import { useFeedWindow } from "./useFeedWindow";
 import { pendingToolIds, useSubagentEntries, type SubagentEntry } from "./useSubagentEntries";
 import { WorkingRow } from "./WorkingRow";
 
@@ -159,6 +160,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const scrollKey = lastItem?.kind === "agent" ? lastItem.markdown.length : 0;
   const isRunning = task.status === "running";
   const turnReplies = turnReplyIndexes(task.feed, isRunning);
+  const feedWindow = useFeedWindow(feedBlocks(task.feed), scrollRef);
   const agents = useSubagentEntries(task);
   const trayAgents = trayAgentsOf(task, agents);
   const shells = runningShells(task);
@@ -192,6 +194,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     const hasScrolledUp = element.scrollTop < lastScrollTopRef.current;
     lastScrollTopRef.current = element.scrollTop;
     isFollowingRef.current = isAtBottom(element) || (isFollowingRef.current && !hasScrolledUp);
+    feedWindow.track(element, isFollowingRef.current);
   }
 
   function submit(text: string, images: ImageAttachment[]) {
@@ -242,7 +245,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
               </div>
             )}
             <div className="mx-auto w-full max-w-(--chat-content-max-width) pt-4">
-              {feedBlocks(task.feed).map((block) => {
+              {feedWindow.shown.map((block) => {
                 if (block.kind === "approvals") {
                   return (
                     <ApprovalGroup
