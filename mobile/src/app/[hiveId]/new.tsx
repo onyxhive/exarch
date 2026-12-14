@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,6 +7,7 @@ import type { ChatDraft, ChatOptions } from "@desktop/api";
 import { effortOptionsFor, modelChoices, pickOption } from "@desktop/agentChoices";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "@desktop/agentOptions";
 import { MAIN_AGENT, pickAgent } from "@desktop/agentTypes";
+import type { SessionPreset } from "@desktop/presets";
 import { DEFAULT_PERMISSION_MODE } from "@desktop/permissionModes";
 import { withInsertion } from "@desktop/composerInsertions";
 import { commandsByRecentUse } from "@desktop/planUsage";
@@ -19,6 +20,8 @@ import { readCached, writeCached } from "@/hive/deviceCache";
 import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { usePhotoAttachments } from "@/hive/photoAttachments";
+import { launchOfPreset, presetDraftOf, type SessionLaunch } from "@/hive/presetPicks";
+import { usePresets } from "@/hive/presetsHooks";
 import { useWorkspaces } from "@/hive/sessionBoard";
 import { useVoiceMessage, type VoiceUpload } from "@/hive/voiceMessage";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
@@ -27,6 +30,7 @@ import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { AttachPhotoButton, PendingPhotos } from "@/ui/PhotoAttachments";
+import { PresetBar } from "@/ui/PresetBar";
 import { TextField } from "@/ui/TextField";
 import { MicButton, RecordingBar } from "@/ui/VoiceControls";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
@@ -69,6 +73,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const isOnline = status === "online";
   const voice = useVoiceMessage({ client, isOnline, onError: setError, deliver: insertSpokenPrompt });
   const attachments = usePhotoAttachments(setError);
+  const presets = usePresets(client);
 
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId) ?? workspaces[0];
   const projects = workspace?.projects ?? [];
@@ -107,21 +112,54 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
     setProjectId(null);
   }
 
-  function rememberPicks(startedProjectId: string) {
-    const startedWith = { workspaceId: workspace?.id ?? null, projectId: startedProjectId, options };
+  function rememberPicks(started: SessionLaunch) {
+    const startedWith = { workspaceId: started.workspaceId, projectId: started.projectId, options: started.options };
     writeCached(picksKey, JSON.stringify(startedWith));
   }
 
-  async function start() {
+  function start() {
     if (!project) return;
-    const prompt = text.trim();
-    const title = titleFrom(prompt) || PHOTO_ONLY_TITLE;
-    const draft: ChatDraft = { ...options, projectId: project.id, provider: "Claude Code", title };
+    void launch({ workspaceId: workspace?.id ?? null, projectId: project.id, options, prompt: text.trim() });
+  }
+
+  function startPreset(preset: SessionPreset) {
+    void launch(launchOfPreset(preset));
+  }
+
+  function applyPreset(preset: SessionPreset) {
+    setWorkspaceId(preset.workspaceId);
+    setProjectId(preset.projectId);
+    setPicks(preset.options);
+    if (!preset.prompt) return;
+    setText(preset.prompt);
+    Alert.alert(`Start ${preset.name} now?`, preset.prompt, [
+      { text: "Just fill in", style: "cancel" },
+      { text: "Start", onPress: () => startPreset(preset) },
+    ]);
+  }
+
+  async function savePreset(name: string) {
+    if (!project) return;
+    const draft = presetDraftOf({ name, projectId: project.id, options, prompt: text });
+    await client.call("create_preset", { draft });
+  }
+
+  async function renamePreset(preset: SessionPreset, name: string) {
+    await client.call("rename_preset", { presetId: preset.id, name });
+  }
+
+  async function deletePreset(preset: SessionPreset) {
+    await client.call("delete_preset", { presetId: preset.id });
+  }
+
+  async function launch(started: SessionLaunch) {
+    const title = titleFrom(started.prompt) || PHOTO_ONLY_TITLE;
+    const draft: ChatDraft = { ...started.options, projectId: started.projectId, provider: "Claude Code", title };
     setIsStarting(true);
     try {
       const chat = await client.call<Chat>("create_chat", { draft });
-      rememberPicks(project.id);
-      await client.call("send_message", { chatId: chat.id, text: prompt, attachments: attachments.photos });
+      rememberPicks(started);
+      await client.call("send_message", { chatId: chat.id, text: started.prompt, attachments: attachments.photos });
       router.replace({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId: chat.id } });
     } catch (failure) {
       setError(errorMessage(failure));
@@ -137,6 +175,17 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
         contentContainerStyle={[styles.form, { paddingBottom: insets.bottom + space.xl }]}
         keyboardShouldPersistTaps="handled"
       >
+        {isOnline && (
+          <PresetBar
+            presets={presets}
+            canSave={Boolean(project) && !isStarting}
+            savesPrompt={text.trim() !== ""}
+            onApply={applyPreset}
+            onSave={savePreset}
+            onRename={renamePreset}
+            onDelete={deletePreset}
+          />
+        )}
         <TextField
           value={text}
           onChangeText={setText}
