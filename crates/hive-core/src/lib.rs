@@ -1,5 +1,6 @@
 pub mod attachments;
 pub mod chat_pages;
+pub mod chat_search;
 pub mod chats;
 pub mod db;
 pub mod dispatch;
@@ -20,6 +21,7 @@ pub mod protocol;
 pub mod prs;
 pub mod runtime;
 pub mod scripts;
+pub mod search_index;
 pub mod secrets;
 pub mod session_worktrees;
 pub mod settings;

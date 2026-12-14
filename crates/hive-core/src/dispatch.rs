@@ -72,6 +72,7 @@ fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
         "list_chats_page" => reply(hive.list_chats_page(&all_args(args)?)),
         "chat_counts" => reply(hive.chat_counts(&all_args(args)?)),
         "list_chats_changed" => reply(hive.list_chats_changed(&all_args(args)?)),
+        "search_chats" => reply(hive.search_chats(&all_args(args)?)),
         "create_chat" => reply(hive.create_chat(arg(args, "draft")?)),
         "set_chat_state" => reply(hive.set_chat_state(&text(args, "chatId")?, arg(args, "state")?)),
         "remove_chat_worktree" => reply(hive.remove_chat_worktree(&text(args, "chatId")?)),

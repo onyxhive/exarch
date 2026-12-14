@@ -75,6 +75,36 @@ CREATE TABLE workspace_tags (
     "ALTER TABLE chats ADD COLUMN agent TEXT NOT NULL DEFAULT '';",
     "ALTER TABLE chats ADD COLUMN changed_at INTEGER NOT NULL DEFAULT 0; \
      UPDATE chats SET changed_at = MAX(updated_at, last_user_message_at);",
+    r#"
+CREATE TABLE chat_search_rows (
+    id INTEGER PRIMARY KEY,
+    chat_id TEXT NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    line_id TEXT,
+    kind TEXT NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX chat_search_rows_by_chat ON chat_search_rows (chat_id, kind);
+CREATE VIRTUAL TABLE chat_search USING fts5(
+    body,
+    content = 'chat_search_rows',
+    content_rowid = 'id',
+    tokenize = 'unicode61 remove_diacritics 2',
+    prefix = '2 3'
+);
+CREATE TRIGGER chat_search_rows_added AFTER INSERT ON chat_search_rows BEGIN
+    INSERT INTO chat_search (rowid, body) VALUES (new.id, new.body);
+END;
+CREATE TRIGGER chat_search_rows_removed AFTER DELETE ON chat_search_rows BEGIN
+    INSERT INTO chat_search (chat_search, rowid, body) VALUES ('delete', old.id, old.body);
+END;
+CREATE TABLE chat_search_progress (
+    chat_id TEXT PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+    session_id TEXT NOT NULL,
+    transcript_path TEXT,
+    indexed_bytes INTEGER NOT NULL,
+    indexed_at INTEGER NOT NULL
+);
+"#,
 ];
 
 pub struct Db(Mutex<Connection>);
@@ -128,7 +158,8 @@ mod tests {
     #[test]
     fn backfills_the_change_moment_of_existing_chats_from_their_latest_activity() {
         let connection = Connection::open_in_memory().unwrap();
-        let before_change_moment = MIGRATIONS.len() - 1;
+        let before_change_moment =
+            MIGRATIONS.iter().position(|migration| migration.contains("ADD COLUMN changed_at")).unwrap();
         for (index, migration) in MIGRATIONS.iter().take(before_change_moment).enumerate() {
             connection.execute_batch(&format!("{migration} PRAGMA user_version = {};", index + 1)).unwrap();
         }
