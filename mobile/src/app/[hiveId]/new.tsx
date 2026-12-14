@@ -1,28 +1,39 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import type { ChatDraft } from "@desktop/api";
+import type { ChatDraft, ChatOptions } from "@desktop/api";
+import { effortOptionsFor, modelChoices, pickOption } from "@desktop/agentChoices";
 import { DEFAULT_EFFORT, DEFAULT_MODEL } from "@desktop/agentOptions";
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@desktop/permissionModes";
+import { MAIN_AGENT, pickAgent } from "@desktop/agentTypes";
+import { DEFAULT_PERMISSION_MODE } from "@desktop/permissionModes";
 import { commandsByRecentUse } from "@desktop/planUsage";
 import { titleFrom } from "@desktop/tasks";
 import type { Chat } from "@desktop/types";
 import { useChats } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
 import { useWorkspaces } from "@/hive/sessionBoard";
+import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
-import { EFFORT_OPTIONS, PERMISSION_MODE_OPTIONS } from "@/ui/options";
 import { TextField } from "@/ui/TextField";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, space, type } from "@/ui/theme";
 
 const NO_PROJECT = "";
 const PROMPT_MIN_HEIGHT = 140;
+const DEFAULT_OPTIONS: Omit<ChatOptions, "command"> = {
+  model: DEFAULT_MODEL,
+  effort: DEFAULT_EFFORT,
+  permissionMode: DEFAULT_PERMISSION_MODE,
+  fastMode: false,
+  ultracode: false,
+  agent: MAIN_AGENT,
+};
 
 function openWorkspace(hiveId: string, workspaceId: string) {
   router.push({ pathname: "/[hiveId]/workspaces/[workspaceId]", params: { hiveId, workspaceId } });
@@ -37,9 +48,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const commands = commandsByRecentUse(chats);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
-  const [command, setCommand] = useState<string | null>(null);
-  const [effort, setEffort] = useState(DEFAULT_EFFORT);
-  const [permissionMode, setPermissionMode] = useState<PermissionMode>(DEFAULT_PERMISSION_MODE);
+  const [picks, setPicks] = useState<Partial<ChatOptions>>({});
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [isStarting, setIsStarting] = useState(false);
@@ -47,8 +56,28 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   const workspace = workspaces.find((candidate) => candidate.id === workspaceId) ?? workspaces[0];
   const projects = workspace?.projects ?? [];
   const project = projects.find((candidate) => candidate.id === projectId) ?? projects[0];
-  const chosenCommand = command ?? commands[0];
-  const canStart = Boolean(project) && text.trim() !== "" && status === "online" && !isStarting;
+  const preferred: ChatOptions = { ...DEFAULT_OPTIONS, command: commands[0], ...picks };
+  const capabilityState = useHiveCapabilities(client, preferred.command, project?.id);
+  const { capabilities, problem } = capabilityState;
+  const models = capabilities?.models ?? [];
+  const agents = capabilities?.agents ?? [];
+  const modelValues = modelChoices(models).map((choice) => choice.value);
+  const model = pickOption(modelValues, preferred.model, DEFAULT_MODEL);
+  const isUltracodeAvailable = useHiveUltracode(client, preferred.command, project?.id, model);
+  const efforts = effortOptionsFor(models.find((candidate) => candidate.value === model));
+  const options: ChatOptions = {
+    ...preferred,
+    model,
+    effort: pickOption(efforts, preferred.effort, DEFAULT_EFFORT),
+    agent: pickAgent(agents, preferred.agent),
+    ultracode: preferred.ultracode && isUltracodeAvailable,
+  };
+  const lists = { commands, models, agents, isUltracodeAvailable };
+  const canStart = Boolean(project) && text.trim() !== "" && status === "online" && !isStarting && !problem;
+
+  function pick(change: Partial<ChatOptions>) {
+    setPicks((current) => ({ ...current, ...change }));
+  }
 
   function pickWorkspace(id: string) {
     setWorkspaceId(id);
@@ -58,17 +87,7 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
   async function start() {
     if (!project) return;
     const prompt = text.trim();
-    const draft: ChatDraft = {
-      projectId: project.id,
-      provider: "Claude Code",
-      command: chosenCommand,
-      model: DEFAULT_MODEL,
-      effort,
-      permissionMode,
-      fastMode: false,
-      ultracode: false,
-      title: titleFrom(prompt),
-    };
+    const draft: ChatDraft = { ...options, projectId: project.id, provider: "Claude Code", title: titleFrom(prompt) };
     setIsStarting(true);
     try {
       const chat = await client.call<Chat>("create_chat", { draft });
@@ -116,21 +135,15 @@ function NewChat({ hive, client, connectionId }: HiveConnection) {
             options={projects.map(({ id, name, path }) => ({ value: id, label: name, description: path }))}
             onChange={setProjectId}
           />
-          <Dropdown
-            label="Agent"
-            value={chosenCommand}
-            options={commands.map((candidate) => ({ value: candidate, label: candidate }))}
-            onChange={setCommand}
-          />
-          <Dropdown label="Effort" value={effort} options={EFFORT_OPTIONS} onChange={setEffort} />
-          <Dropdown
-            label="Permissions"
-            value={permissionMode}
-            options={PERMISSION_MODE_OPTIONS}
-            isLast
-            onChange={setPermissionMode}
-          />
+          <AgentOptionControls look="row" options={options} lists={lists} onChange={pick} />
         </View>
+        {capabilityState.isLoading && (
+          <View style={styles.notice}>
+            <ActivityIndicator size="small" color={colors.secondaryLabel} />
+            <Text style={styles.hint}>{`Loading models and agents from ${hive.name}`}</Text>
+          </View>
+        )}
+        {problem && <Text style={styles.problem}>{problem}</Text>}
         {!project && workspace && status === "online" ? (
           <View style={styles.missingProject}>
             <Text style={styles.hint}>{workspace.name} has no projects yet.</Text>
@@ -164,5 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
   },
   hint: { ...type.label, color: colors.secondaryLabel },
+  notice: { flexDirection: "row", alignItems: "center", gap: space.sm },
+  problem: { ...type.label, color: colors.error },
   missingProject: { gap: space.sm },
 });

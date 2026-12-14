@@ -18,19 +18,19 @@ import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ChatOptions } from "@desktop/api";
 import { runningActivity } from "@desktop/feed";
-import { needsRespawn, RESPAWN_LOCKED, type OptionChange } from "@desktop/liveOptions";
-import type { PermissionMode } from "@desktop/permissionModes";
+import { needsRespawn, RESPAWN_LOCKED } from "@desktop/liveOptions";
+import { isTurnActiveStatus } from "@desktop/status";
 import { displayTitle } from "@desktop/tasks";
 import type { Chat, FeedItem } from "@desktop/types";
 import { useChatFeed, useChats } from "@/hive/chats";
 import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { FollowLatest } from "@/hive/followLatest";
+import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
+import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
-import { Dropdown } from "@/ui/Dropdown";
 import { FeedItemView } from "@/ui/FeedItemView";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
-import { EFFORT_OPTIONS, PERMISSION_MODE_OPTIONS } from "@/ui/options";
 import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
 
@@ -123,6 +123,13 @@ function Conversation({ client }: HiveConnection) {
   const isRunning = chat?.state === "running";
   const activity = runningActivity(feed);
   const hasDraft = draft.trim() !== "";
+  const { capabilities } = useHiveCapabilities(client, chat?.command ?? "", chat?.projectId);
+  const isUltracodeAvailable = useHiveUltracode(client, chat?.command ?? "", chat?.projectId, chat?.model ?? "");
+  const optionLists = {
+    models: capabilities?.models ?? [],
+    agents: capabilities?.agents ?? [],
+    isUltracodeAvailable,
+  };
 
   const renderFeedItem = useCallback(
     ({ item }: ListRenderItemInfo<FeedItem>) => (
@@ -153,10 +160,10 @@ function Conversation({ client }: HiveConnection) {
     showFollowState();
   }
 
-  async function changeOptions(change: OptionChange) {
+  async function changeOptions(change: Partial<ChatOptions>) {
     if (!chat) return;
     const current = optionsOf(chat);
-    if (isRunning && needsRespawn(current, change)) {
+    if (isTurnActiveStatus(chat.state) && needsRespawn(current, change)) {
       setOptionError(RESPAWN_LOCKED);
       return;
     }
@@ -236,20 +243,7 @@ function Conversation({ client }: HiveConnection) {
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.options}
           >
-            <Dropdown
-              look="chip"
-              label="Effort"
-              value={chat.effort}
-              options={EFFORT_OPTIONS}
-              onChange={(effort) => changeOptions({ effort })}
-            />
-            <Dropdown<PermissionMode>
-              look="chip"
-              label="Permissions"
-              value={chat.permissionMode}
-              options={PERMISSION_MODE_OPTIONS}
-              onChange={(permissionMode) => changeOptions({ permissionMode })}
-            />
+            <AgentOptionControls look="chip" options={optionsOf(chat)} lists={optionLists} onChange={changeOptions} />
           </ScrollView>
         )}
         <View style={styles.composer}>
