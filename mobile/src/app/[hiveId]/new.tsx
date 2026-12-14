@@ -8,26 +8,28 @@ import { DEFAULT_EFFORT, DEFAULT_MODEL } from "@desktop/agentOptions";
 import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@desktop/permissionModes";
 import { commandsByRecentUse } from "@desktop/planUsage";
 import { titleFrom } from "@desktop/tasks";
-import type { Chat, Workspace } from "@desktop/types";
+import type { Chat } from "@desktop/types";
 import { useChats } from "@/hive/chats";
-import { errorMessage, useHiveQuery, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useWorkspaces } from "@/hive/sessionBoard";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { EFFORT_OPTIONS, PERMISSION_MODE_OPTIONS } from "@/ui/options";
 import { TextField } from "@/ui/TextField";
+import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, space, type } from "@/ui/theme";
 
 const NO_PROJECT = "";
 const PROMPT_MIN_HEIGHT = 140;
 
-function NewChat({ hive, client }: HiveConnection) {
+function NewChat({ hive, client, connectionId }: HiveConnection) {
   const status = useHiveStatus(client);
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const { chats } = useChats(client);
-  const workspaces = useHiveQuery<Workspace[]>(client, "list_workspaces").data ?? [];
+  const workspaces = useWorkspaces(connectionId, client).workspaces ?? [];
   const commands = commandsByRecentUse(chats);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -96,7 +98,11 @@ function NewChat({ hive, client }: HiveConnection) {
             <Dropdown
               label="Workspace"
               value={workspace.id}
-              options={workspaces.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
+              options={workspaces.map((candidate) => ({
+                value: candidate.id,
+                label: candidate.name,
+                leading: <WorkspaceMark workspace={candidate} />,
+              }))}
               onChange={pickWorkspace}
             />
           )}

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { FlatList, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Icon } from "./Icon";
@@ -8,6 +8,7 @@ export interface DropdownOption<T extends string> {
   value: T;
   label: string;
   description?: string;
+  leading?: ReactNode;
 }
 
 type DropdownLook = "row" | "chip";
@@ -46,6 +47,7 @@ export function Dropdown<T extends string>({ label, value, options, look = "row"
           accessibilityHint="Opens a list of choices"
         >
           <Text style={styles.chipLabel}>{label}</Text>
+          {selected?.leading}
           <Text style={styles.chipValue} numberOfLines={1}>
             {shownValue}
           </Text>
@@ -61,9 +63,12 @@ export function Dropdown<T extends string>({ label, value, options, look = "row"
           accessibilityState={{ disabled: isEmpty }}
         >
           <Text style={styles.rowLabel}>{label}</Text>
-          <Text style={styles.rowValue} numberOfLines={1}>
-            {shownValue}
-          </Text>
+          <View style={styles.rowValueGroup}>
+            {selected?.leading}
+            <Text style={styles.rowValue} numberOfLines={1}>
+              {shownValue}
+            </Text>
+          </View>
           {!isEmpty && <Icon name="chevronRight" size={SMALL_ICON_SIZE} color={colors.secondaryLabel} />}
         </Pressable>
       )}
@@ -99,6 +104,7 @@ export function Dropdown<T extends string>({ label, value, options, look = "row"
                     role="radio"
                     aria-checked={isSelected}
                   >
+                    {item.leading}
                     <View style={styles.optionText}>
                       <Text style={[styles.optionLabel, isSelected && styles.optionSelected]}>{item.label}</Text>
                       {item.description ? <Text style={styles.optionDescription}>{item.description}</Text> : null}
@@ -140,7 +146,8 @@ const styles = StyleSheet.create({
   },
   rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   rowLabel: { ...type.body, color: colors.mutedForeground },
-  rowValue: { flex: 1, ...type.body, color: colors.foreground, fontWeight: "500", textAlign: "right" },
+  rowValueGroup: { flex: 1, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: space.sm },
+  rowValue: { flexShrink: 1, ...type.body, color: colors.foreground, fontWeight: "500", textAlign: "right" },
   backdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: colors.scrim },
   sheet: {
     maxHeight: "70%",

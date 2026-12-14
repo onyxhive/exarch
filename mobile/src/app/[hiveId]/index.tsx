@@ -26,6 +26,7 @@ import { Dot } from "@/ui/Dot";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
+import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, SMALL_ICON_SIZE, space, STATUS_COLOR, STATUS_TEXT_COLOR, type } from "@/ui/theme";
 
 interface SessionCardProps {
@@ -180,7 +181,11 @@ function ScopePicker({ workspaces, scope, onChange }: ScopePickerProps) {
   const workspace = workspaces.find((candidate) => candidate.id === scope.workspaceId);
   const workspaceOptions = [
     { value: ALL, label: "All" },
-    ...workspaces.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+    ...workspaces.map((candidate) => ({
+      value: candidate.id,
+      label: candidate.name,
+      leading: <WorkspaceMark workspace={candidate} />,
+    })),
   ];
   const projectOptions = [
     { value: ALL, label: "All" },
