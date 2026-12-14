@@ -1,5 +1,6 @@
 import type { HistoryPage } from "./historyPages.ts";
 import type { LineEvent } from "./loadBuffer.ts";
+import { withRecentlyUsed } from "./recentBudget.ts";
 
 export interface CachedTranscript {
   readonly events: LineEvent[];
@@ -66,14 +67,7 @@ export function withTranscriptUsed(
   used: CachedChat,
   limits: TranscriptLimits,
 ): RecentTranscripts {
-  const ordered = [used, ...recent.filter((chat) => chat.chatId !== used.chatId)];
-  const kept: CachedChat[] = [];
-  let bytes = 0;
-  for (const chat of ordered) {
-    const fits = kept.length === 0 || (kept.length < limits.maxChats && bytes + chat.bytes <= limits.maxBytes);
-    if (!fits) break;
-    kept.push(chat);
-    bytes += chat.bytes;
-  }
-  return { kept, evicted: ordered.slice(kept.length).map((chat) => chat.chatId) };
+  const budget = { maxEntries: limits.maxChats, maxBytes: limits.maxBytes };
+  const { kept, evicted } = withRecentlyUsed(recent, used, (chat) => chat.chatId, budget);
+  return { kept, evicted: evicted.map((chat) => chat.chatId) };
 }
