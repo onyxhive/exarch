@@ -1,6 +1,8 @@
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::Duration;
 
 use hive_core::error::AppResult;
 use hive_core::hive::Hive;
@@ -12,6 +14,7 @@ use tauri::State;
 use crate::background::in_background;
 
 const ENABLED: &str = "true";
+const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Remote {
@@ -40,6 +43,14 @@ fn launched(hive: &Hive) -> io::Result<ServerHandle> {
     hive_server::start(hive.clone(), address, HEARTBEAT)
 }
 
+fn relaunch(remote: &mut Remote, hive: &Hive) {
+    remote.server = None;
+    match launched(hive) {
+        Ok(server) => *remote = Remote { server: Some(server), error: None },
+        Err(error) => remote.error = Some(error.to_string()),
+    }
+}
+
 impl RemoteAccess {
     fn locked(&self) -> MutexGuard<'_, Remote> {
         self.0.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -51,13 +62,25 @@ impl RemoteAccess {
         }
     }
 
-    fn restart(&self, hive: &Hive) {
+    pub fn keep_retrying_failed_starts(&self, hive: Hive) {
+        let remote = self.clone();
+        thread::spawn(move || {
+            loop {
+                thread::sleep(RETRY_INTERVAL);
+                remote.retry_failed_start(&hive);
+            }
+        });
+    }
+
+    fn retry_failed_start(&self, hive: &Hive) {
         let mut remote = self.locked();
-        remote.server = None;
-        match launched(hive) {
-            Ok(server) => *remote = Remote { server: Some(server), error: None },
-            Err(error) => remote.error = Some(error.to_string()),
+        if remote.error.is_some() {
+            relaunch(&mut remote, hive);
         }
+    }
+
+    fn restart(&self, hive: &Hive) {
+        relaunch(&mut self.locked(), hive);
     }
 
     pub fn stop(&self) {

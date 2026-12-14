@@ -24,6 +24,7 @@ fn forward_events_to_window(app: AppHandle, hive: &Hive) {
 fn resume_remote_access(app: &tauri::App, hive: &Hive) {
     let remote = RemoteAccess::default();
     app.manage(remote.clone());
+    remote.keep_retrying_failed_starts(hive.clone());
     let hive = hive.clone();
     tauri::async_runtime::spawn_blocking(move || remote.start_if_enabled(&hive));
 }
