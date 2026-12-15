@@ -72,13 +72,13 @@ export function MachineSection({
   const { workspaces } = useWorkspaces(connectionId, client);
   const currentId = isCurrent ? workspaceToShow({ workspaceId: openedWorkspaceId, listWhenOpened: null }, workspaces) : null;
   const scopes = (workspaces ?? []).map((workspace): Scope => ({ workspaceId: workspace.id, projectId: null }));
-  const { counts, countedAt } = useScopeCounts(client, scopes);
-  const hasOldCounts = isOldReading(countedAt, useNow());
+  const counts = useScopeCounts(client, scopes);
+  const now = useNow();
   const countsIn = (workspaceId: string) => counts.get(scopeKey({ workspaceId, projectId: null }));
   const isShown = isUnfolded ?? (isOnline || status === "connecting" || isCurrent);
   const isBlocked = scopes.some(({ workspaceId }) => {
     const known = workspaceId && countsIn(workspaceId);
-    return known && blockedCount(known) > 0;
+    return known && blockedCount(known.counts) > 0;
   });
   const edit = () => onLeave(() => openHiveForm({ hiveId: hive.id }));
   const { anchor, open, openFromLongPress } = useMenu([
@@ -124,18 +124,21 @@ export function MachineSection({
         <LayoutAnimationConfig skipEntering>
           {isShown && (
             <Animated.View entering={appearing}>
-              {workspaces?.map((workspace) => (
-                <WorkspaceRow
-                  key={workspace.id}
-                  workspace={workspace}
-                  counts={countsIn(workspace.id)}
-                  isCurrent={workspace.id === currentId}
-                  isOnline={isOnline}
-                  hasOldCounts={hasOldCounts}
-                  onPress={() => onPick(workspace.id)}
-                  onManage={() => onLeave(() => onManage(workspace.id))}
-                />
-              ))}
+              {workspaces?.map((workspace) => {
+                const known = countsIn(workspace.id);
+                return (
+                  <WorkspaceRow
+                    key={workspace.id}
+                    workspace={workspace}
+                    counts={known?.counts}
+                    isCurrent={workspace.id === currentId}
+                    isOnline={isOnline}
+                    hasOldCounts={known !== undefined && isOldReading(known.countedAt, now)}
+                    onPress={() => onPick(workspace.id)}
+                    onManage={() => onLeave(() => onManage(workspace.id))}
+                  />
+                );
+              })}
               {isOnline && <NewWorkspaceRow onPress={onNewWorkspace} />}
             </Animated.View>
           )}
