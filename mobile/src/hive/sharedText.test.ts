@@ -4,7 +4,7 @@ import { MAX_SHARED_PROMPT_LENGTH, sharedPrompt, shareRoute } from "./sharedText
 import type { SavedHive } from "./savedHives.ts";
 
 const mac: SavedHive = { id: "mac", name: "MacBook", address: "my-macbook", token: "" };
-const server: SavedHive = { id: "server", name: "Onyx", address: "onyx", token: "" };
+const server: SavedHive = { id: "server", name: "Exarch", address: "exarch", token: "" };
 
 test("prefers the shared text and falls back to the shared link", () => {
   const shared = { text: "  Look at https://example.com  ", webUrl: "https://example.com" };

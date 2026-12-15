@@ -27,7 +27,7 @@ function machine(overrides: Partial<TailnetMachine>): TailnetMachine {
 test("parses machines and skips malformed entries and phones", () => {
   const parsed = parseMachines([
     macbook,
-    { name: "onyx", dnsName: "Onyx.tail.ts.net", ip: "100.75.0.2", os: "linux", online: true, tags: ["tag:agent", 3] },
+    { name: "exarch", dnsName: "Exarch.tail.ts.net", ip: "100.75.0.2", os: "linux", online: true, tags: ["tag:agent", 3] },
     { name: "v6 only", dnsName: "v6.tail.ts.net", ip: null, os: "linux", online: false, tags: null },
     { name: "phone", dnsName: "phone.tail.ts.net", ip: "100.85.0.3", os: "android", online: true, tags: [] },
     { name: "no dns", dnsName: "", os: "linux", online: true },
@@ -38,7 +38,7 @@ test("parses machines and skips malformed entries and phones", () => {
   ]);
   assert.deepEqual(parsed, [
     machine({}),
-    machine({ name: "onyx", dnsName: "onyx.tail.ts.net", ip: "100.75.0.2", os: "linux", tags: ["tag:agent"] }),
+    machine({ name: "exarch", dnsName: "exarch.tail.ts.net", ip: "100.75.0.2", os: "linux", tags: ["tag:agent"] }),
     machine({ name: "v6 only", dnsName: "v6.tail.ts.net", ip: null, os: "linux", online: false }),
   ]);
   assert.deepEqual(parseMachines({ machines: [] }), []);
@@ -47,9 +47,9 @@ test("parses machines and skips malformed entries and phones", () => {
 test("merges lists from every hive, one entry per dns name, online wins", () => {
   const offlineMini = machine({ name: "Mac mini", dnsName: "mini.tail.ts.net", online: false });
   const onlineMini = machine({ name: "Mac mini", dnsName: "mini.tail.ts.net", online: true });
-  const onyx = machine({ name: "onyx", dnsName: "onyx.tail.ts.net" });
-  const merged = mergeMachines([[machine({}), offlineMini], [onyx, onlineMini, machine({})], []]);
-  assert.deepEqual(merged, [onlineMini, machine({}), onyx]);
+  const exarch = machine({ name: "exarch", dnsName: "exarch.tail.ts.net" });
+  const merged = mergeMachines([[machine({}), offlineMini], [exarch, onlineMini, machine({})], []]);
+  assert.deepEqual(merged, [exarch, onlineMini, machine({})]);
 });
 
 test("matches a saved address to its machine by full name, short name or ip", () => {
@@ -59,7 +59,7 @@ test("matches a saved address to its machine by full name, short name or ip", ()
   assert.ok(isSameMachine("my-macbook.tail.ts.net.", macbookMachine));
   assert.ok(isSameMachine("100.69.0.1:7878", macbookMachine));
   assert.ok(!isSameMachine("my-macbook-2", macbookMachine));
-  assert.ok(!isSameMachine("onyx.tail.ts.net", macbookMachine));
+  assert.ok(!isSameMachine("exarch.tail.ts.net", macbookMachine));
 });
 
 test("turns probe results into row states", () => {

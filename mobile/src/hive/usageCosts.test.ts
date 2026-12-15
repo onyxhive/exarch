@@ -63,7 +63,7 @@ test("adds every machine per account and ranks chats across machines", () => {
   const server = costs([["claude", windows(4, 4, 4)]], [chat("c", 3), chat("idle", 0)], ["x", "w"]);
   const combined = combinedCosts([
     { machine: "mac", costs: mac },
-    { machine: "onyx", costs: server },
+    { machine: "exarch", costs: server },
   ]);
   assert.equal(combined.total.month.costUsd, 7);
   assert.deepEqual(
@@ -77,12 +77,12 @@ test("adds every machine per account and ranks chats across machines", () => {
     combined.machines.map(({ machine, spend }) => [machine, spend.today.costUsd]),
     [
       ["mac", 3],
-      ["onyx", 4],
+      ["exarch", 4],
     ],
   );
   assert.deepEqual(
     combined.topChats.map((chat) => `${chat.machine}/${chat.chatId}`),
-    ["mac/a", "onyx/c", "mac/b"],
+    ["mac/a", "exarch/c", "mac/b"],
   );
   assert.deepEqual(combined.unpricedModels, ["w", "x"]);
 });

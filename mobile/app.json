@@ -1,15 +1,15 @@
 {
   "expo": {
-    "name": "Onyx Hive",
-    "slug": "onyx-hive",
-    "scheme": "onyxhive",
+    "name": "Exarch",
+    "slug": "exarch",
+    "scheme": ["exarch", "onyxhive"],
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#000000",
     "ios": {
-      "bundleIdentifier": "dev.zbib.onyxhive",
+      "bundleIdentifier": "dev.zbib.exarch",
       "supportsTablet": true,
       "infoPlist": {
         "NSAppTransportSecurity": {
@@ -24,7 +24,7 @@
       }
     },
     "android": {
-      "package": "dev.zbib.onyxhive",
+      "package": "dev.zbib.exarch",
       "adaptiveIcon": {
         "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",

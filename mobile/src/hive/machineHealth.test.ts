@@ -58,8 +58,8 @@ test("formats sizes, uptime and agent counts in plain words", () => {
 });
 
 test("asks for a forced restart only while agents are mid-turn", () => {
-  assert.equal(restartPrompt("onyx", 0).force, false);
-  const busy = restartPrompt("onyx", 2);
+  assert.equal(restartPrompt("exarch", 0).force, false);
+  const busy = restartPrompt("exarch", 2);
   assert.equal(busy.force, true);
   assert.match(busy.message, /^2 agents are mid-turn/);
 });

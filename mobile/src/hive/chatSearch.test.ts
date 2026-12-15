@@ -66,7 +66,7 @@ test("explains that an older hive cannot search", async () => {
   const outdated = callerAnswering(() => {
     throw new Error("unknown command: search_chats");
   });
-  await assert.rejects(fetchSearchPage(outdated.caller, "deploy"), /Update Onyx Hive/);
+  await assert.rejects(fetchSearchPage(outdated.caller, "deploy"), /Update Exarch/);
   const offline = callerAnswering(() => {
     throw new Error("The hive is not connected");
   });

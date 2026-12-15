@@ -3,7 +3,7 @@ import { lacksCommand } from "./historyPages.ts";
 
 export const SEARCH_COMMAND = "search_chats";
 export const MAX_SEARCH_CHARS = 200;
-const OUTDATED_HIVE_MESSAGE = "Update Onyx Hive on this machine to search sessions";
+const OUTDATED_HIVE_MESSAGE = "Update Exarch on this machine to search sessions";
 
 export type MatchedIn = "title" | "user" | "agent";
 

@@ -101,7 +101,7 @@ export function clampedFontSize(size: number): number {
 
 export function pageCall(call: PageCall, argument?: string | number): string {
   const encoded = argument === undefined ? "" : JSON.stringify(argument);
-  return `window.onyxTerminal && window.onyxTerminal.${call}(${encoded});true;`;
+  return `window.exarchTerminal && window.exarchTerminal.${call}(${encoded});true;`;
 }
 
 export function parsePageMessage(raw: string): PageMessage | null {

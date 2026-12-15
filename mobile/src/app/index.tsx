@@ -177,7 +177,7 @@ function FirstHive() {
       return openHiveForm({ name: shortName(address.trim()), address: address.trim(), advanced: "open" });
     }
     if (result === "noHive") {
-      setProblem(`No hive answered at ${address.trim()}. Check that Hive runs there and this phone is on Tailscale.`);
+      setProblem(`No hive answered at ${address.trim()}. Check that Exarch runs there and this phone is on Tailscale.`);
     }
   }
 
@@ -185,7 +185,7 @@ function FirstHive() {
     <View style={styles.firstHive}>
       <Text style={styles.firstTitle}>Find your hives</Text>
       <TextField
-        label="Type the name of any machine running Hive"
+        label="Type the name of any machine running Exarch"
         value={address}
         onChangeText={setAddress}
         placeholder="my-macbook"

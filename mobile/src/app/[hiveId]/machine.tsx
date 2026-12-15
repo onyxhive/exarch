@@ -69,7 +69,7 @@ function HealthRows({ health }: { health: MachineHealth }) {
       <InfoRow
         label="Up"
         value={formatUptime(health.machineUptimeSecs)}
-        detail={`Hive v${health.hiveVersion}, up ${formatUptime(health.hiveUptimeSecs)}`}
+        detail={`Exarch v${health.hiveVersion}, up ${formatUptime(health.hiveUptimeSecs)}`}
       />
     </InfoGroup>
   );

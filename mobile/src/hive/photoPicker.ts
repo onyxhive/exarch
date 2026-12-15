@@ -9,7 +9,7 @@ import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { ImageAttachment } from "@desktop/types";
 import { downscaleTarget, PHOTO_MEDIA_TYPE, PHOTO_QUALITY } from "./photoLimits";
 
-const CAMERA_REFUSED = "Allow camera access for Onyx Hive in Settings to take a photo";
+const CAMERA_REFUSED = "Allow camera access for Exarch in Settings to take a photo";
 const UNREADABLE = "The photo could not be read";
 
 async function shrunk(asset: ImagePickerAsset): Promise<ImageAttachment> {

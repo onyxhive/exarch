@@ -45,12 +45,12 @@ test("font size stays within readable bounds", () => {
 });
 
 test("page calls encode their argument as a JSON literal", () => {
-  assert.equal(pageCall("focus"), "window.onyxTerminal && window.onyxTerminal.focus();true;");
+  assert.equal(pageCall("focus"), "window.exarchTerminal && window.exarchTerminal.focus();true;");
   assert.equal(
     pageCall("write", 'a"\n</script>'),
-    'window.onyxTerminal && window.onyxTerminal.write("a\\"\\n</script>");true;',
+    'window.exarchTerminal && window.exarchTerminal.write("a\\"\\n</script>");true;',
   );
-  assert.equal(pageCall("setFontSize", 15), "window.onyxTerminal && window.onyxTerminal.setFontSize(15);true;");
+  assert.equal(pageCall("setFontSize", 15), "window.exarchTerminal && window.exarchTerminal.setFontSize(15);true;");
 });
 
 test("page messages are checked before they are trusted", () => {

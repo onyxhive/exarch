@@ -54,7 +54,7 @@
   terminal.onData((data) => post({ type: "input", data }));
   new ResizeObserver(refit).observe(host);
 
-  window.onyxTerminal = {
+  window.exarchTerminal = {
     write(data) {
       terminal.write(data, reportCursorMode);
     },

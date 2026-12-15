@@ -15,7 +15,7 @@ import { useHiveCapabilities, useHiveUltracode, type CapabilityState } from "./o
 
 export const LIST_SCHEDULES = "list_schedules";
 export const NEW_SCHEDULE_ID = "new";
-const OUTDATED_HIVE_MESSAGE = "Update Onyx Hive on this machine to use schedules";
+const OUTDATED_HIVE_MESSAGE = "Update Exarch on this machine to use schedules";
 const BASE_OPTIONS: Omit<ChatOptions, "command"> = {
   model: DEFAULT_MODEL,
   effort: DEFAULT_EFFORT,
