@@ -6,7 +6,7 @@ import Animated, { FadeIn, Keyframe } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Workspace } from "@desktop/types";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
-import { folderCrumbs, folderName, parentFolder } from "@/hive/folderCrumbs";
+import { folderCrumbs, parentFolder } from "@/hive/folderCrumbs";
 import { useFolderListing, type Folder } from "@/hive/folders";
 import { useWorkspaces } from "@/hive/sessionBoard";
 import { useHomeFolder } from "@/hive/useHomeFolder";
@@ -116,7 +116,7 @@ function FolderPicker({ hive, client, connectionId }: HiveConnection) {
   function actionLabel(): string {
     if (adding.isBusy) return "Adding";
     if (isTooWide) return "Choose a folder";
-    return isAlreadyAdded ? "Already added" : `Add ${folderName(shownPath)}`;
+    return isAlreadyAdded ? "Already added" : "Add this folder";
   }
 
   function noticeOf(): Notice | null {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -39,6 +39,7 @@ const LIST_RADIUS = radii.request + 2;
 function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
   const { fresh } = useLocalSearchParams<{ fresh?: string }>();
   const insets = useSafeAreaInsets();
+  const page = useRef<ComponentRef<typeof ScrollView>>(null);
   const status = useSettledStatus(client);
   const isOnline = status === "online";
   const home = useHomeFolder(client);
@@ -124,6 +125,7 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
         <HomeNotice notice={{ title: "Not saved", detail: error, action: { label: "OK", onPress: clearError } }} />
       )}
       <ScrollView
+        ref={page}
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xl }]}
         showsVerticalScrollIndicator={false}
       >
@@ -150,6 +152,7 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
                 path={shortPath(project.path, home)}
                 counts={counts.get(scopeKey({ workspaceId, projectId: project.id }))}
                 isFresh={project.path === fresh}
+                onFresh={() => page.current?.scrollToEnd({ animated: false })}
                 onPress={() => setProjectMenu({ project, isOpen: true })}
               />
             ))}

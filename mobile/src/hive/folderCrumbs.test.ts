@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { folderCrumbs, folderName, parentFolder, shortPath } from "./folderCrumbs.ts";
+import { folderCrumbs, parentFolder, shortPath } from "./folderCrumbs.ts";
 
 const HOME = "/Users/sam";
 
@@ -23,9 +23,7 @@ test("other folders start at the root", () => {
   assert.equal(folderCrumbs("/Users/samantha", HOME)[0].label, "/");
 });
 
-test("names, parents and short paths", () => {
-  assert.equal(folderName("/srv/apps"), "apps");
-  assert.equal(folderName("/"), "/");
+test("parents and short paths", () => {
   assert.equal(parentFolder("/srv/apps"), "/srv");
   assert.equal(parentFolder("/srv"), "/");
   assert.equal(shortPath("/Users/sam/code", HOME), "~/code");

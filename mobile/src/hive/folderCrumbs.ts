@@ -15,10 +15,6 @@ export function parentFolder(path: string): string {
   return path.slice(0, path.lastIndexOf(SEPARATOR)) || ROOT;
 }
 
-export function folderName(path: string): string {
-  return path.slice(path.lastIndexOf(SEPARATOR) + 1) || ROOT;
-}
-
 export function folderCrumbs(path: string, home: string | null): FolderCrumb[] {
   const base = home !== null && isInside(path, home) ? { label: HOME_LABEL, path: home } : { label: ROOT, path: ROOT };
   const names = path.slice(base.path.length).split(SEPARATOR).filter(Boolean);
