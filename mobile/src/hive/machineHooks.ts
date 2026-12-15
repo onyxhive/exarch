@@ -24,13 +24,22 @@ export interface MachineCostsReading {
   reload: () => void;
 }
 
+const lastReadings = new WeakMap<HiveClient, Map<string, unknown>>();
+
+function readingsOf(client: HiveClient): Map<string, unknown> {
+  const readings = lastReadings.get(client) ?? new Map<string, unknown>();
+  lastReadings.set(client, readings);
+  return readings;
+}
+
 export function useReading<T>(client: HiveClient, cmd: string, args: Record<string, unknown> = {}): Reading<T> {
   const status = useHiveStatus(client);
-  const [data, setData] = useState<T | null>(null);
+  const argsKey = JSON.stringify(args);
+  const readingKey = `${cmd}:${argsKey}`;
+  const [data, setData] = useState<T | null>(() => (readingsOf(client).get(readingKey) as T | undefined) ?? null);
   const [error, setError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [reloads, setReloads] = useState(0);
-  const argsKey = JSON.stringify(args);
 
   useEffect(() => {
     if (status !== "online") return;
@@ -40,8 +49,9 @@ export function useReading<T>(client: HiveClient, cmd: string, args: Record<stri
       .call<T>(cmd, JSON.parse(argsKey))
       .then(
         (result) => {
+          readingsOf(client).set(readingKey, result);
           if (!isCurrent) return;
-          setData(result);
+          setData(() => result);
           setError(null);
         },
         (failure) => isCurrent && setError(errorMessage(failure)),
@@ -50,7 +60,7 @@ export function useReading<T>(client: HiveClient, cmd: string, args: Record<stri
     return () => {
       isCurrent = false;
     };
-  }, [client, cmd, argsKey, status, reloads]);
+  }, [client, cmd, argsKey, readingKey, status, reloads]);
 
   const reload = useCallback(() => setReloads((count) => count + 1), []);
   return { data, error, isLoading, reload };
