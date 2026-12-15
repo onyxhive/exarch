@@ -1,8 +1,12 @@
 [package]
-name = "onyxhive"
+name = "exarch-server"
 version = "0.10.0"
-description = "Headless Onyx Hive server for phones on your tailnet"
+description = "Headless Exarch server for phones on your tailnet"
 edition = "2024"
+
+[[bin]]
+name = "exarch"
+path = "src/main.rs"
 
 [dependencies]
 hive-core = { path = "../hive-core" }

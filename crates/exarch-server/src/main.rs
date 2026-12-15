@@ -27,33 +27,48 @@ type Outcome = Result<(), Box<dyn Error>>;
 
 const DATA_DIR_NAME: &str = "exarch";
 const LEGACY_DATA_DIR_NAME: &str = "onyx-hive";
-const ALLOW_LOGIN_VARIABLE: &str = "ONYXHIVE_ALLOW_LOGIN";
+const ALLOW_LOGIN_VARIABLE: Variable = Variable { name: "EXARCH_ALLOW_LOGIN", legacy_name: "ONYXHIVE_ALLOW_LOGIN" };
 const LOGIN_SEPARATOR: char = ',';
-const NTFY_URL_VARIABLE: &str = "ONYXHIVE_NTFY_URL";
-const NTFY_TOKEN_VARIABLE: &str = "ONYXHIVE_NTFY_TOKEN";
+const NTFY_URL_VARIABLE: Variable = Variable { name: "EXARCH_NTFY_URL", legacy_name: "ONYXHIVE_NTFY_URL" };
+const NTFY_TOKEN_VARIABLE: Variable = Variable { name: "EXARCH_NTFY_TOKEN", legacy_name: "ONYXHIVE_NTFY_TOKEN" };
 const RESTART_EXIT_CODE: u8 = 75;
 const RESTART_GRACE: Duration = Duration::from_secs(1);
 const USAGE: &str = "\
 Usage:
-  onyxhive serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--ntfy-url URL] [--data-dir DIR]
-  onyxhive token [--rotate] [--data-dir DIR]
-  onyxhive workspace list [--data-dir DIR]
-  onyxhive workspace add <name> [--data-dir DIR]
-  onyxhive workspace rename <workspace> <name> [--data-dir DIR]
-  onyxhive project add <workspace> <path> [--data-dir DIR]
-  onyxhive project remove <project id or path> [--data-dir DIR]
-  onyxhive schedule list [--data-dir DIR]
-  onyxhive schedule add <name> <project id or path> <timing> <prompt> [--data-dir DIR]
-  onyxhive schedule remove|enable|disable|run <schedule id or name> [--data-dir DIR]
+  exarch serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--ntfy-url URL] [--data-dir DIR]
+  exarch token [--rotate] [--data-dir DIR]
+  exarch workspace list [--data-dir DIR]
+  exarch workspace add <name> [--data-dir DIR]
+  exarch workspace rename <workspace> <name> [--data-dir DIR]
+  exarch project add <workspace> <path> [--data-dir DIR]
+  exarch project remove <project id or path> [--data-dir DIR]
+  exarch schedule list [--data-dir DIR]
+  exarch schedule add <name> <project id or path> <timing> <prompt> [--data-dir DIR]
+  exarch schedule remove|enable|disable|run <schedule id or name> [--data-dir DIR]
 
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
 Devices signed in to Tailscale as this machine's owner connect without a token.
---allow-login, or ONYXHIVE_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
---ntfy-url, or ONYXHIVE_NTFY_URL=https://ntfy.example/topic, sends phone notifications there,
-with the access token in ONYXHIVE_NTFY_TOKEN.
+--allow-login, or EXARCH_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
+--ntfy-url, or EXARCH_NTFY_URL=https://ntfy.example/topic, sends phone notifications there,
+with the access token in EXARCH_NTFY_TOKEN.
 Schedule timing is every:30m, every:2h, daily:09:30, weekly:mon,fri@09:30 or once:2026-12-31T09:30
-in this machine's time zone. schedule run asks the running onyxhive serve to start it now.
+in this machine's time zone. schedule run asks the running exarch serve to start it now.
 The default port is 7878 and the default data dir is ~/.local/share/exarch on Linux.";
+
+struct Variable {
+    name: &'static str,
+    legacy_name: &'static str,
+}
+
+impl Variable {
+    fn value(&self) -> Option<String> {
+        preferred_value([std::env::var(self.name).ok(), std::env::var(self.legacy_name).ok()])
+    }
+}
+
+fn preferred_value(values: [Option<String>; 2]) -> Option<String> {
+    values.into_iter().flatten().find(|value| !value.trim().is_empty())
+}
 
 enum Stop {
     Signal,
@@ -139,16 +154,16 @@ fn adopt_legacy_data(options: &Options, data_dir: &Path) -> Outcome {
 }
 
 fn allowed_logins(options: &Options, node: Option<&TailnetNode>) -> BTreeSet<String> {
-    let from_environment = std::env::var(ALLOW_LOGIN_VARIABLE).unwrap_or_default();
+    let from_environment = ALLOW_LOGIN_VARIABLE.value().unwrap_or_default();
     let explicit = from_environment.split(LOGIN_SEPARATOR).chain(options.allowed_logins.iter().map(String::as_str));
     let owner = node.and_then(|node| node.owner_login.as_deref());
     owner.into_iter().chain(explicit).map(str::trim).filter(|login| !login.is_empty()).map(str::to_string).collect()
 }
 
 fn ntfy_target(options: &Options) -> Result<Option<NtfyTarget>, String> {
-    let url = options.ntfy_url.clone().or_else(|| std::env::var(NTFY_URL_VARIABLE).ok());
+    let url = options.ntfy_url.clone().or_else(|| NTFY_URL_VARIABLE.value());
     let Some(url) = url.filter(|url| !url.trim().is_empty()) else { return Ok(None) };
-    let token = std::env::var(NTFY_TOKEN_VARIABLE).unwrap_or_default();
+    let token = NTFY_TOKEN_VARIABLE.value().unwrap_or_default();
     NtfyTarget::new(&url, &token).map(Some).map_err(|error| error.to_string())
 }
 
@@ -167,12 +182,12 @@ fn print_pairing(ip: IpAddr, node: Option<&TailnetNode>, allowed_logins: &BTreeS
     }
     if allowed_logins.is_empty() {
         println!("Tailscale sign-in is off: this machine has no Tailscale owner (tagged) and no login is allowed.");
-        println!("Turn it on with --allow-login you@example.com or {ALLOW_LOGIN_VARIABLE}=you@example.com");
+        println!("Turn it on with --allow-login you@example.com or {}=you@example.com", ALLOW_LOGIN_VARIABLE.name);
     } else {
         let logins: Vec<&str> = allowed_logins.iter().map(String::as_str).collect();
         println!("Tailscale sign-in is on for: {}", logins.join(", "));
     }
-    println!("Other devices need the token, print it with: onyxhive token");
+    println!("Other devices need the token, print it with: exarch token");
 }
 
 fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
@@ -197,7 +212,7 @@ fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
         allowed_logins: allowed_logins.clone(),
     };
     let server = hive_server::start(hive.clone(), server_options)?;
-    println!("Onyx Hive is listening on {}", server.socket_url());
+    println!("Exarch is listening on {}", server.socket_url());
     print_pairing(ip, node.as_ref(), &allowed_logins);
     let stop = wait_for_stop(&restart)?;
     announce_stop(&stop);
@@ -208,9 +223,9 @@ fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
 
 fn announce_stop(stop: &Stop) {
     match stop {
-        Stop::Signal => println!("Stopping Onyx Hive"),
+        Stop::Signal => println!("Stopping Exarch"),
         Stop::Restart => {
-            println!("Restarting Onyx Hive");
+            println!("Restarting Exarch");
             thread::sleep(RESTART_GRACE);
         }
     }
@@ -339,7 +354,7 @@ fn main() -> ExitCode {
     let options = match parsed_options(std::env::args().skip(1)) {
         Ok(options) => options,
         Err(problem) => {
-            eprintln!("onyxhive: {problem}\n\n{USAGE}");
+            eprintln!("exarch: {problem}\n\n{USAGE}");
             return ExitCode::FAILURE;
         }
     };
@@ -350,7 +365,7 @@ fn main() -> ExitCode {
     match run(&options) {
         Ok(code) => code,
         Err(problem) => {
-            eprintln!("onyxhive: {problem}");
+            eprintln!("exarch: {problem}");
             ExitCode::FAILURE
         }
     }
@@ -360,7 +375,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    const UNIT: &str = include_str!("../onyxhive.service");
+    const UNIT: &str = include_str!("../exarch.service");
     const RESTARTING_POLICIES: [&str; 2] = ["Restart=on-failure", "Restart=always"];
 
     #[test]
@@ -368,5 +383,19 @@ mod tests {
         assert_eq!(Stop::Signal.exit_code(), ExitCode::SUCCESS);
         assert_ne!(Stop::Restart.exit_code(), ExitCode::SUCCESS);
         assert!(UNIT.lines().any(|line| RESTARTING_POLICIES.contains(&line.trim())), "{UNIT}");
+    }
+
+    #[test]
+    fn prefers_the_exarch_variable_and_falls_back_to_the_onyx_hive_one() {
+        assert_eq!(preferred_value([Some("new".into()), Some("old".into())]).as_deref(), Some("new"));
+        assert_eq!(preferred_value([Some(" ".into()), Some("old".into())]).as_deref(), Some("old"));
+        assert_eq!(preferred_value([None, Some("old".into())]).as_deref(), Some("old"));
+        assert_eq!(preferred_value([None, None]), None);
+    }
+
+    #[test]
+    fn the_unit_reads_the_exarch_env_file_after_the_onyx_hive_one() {
+        let env_files: Vec<&str> = UNIT.lines().filter(|line| line.starts_with("EnvironmentFile=-")).collect();
+        assert_eq!(env_files, ["EnvironmentFile=-%h/.config/onyxhive/env", "EnvironmentFile=-%h/.config/exarch/env"]);
     }
 }

@@ -1125,6 +1125,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "exarch-server"
+version = "0.10.0"
+dependencies = [
+ "dirs",
+ "hive-core",
+ "hive-server",
+ "jiff",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "extended"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2860,18 +2872,6 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "uuid",
-]
-
-[[package]]
-name = "onyxhive"
-version = "0.10.0"
-dependencies = [
- "dirs",
- "hive-core",
- "hive-server",
- "jiff",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

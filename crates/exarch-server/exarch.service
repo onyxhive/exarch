@@ -1,12 +1,13 @@
 [Unit]
-Description=Onyx Hive server
+Description=Exarch server
 Wants=network-online.target
 After=network-online.target
 
 [Service]
-Environment=ONYXHIVE_ALLOW_LOGIN=
+Environment=EXARCH_ALLOW_LOGIN=
 EnvironmentFile=-%h/.config/onyxhive/env
-ExecStart=%h/.cargo/bin/onyxhive serve
+EnvironmentFile=-%h/.config/exarch/env
+ExecStart=%h/.cargo/bin/exarch serve
 Restart=on-failure
 RestartSec=10
 

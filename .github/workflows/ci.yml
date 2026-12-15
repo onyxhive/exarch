@@ -63,7 +63,7 @@ jobs:
           workspaces: . -> target
 
       - name: Lint headless crates
-        run: cargo clippy -p hive-core -p hive-server -p onyxhive --all-targets -- -D warnings
+        run: cargo clippy -p hive-core -p hive-server -p exarch-server --all-targets -- -D warnings
 
       - name: Test headless crates
-        run: cargo test -p hive-core -p hive-server -p onyxhive
+        run: cargo test -p hive-core -p hive-server -p exarch-server

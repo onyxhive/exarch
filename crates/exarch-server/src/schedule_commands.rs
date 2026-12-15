@@ -142,7 +142,7 @@ fn add(hive: &Hive, wanted: &NewSchedule<'_>) -> Outcome {
 
 fn queue_run(hive: &Hive, wanted: &str) -> Outcome {
     hive.request_schedule_run(&schedule_id(hive, wanted)?)?;
-    println!("Queued: the running onyxhive serve starts it within a few seconds");
+    println!("Queued: the running exarch serve starts it within a few seconds");
     Ok(())
 }
 
