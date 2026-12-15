@@ -28,6 +28,7 @@ import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { Dropdown } from "@/ui/Dropdown";
 import { HiveGate } from "@/ui/HiveGate";
+import { openChatById } from "@/ui/home/links";
 import { DayPicker, SwitchRow } from "@/ui/ScheduleControls";
 import { TextField } from "@/ui/TextField";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
@@ -149,10 +150,6 @@ function ScheduleEditor({ connection, saved, workspaces }: EditorProps) {
     ]);
   }
 
-  function openLastSession(chatId: string) {
-    router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId: hive.id, chatId } });
-  }
-
   const lastChatId = saved?.lastRun?.chatId;
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
@@ -254,7 +251,7 @@ function ScheduleEditor({ connection, saved, workspaces }: EditorProps) {
           isBusy={saving.isBusy}
           onPress={save}
         />
-        {lastChatId && <Button label="Open last session" onPress={() => openLastSession(lastChatId)} />}
+        {lastChatId && <Button label="Open last session" onPress={() => openChatById(hive.id, lastChatId)} />}
         {saved && <Button label="Delete schedule" tone="danger" isDisabled={!isOnline} onPress={remove} />}
       </ScrollView>
     </KeyboardAvoidingView>

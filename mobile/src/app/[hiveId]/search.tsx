@@ -41,18 +41,13 @@ function Search({ hive, client, connectionId }: HiveConnection) {
     return isLoading || page === null ? null : { title: "No chats found", detail: "Try a shorter word." };
   }
 
-  function openHit({ lineId }: ChatSearchHit, chat: ChatSearchHit["chat"]) {
-    Keyboard.dismiss();
-    openChat(hive.id, chat, lineId);
-  }
-
   function renderHit({ item }: { item: ChatSearchHit }) {
     return (
       <ChatRowContent
         chat={item.chat}
         note={snippetOf(item) ?? workspaceNames.get(item.chat.workspaceId) ?? ""}
         now={now}
-        onOpen={(chat) => openHit(item, chat)}
+        onOpen={(chat) => openChat(hive.id, chat, item.lineId)}
       />
     );
   }

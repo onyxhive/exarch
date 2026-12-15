@@ -1,3 +1,4 @@
+import { Keyboard } from "react-native";
 import { router } from "expo-router";
 import type { Chat } from "@desktop/types";
 import { hiveCacheKey } from "@/hive/deviceCache";
@@ -30,10 +31,15 @@ export function openMachinePage(hiveId: string, page: MachinePage): void {
   router.push({ pathname: MACHINE_PAGES[page], params: { hiveId } });
 }
 
+export function openChatById(hiveId: string, chatId: string, lineId?: string | null): void {
+  Keyboard.dismiss();
+  router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId, chatId, ...(lineId ? { lineId } : {}) } });
+}
+
 export function openChat(hiveId: string, chat: Chat, lineId?: string | null): void {
   const hive = savedHives().find((saved) => saved.id === hiveId);
   if (hive) keepKnownChat(hiveCacheKey(hive), chat);
-  router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId, chatId: chat.id, ...(lineId ? { lineId } : {}) } });
+  openChatById(hiveId, chat.id, lineId);
 }
 
 export function openWorkspace(hiveId: string, workspaceId: string): void {
