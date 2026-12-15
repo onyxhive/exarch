@@ -4,6 +4,7 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
 use crate::git::{self, Git};
+use crate::worktree_repairs;
 
 pub const WORK_IN_WORKTREES_SETTING: &str = "workInWorktrees";
 const WORKTREES_FOLDER: &str = "worktrees";
@@ -98,14 +99,22 @@ fn has_uncommitted_work(worktree: &Git) -> AppResult<bool> {
     Ok(!worktree.output(&["status", "--porcelain", "-z", "--untracked-files=all"])?.is_empty())
 }
 
+fn prune_unless_repairs_pending(project: &Git, worktrees_root: &Path) -> AppResult<()> {
+    if worktree_repairs::are_pending(worktrees_root) {
+        eprintln!("skipped git worktree prune while moved worktrees wait for their repair");
+        return Ok(());
+    }
+    project.write(&["worktree", "prune"])?;
+    Ok(())
+}
+
 pub fn remove(project_root: &Path, worktrees_root: &Path, path: &Path) -> AppResult<()> {
     if !is_managed(worktrees_root, path) {
         return Err(AppError::Invalid(format!("{} is not a worktree this app created", path.display())));
     }
     let project = Git::at(project_root);
     if !path.is_dir() {
-        project.write(&["worktree", "prune"])?;
-        return Ok(());
+        return prune_unless_repairs_pending(&project, worktrees_root);
     }
     if has_uncommitted_work(&Git::at(path))? {
         return Err(AppError::Invalid(DIRTY_WORKTREE.into()));

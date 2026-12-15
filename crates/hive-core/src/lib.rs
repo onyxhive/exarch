@@ -42,6 +42,7 @@ pub mod voice;
 pub mod voice_audio;
 pub mod voice_model;
 pub mod workspaces;
+mod worktree_repairs;
 pub mod worktrees;
 
 pub use error::{AppError, AppResult};
