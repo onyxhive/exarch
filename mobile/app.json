@@ -79,7 +79,9 @@
           "androidIntentFilters": ["text/*"],
           "disableIOS": true
         }
-      ]
+      ],
+      "expo-font",
+      "expo-image"
     ]
   }
 }
