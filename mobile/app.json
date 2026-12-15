@@ -119,6 +119,12 @@
     ],
     "experiments": {
       "reactCompiler": true
+    },
+    "owner": "mhmdzbibonyx",
+    "extra": {
+      "eas": {
+        "projectId": "9a27e92e-6967-4567-b57d-66c723a92fda"
+      }
     }
   }
 }
