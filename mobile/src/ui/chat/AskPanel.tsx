@@ -16,7 +16,7 @@ import { Icon } from "../Icon";
 import { PressableScale } from "../PressableScale";
 import { StatusGlyph } from "../StatusGlyph";
 import { colors, radii, space, type } from "../theme";
-import { tones } from "./chatTheme";
+import { exactMono, tones } from "./chatTheme";
 
 export type AskItem = ApprovalItem | QuestionItem;
 
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.control,
     backgroundColor: colors.well,
   },
-  commandText: { ...type.command, color: colors.bright, paddingVertical: 13 },
+  commandText: { ...type.command, ...exactMono, color: colors.bright, paddingVertical: 13 },
   reason: { ...type.body, lineHeight: 22, color: colors.text, paddingTop: 12, paddingHorizontal: 4 },
   actions: { flexDirection: "row", gap: space.sm, marginTop: 17 },
   button: {

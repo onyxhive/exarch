@@ -18,7 +18,7 @@ import { ChatMenu } from "./ChatMenu";
 import { chatSubtitle } from "./chatStatus";
 import { crewOf, waitingLabel } from "./crew";
 import { useDockMotion } from "./dockMotion";
-import { Thread, useThreadList } from "./Thread";
+import { offsetAbove, Thread, useThreadList } from "./Thread";
 import { lastUserRow, rowIndexOf, ThreadRows } from "./threadRows";
 import type { RowActions } from "./ThreadRowView";
 import { outboxKey, useOutbox } from "./useOutbox";
@@ -122,7 +122,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
     const index = lastUserRow(shown);
     const key = shown[index]?.key ?? null;
     if (openedAtRow.current !== null && openedAtRow.current !== key && !isLoadingLatest) {
-      void list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+      void list.current?.scrollToIndex({ index, animated: false, viewOffset: offsetAbove(shown[index]) });
     }
     openedAtRow.current = key;
   }, [isReady, isLoadingLatest, startsAtLatest, list]);

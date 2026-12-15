@@ -1,6 +1,6 @@
 import { Linking, StyleSheet, Text, type TextStyle } from "react-native";
-import { colors, fonts } from "../theme";
-import { INLINE_CODE_RATIO, tones } from "./chatTheme";
+import { colors } from "../theme";
+import { exactMono, INLINE_CODE_RATIO, tones } from "./chatTheme";
 import { plainText, safeUrl, type Inline } from "./markdown/inline";
 import { openPhoto } from "./viewerShelf";
 
@@ -60,7 +60,7 @@ function InlineNode({ node, fontSize, codeBackground }: Omit<Required<InlineText
 }
 
 const styles = StyleSheet.create({
-  code: { fontFamily: fonts.mono, color: colors.bright },
+  code: { ...exactMono, color: colors.bright },
   strong: { color: colors.bright, fontWeight: "600" },
   em: { fontStyle: "italic" },
   del: { color: colors.soft, textDecorationLine: "line-through" },

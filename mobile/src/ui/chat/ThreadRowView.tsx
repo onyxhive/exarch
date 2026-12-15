@@ -8,7 +8,7 @@ import { timings } from "../motion";
 import { PressableScale } from "../PressableScale";
 import { StatusGlyph } from "../StatusGlyph";
 import { colors, fonts, radii, sizes, space, type } from "../theme";
-import { chatSizes, tones } from "./chatTheme";
+import { chatSizes, exactMono, tones } from "./chatTheme";
 import { LeafView } from "./LeafView";
 import { editedFilesOf, type ThreadRow } from "./threadRows";
 import { UserBubble } from "./UserBubble";
@@ -93,7 +93,7 @@ export function StepLine({ step, isNow = false }: { step: Step; isNow?: boolean 
   const color = isNow ? colors.bright : isBad ? colors.bad : colors.soft;
   const words = isNow ? presentStep({ verb: step.verb, detail: "" }) : past;
   return (
-    <View style={[styles.step, step.isNested && styles.nestedStep]}>
+    <View style={styles.step}>
       <View style={styles.stepIcon}>
         <Icon name={icon} size={STEP_ICON_SIZE} color={color} />
       </View>
@@ -222,17 +222,16 @@ const styles = StyleSheet.create({
   added: { color: colors.good },
   removed: { color: colors.bad },
   step: { flexDirection: "row", gap: space.md, paddingVertical: 6 },
-  nestedStep: { paddingLeft: space.page },
   stepIcon: { width: 20, paddingTop: 1 },
   stepText: { flex: 1, ...type.body },
-  stepDetail: { fontFamily: fonts.mono, fontSize: 13 },
+  stepDetail: { ...exactMono, fontSize: 13 },
   file: { flexDirection: "row", alignItems: "center", gap: 11, minHeight: 50, paddingHorizontal: 14 },
   firstFile: { borderTopLeftRadius: radii.card, borderTopRightRadius: radii.card },
   lastFile: { borderBottomLeftRadius: radii.card, borderBottomRightRadius: radii.card },
-  fileName: { flex: 1, ...type.caption, fontFamily: fonts.mono, color: colors.bright },
+  fileName: { flex: 1, ...type.caption, ...exactMono, color: colors.bright },
   note: { flexDirection: "row", alignItems: "center", gap: space.gutter, minHeight: sizes.statusRow },
   noteText: { ...type.body, color: colors.soft },
-  noteDetail: { flex: 1, ...type.caption, fontFamily: fonts.mono, color: colors.soft },
+  noteDetail: { flex: 1, ...type.caption, ...exactMono, color: colors.soft },
   problem: {
     flexDirection: "row",
     gap: space.gutter,

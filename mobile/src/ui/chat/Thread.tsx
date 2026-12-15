@@ -32,6 +32,10 @@ function rowType(row: ThreadRow): string {
   return row.kind === "leaf" ? row.leaf.content.kind : row.kind;
 }
 
+export function offsetAbove(row: ThreadRow | undefined): number {
+  return Math.min(0, (row?.gap ?? 0) - space.xl);
+}
+
 export function Thread({
   ref,
   rows,
@@ -63,6 +67,7 @@ export function Thread({
         keyExtractor={rowKey}
         getItemType={rowType}
         initialScrollIndex={firstShown}
+        initialScrollIndexParams={opensAtLatest ? undefined : { viewOffset: offsetAbove(rows[firstShown]) }}
         renderScrollComponent={ThreadScrollView}
         drawDistance={DRAW_AHEAD}
         scrollEventThrottle={SCROLL_EVENT_MS}
@@ -89,6 +94,6 @@ export function useThreadList() {
 }
 
 const styles = StyleSheet.create({
-  top: { height: space.xs },
+  top: { height: space.xl },
   older: { height: 48, alignItems: "center", justifyContent: "center" },
 });

@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
   agentType: {
     ...type.label,
     color: colors.soft,
-    paddingTop: space.xs,
+    paddingTop: 18,
     paddingBottom: space.sm,
     paddingHorizontal: chatSizes.threadInset,
   },

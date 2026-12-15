@@ -1,3 +1,4 @@
+import type { TextStyle } from "react-native";
 import { colors, fonts, type } from "../theme";
 import type { CodeTone } from "./markdown/codePaint";
 
@@ -39,6 +40,11 @@ export const chatType = {
   compose: { ...type.action, color: colors.bright },
   composeLarge: { fontFamily: fonts.sans, fontSize: 20, lineHeight: 28, color: colors.bright },
 } as const;
+
+export const exactMono: TextStyle = {
+  fontFamily: fonts.mono,
+  fontVariant: ["no-common-ligatures", "no-contextual"],
+};
 
 export const INLINE_CODE_RATIO = 0.875;
 

@@ -1,6 +1,6 @@
 import { StyleSheet, Text } from "react-native";
 import { colors, space, type } from "../theme";
-import { CODE_TONES, tones } from "./chatTheme";
+import { CODE_TONES, exactMono, tones } from "./chatTheme";
 import { diffLineTone, isDiff, paintCode } from "./markdown/codePaint";
 
 interface CodeTextProps {
@@ -26,7 +26,7 @@ export function CodeText({ source, language }: CodeTextProps) {
 }
 
 const styles = StyleSheet.create({
-  code: { ...type.code, color: tones.code },
+  code: { ...type.code, ...exactMono, color: tones.code },
   diffLine: { paddingHorizontal: space.page },
   added: { color: tones.addedLine, backgroundColor: colors.additionBackground },
   removed: { color: tones.removedLine, backgroundColor: colors.deletionBackground },

@@ -37,7 +37,7 @@ export default function CrewScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  list: { paddingHorizontal: space.sm },
+  list: { paddingTop: 14, paddingHorizontal: space.sm },
   empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingBottom: 140 },
   emptyText: { ...type.rowTitle, color: colors.soft },
 });
