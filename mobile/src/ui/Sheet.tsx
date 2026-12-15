@@ -116,7 +116,7 @@ export function SheetOption({ label, description, leading, isSelected, isDestruc
 }
 
 const styles = StyleSheet.create({
-  content: { paddingBottom: space.gutter },
+  content: { flexShrink: 1, paddingBottom: space.gutter },
   header: {
     flexDirection: "row",
     alignItems: "center",
