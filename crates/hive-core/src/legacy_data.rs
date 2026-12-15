@@ -11,7 +11,7 @@ use crate::hive::DATABASE_FILE;
 use crate::transcripts;
 use crate::worktrees::worktrees_root;
 
-pub const LEGACY_DATABASE_FILE: &str = "onyx-hive.sqlite3";
+const LEGACY_DATABASE_FILE: &str = "onyx-hive.sqlite3";
 const DATABASE_COMPANION_SUFFIXES: [&str; 2] = ["-wal", "-shm"];
 const AGENT_WORKTREES: &str = ".claude/worktrees";
 const GIT_LINK: &str = ".git";
