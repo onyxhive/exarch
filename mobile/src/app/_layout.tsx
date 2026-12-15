@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { useQuietAppUpdates } from "@/hive/appUpdates";
 import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { MenuProvider } from "@/ui/Menu";
 import { colors, fonts, type } from "@/ui/theme";
@@ -19,6 +20,7 @@ const OVER_HOME = {
 
 export default function RootLayout() {
   useShareIntoHive();
+  useQuietAppUpdates();
 
   return (
     <GestureHandlerRootView style={styles.root}>

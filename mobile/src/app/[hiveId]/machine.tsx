@@ -1,6 +1,7 @@
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { appVersionLabel } from "@/hive/appUpdates";
 import { useHiveAction, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import {
   formatBytes,
@@ -154,6 +155,7 @@ function Machine({ hive, client }: HiveConnection) {
           onPress={confirmRestart}
         />
         <Text style={styles.hint}>{checkedNote(health.data)}</Text>
+        <Text style={styles.hint}>{appVersionLabel()}</Text>
       </ScrollView>
     </>
   );
