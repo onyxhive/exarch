@@ -1132,6 +1132,7 @@ dependencies = [
  "dirs",
  "hive-core",
  "hive-server",
+ "rfd",
  "serde",
  "serde_json",
  "tauri",
