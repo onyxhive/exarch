@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { Icon } from "./Icon";
 import { Sheet, SheetOption } from "./Sheet";
@@ -26,6 +26,7 @@ const CHIP_HIT_SLOP = { top: 6, bottom: 6, left: 2, right: 2 };
 
 export function Dropdown<T extends string>({ label, value, options, look = "row", isLast, onChange }: DropdownProps<T>) {
   const [isOpen, setIsOpen] = useState(false);
+  const list = useRef<FlatList<DropdownOption<T>>>(null);
   const selected = options.find((option) => option.value === value);
   const shownValue = selected?.label ?? (value || "None");
   const isEmpty = options.length === 0;
@@ -71,8 +72,9 @@ export function Dropdown<T extends string>({ label, value, options, look = "row"
           {!isEmpty && <Icon name="chevronRight" size={SMALL_ICON_SIZE} color={colors.secondaryLabel} />}
         </Pressable>
       )}
-      <Sheet title={label} isOpen={isOpen} onClose={() => setIsOpen(false)}>
+      <Sheet title={label} isOpen={isOpen} onClose={() => setIsOpen(false)} scrollableRef={list}>
         <FlatList
+          ref={list}
           data={options}
           keyExtractor={(option) => option.value}
           renderItem={({ item }) => (

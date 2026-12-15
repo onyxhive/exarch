@@ -136,6 +136,7 @@ export const sizes = {
   statusRow: 44,
   listRow: 64,
   sheetHandle: 38,
+  sheetInset: 22,
   roundButton: 46,
 };
 export const ICON_SIZE = 22;
