@@ -10,6 +10,7 @@ import {
   type SpendWindow,
 } from "@desktop/usageCosts";
 import type { Reading } from "@/hive/machineHooks";
+import { ageNote } from "@/hive/usageReadings";
 import { InfoRow } from "./InfoRows";
 import { colors, radii, space, TOUCH_TARGET, type } from "./theme";
 
@@ -115,11 +116,12 @@ function Meter({ label, window, now }: { label: string; window: UsageWindow; now
 }
 
 export function PlanLimits({ reading, now }: { reading: Reading<UsageReport>; now: number }) {
-  const usage = reading.data?.usage;
-  if (!usage) {
+  if (!reading.data) {
     const note = reading.error ? `Limits unavailable: ${reading.error}` : "Checking plan limits";
     return <Text style={styles.limitsNote}>{note}</Text>;
   }
+  const { usage, updatedAt } = reading.data;
+  const age = ageNote(updatedAt, now, reading.error !== null);
   if (!usage.hasPlanLimits) return <Text style={styles.limitsNote}>No plan limits on an API-key account</Text>;
   return (
     <View style={styles.limits}>
@@ -128,6 +130,7 @@ export function PlanLimits({ reading, now }: { reading: Reading<UsageReport>; no
       {usage.modelWeeks.map((week) => (
         <Meter key={week.model} label={`This week, ${week.model}`} window={week} now={now} />
       ))}
+      {age && <Text style={styles.meterNote}>{age}</Text>}
     </View>
   );
 }

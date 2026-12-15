@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkedLabel, isOldReading, isUsageCosts, isUsageReport } from "./usageReadings.ts";
+import { ageNote, checkedLabel, isOldReading, isUsageCosts, isUsageReport } from "./usageReadings.ts";
 
 const MINUTE_MS = 60_000;
 const NOON = new Date(2026, 11, 15, 12).getTime();
@@ -32,4 +32,12 @@ test("the label names the day once the reading is from another day", () => {
   const nextDay = checkedLabel(NOON, NOON + 24 * 60 * MINUTE_MS);
   assert.notEqual(sameDay, nextDay);
   assert.match(nextDay, /15/);
+});
+
+test("a reading tells its age when it is old or its refresh failed", () => {
+  const soon = NOON + MINUTE_MS;
+  const later = NOON + 11 * MINUTE_MS;
+  assert.equal(ageNote(NOON, soon, false), null);
+  assert.equal(ageNote(NOON, soon, true), checkedLabel(NOON, soon));
+  assert.equal(ageNote(NOON, later, false), checkedLabel(NOON, later));
 });

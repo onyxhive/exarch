@@ -43,3 +43,7 @@ export function checkedLabel(checkedAt: number, now: number): string {
   if (checked.toDateString() === new Date(now).toDateString()) return `Checked ${time}.`;
   return `Checked ${checked.toLocaleDateString([], { day: "numeric", month: "short" })}, ${time}.`;
 }
+
+export function ageNote(checkedAt: number, now: number, hasFailed: boolean): string | null {
+  return hasFailed || isOldReading(checkedAt, now) ? checkedLabel(checkedAt, now) : null;
+}
