@@ -30,6 +30,7 @@ export interface ThreadScroller {
 const GLIDE = { duration: 440, easing: Easing.out(Easing.poly(4)) };
 const MEASURING_MS = 700;
 const MOMENTUM_WAIT_MS = 120;
+const AT_END = 2;
 const FAR_AWAY = Number.MAX_SAFE_INTEGER;
 
 export function useThreadScroll(motion: DockMotion) {
@@ -70,7 +71,10 @@ export function useThreadScroll(motion: DockMotion) {
   );
 
   useAnimatedReaction(
-    () => contentHeight.get() > 0 && end.get() - offset.get() > chatSizes.nearLatest,
+    () => {
+      const reach = isFollowing.get() || isHeld.get() ? chatSizes.nearLatest : AT_END;
+      return contentHeight.get() > 0 && end.get() - offset.get() > reach;
+    },
     (isFarNow, wasFar) => {
       if (isFarNow !== wasFar) scheduleOnRN(crossed, isFarNow);
     },

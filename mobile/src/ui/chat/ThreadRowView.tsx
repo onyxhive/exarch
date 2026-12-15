@@ -10,6 +10,7 @@ import { StatusGlyph } from "../StatusGlyph";
 import { colors, fonts, radii, sizes, space, type } from "../theme";
 import { chatSizes, exactMono, tones } from "./chatTheme";
 import { LeafView } from "./LeafView";
+import { SelectableText } from "./SelectableText";
 import { editedFilesOf, type ThreadRow } from "./threadRows";
 import { UserBubble } from "./UserBubble";
 import { foldLabel, presentStep, stepWords } from "./words";
@@ -97,11 +98,11 @@ export function StepLine({ step, isNow = false }: { step: Step; isNow?: boolean 
       <View style={styles.stepIcon}>
         <Icon name={icon} size={STEP_ICON_SIZE} color={color} />
       </View>
-      <Text style={[styles.stepText, { color }]} selectable>
+      <SelectableText style={[styles.stepText, { color }]}>
         {`${words} `}
         <Text style={styles.stepDetail}>{step.detail}</Text>
         {step.isFailed ? " failed" : null}
-      </Text>
+      </SelectableText>
     </View>
   );
 }
@@ -144,9 +145,9 @@ function ProblemRow({ text }: { text: string }) {
   return (
     <View style={styles.problem}>
       <StatusGlyph status="failed" size={PROBLEM_GLYPH_SIZE} />
-      <Text style={styles.problemText} selectable>
+      <SelectableText style={styles.problemText}>
         {text}
-      </Text>
+      </SelectableText>
     </View>
   );
 }

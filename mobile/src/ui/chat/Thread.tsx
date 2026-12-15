@@ -71,8 +71,7 @@ export function Thread({
         renderScrollComponent={ThreadScrollView}
         drawDistance={DRAW_AHEAD}
         scrollEventThrottle={SCROLL_EVENT_MS}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="always"
         onScrollEndDrag={listeners.onScrollEndDrag}
         onMomentumScrollBegin={listeners.onMomentumScrollBegin}
         onMomentumScrollEnd={listeners.onMomentumScrollEnd}

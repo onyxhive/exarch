@@ -8,6 +8,7 @@ import { chatSizes, chatType, tones } from "./chatTheme";
 import { CodeBlock } from "./CodeBlock";
 import { InlineText, openImage } from "./InlineText";
 import type { Leaf, LeafContent, Marker, QuoteBar } from "./markdown/leaves";
+import { SelectableText } from "./SelectableText";
 import { TableBlock } from "./TableBlock";
 
 const HEADING_STYLES = { 1: chatType.heading1, 2: chatType.heading2, 3: chatType.heading3 } as const;
@@ -57,16 +58,16 @@ function LeafBody({ content, isSoft }: { content: LeafContent; isSoft: boolean }
   switch (content.kind) {
     case "paragraph":
       return (
-        <Text style={[chatType.say, soft]} selectable>
+        <SelectableText style={[chatType.say, soft]}>
           <InlineText nodes={content.content} fontSize={chatType.say.fontSize} />
-        </Text>
+        </SelectableText>
       );
     case "heading": {
       const style = HEADING_STYLES[content.level];
       return (
-        <Text style={style} selectable accessibilityRole="header">
+        <SelectableText style={style} accessibilityRole="header">
           <InlineText nodes={content.content} fontSize={style.fontSize} />
-        </Text>
+        </SelectableText>
       );
     }
     case "code":

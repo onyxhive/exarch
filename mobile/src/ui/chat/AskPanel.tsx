@@ -39,6 +39,7 @@ const CHECK_SIZE = 16;
 const CHECK_STROKE = 3;
 const CHOICE_PRESSED_SCALE = 0.985;
 const BODY_HEIGHT_RATIO = 0.36;
+const TYPING_BODY_HEIGHT_RATIO = 0.12;
 const APPROVAL_TITLE = "Needs your OK";
 const QUESTIONS_TITLE = "A few questions";
 
@@ -70,11 +71,12 @@ function ApprovalBody({ item, isTyping, isSending, canAnswer, onDecide }: Omit<A
   const [isChoosing, setIsChoosing] = useState(false);
   const choices = allowChoices(item);
   const isBlocked = isSending || !canAnswer;
+  const maxHeight = height * (isTyping ? TYPING_BODY_HEIGHT_RATIO : BODY_HEIGHT_RATIO);
   const lasting = choices.slice(1);
   return (
     <>
       {item.target !== "" && (
-        <ScrollView style={[styles.command, { maxHeight: height * BODY_HEIGHT_RATIO }]} nestedScrollEnabled>
+        <ScrollView style={[styles.command, { maxHeight }]} nestedScrollEnabled>
           <Text style={styles.commandText} selectable>
             {item.target}
           </Text>

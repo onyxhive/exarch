@@ -12,6 +12,7 @@ import { colors, radii, shadows, sizes, space, type } from "../theme";
 import { chatType, tones } from "./chatTheme";
 import { CodeBlock } from "./CodeBlock";
 import { InlineText } from "./InlineText";
+import { SelectableText } from "./SelectableText";
 import type { SendState } from "./threadRows";
 import { userParts } from "./userParts";
 import { openPhoto } from "./viewerShelf";
@@ -105,9 +106,9 @@ export function UserBubble({ text, images, sendState, onRetry, onDiscard }: User
               <CodeBlock language={part.language} source={part.source} lineCount={part.lineCount} />
             </View>
           ) : (
-            <Text key={index} style={chatType.bubble} selectable>
+            <SelectableText key={index} style={chatType.bubble}>
               <InlineText nodes={part.nodes} fontSize={chatType.bubble.fontSize} codeBackground={colors.inlineCode} />
-            </Text>
+            </SelectableText>
           ),
         )}
       </View>

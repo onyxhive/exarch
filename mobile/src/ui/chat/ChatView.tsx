@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import { isTurnActiveStatus } from "@desktop/status";
 import { displayTitle } from "@desktop/tasks";
 import type { FeedItem } from "@desktop/types";
@@ -18,12 +19,14 @@ import { ChatMenu } from "./ChatMenu";
 import { chatSubtitle } from "./chatStatus";
 import { crewOf, waitingLabel } from "./crew";
 import { useDockMotion } from "./dockMotion";
+import { KeyboardOpenContext } from "./SelectableText";
 import { Thread, useThreadList } from "./Thread";
 import { rowIndexOf, ThreadRows } from "./threadRows";
 import type { RowActions } from "./ThreadRowView";
 import { outboxKey, useOutbox } from "./useOutbox";
 import { ChatImageSource } from "./UserBubble";
 import { useStableList } from "./useStableList";
+import { useTapToCloseKeyboard } from "./useTapToCloseKeyboard";
 import { useThreadScroll } from "./useThreadScroll";
 import { WorkingLine } from "./WorkingLine";
 import { workingLabel } from "./workingLabel";
@@ -82,6 +85,8 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const scroll = useThreadScroll(motion);
   const { toLatest, leaveLatest } = scroll;
   const list = useThreadList();
+  const isKeyboardOpen = useKeyboardState(({ isVisible }) => isVisible);
+  const tapToCloseKeyboard = useTapToCloseKeyboard(isKeyboardOpen);
 
   const isOnline = connection === "online";
   const isRunning = chat?.state === "running";
@@ -162,21 +167,23 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         subtitle={chatSubtitle(chat, projectName, connection)}
         onMore={() => setIsMenuOpen(true)}
       />
-      <View style={styles.thread}>
+      <View style={styles.thread} {...tapToCloseKeyboard}>
         {isReady ? (
           <ChatImageSource value={imageSource}>
-            <Thread
-              ref={list}
-              rows={rows}
-              scroll={scroll}
-              isLoadingLatest={isLoadingLatest}
-              highlightedId={jump.highlightedId}
-              actions={actions}
-              hasOlder={hasOlder}
-              isLoadingOlder={isLoadingOlder}
-              onLoadOlder={loadOlder}
-              footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} />}
-            />
+            <KeyboardOpenContext value={isKeyboardOpen}>
+              <Thread
+                ref={list}
+                rows={rows}
+                scroll={scroll}
+                isLoadingLatest={isLoadingLatest}
+                highlightedId={jump.highlightedId}
+                actions={actions}
+                hasOlder={hasOlder}
+                isLoadingOlder={isLoadingOlder}
+                onLoadOlder={loadOlder}
+                footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} />}
+              />
+            </KeyboardOpenContext>
           </ChatImageSource>
         ) : (
           <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />

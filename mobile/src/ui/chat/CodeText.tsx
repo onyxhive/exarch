@@ -2,6 +2,7 @@ import { StyleSheet, Text } from "react-native";
 import { colors, space, type } from "../theme";
 import { CODE_TONES, exactMono, tones } from "./chatTheme";
 import { diffLineTone, isDiff, paintCode } from "./markdown/codePaint";
+import { SelectableText } from "./SelectableText";
 
 interface CodeTextProps {
   source: string;
@@ -17,11 +18,11 @@ export function CodeText({ source, language }: CodeTextProps) {
     ));
   }
   return (
-    <Text style={styles.code} selectable>
+    <SelectableText style={styles.code}>
       {paintCode(source, language).map(({ text, tone }, index) =>
         tone === "plain" ? text : <Text key={index} style={CODE_TONES[tone]}>{text}</Text>,
       )}
-    </Text>
+    </SelectableText>
   );
 }
 

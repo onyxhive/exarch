@@ -5,6 +5,7 @@ import { chatSizes, tones } from "./chatTheme";
 import { FadedScroller } from "./FadedScroller";
 import { InlineText } from "./InlineText";
 import type { Cell, CellAlign } from "./markdown/blocks";
+import { SelectableText } from "./SelectableText";
 import { columnWidths, spreadOver } from "./tableWidths";
 
 interface TableBlockProps {
@@ -38,16 +39,15 @@ function TableRow({ cells, aligns, widths, isHead = false }: TableRowProps) {
         const width = widths[index] + inset.paddingLeft + inset.paddingRight;
         return (
           <View key={index} style={[styles.cell, inset, { width }]}>
-            <Text
+            <SelectableText
               style={[
                 isHead ? styles.headText : styles.cellText,
                 !isHead && index === 0 && styles.firstText,
                 { textAlign: aligns[index] ?? "left" },
               ]}
-              selectable
             >
               <InlineText nodes={cell} fontSize={type.body.fontSize} codeBackground={tones.cellCode} />
-            </Text>
+            </SelectableText>
           </View>
         );
       })}
