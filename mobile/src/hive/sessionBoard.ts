@@ -1,19 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_UPDATED } from "@desktop/agentEvents";
-import type { Chat, TaskStatus, Workspace } from "@desktop/types";
+import type { Chat } from "@desktop/types";
 import { WORKSPACES_UPDATED } from "@desktop/workspaceEvents";
 import type { HiveClient } from "./client";
 import {
-  ACTIVE_SECTION_IDS,
-  emptyBoard,
   FINISHED_PAGE_LIMIT,
   FINISHED_SECTION_IDS,
   hasMorePages,
   isInScope,
   isKnownChat,
   LiveDuringLoads,
-  scopeArgs,
-  scopeKey,
   statesOf,
   withChatUpdate,
   withCollapsedSectionsForgotten,
@@ -23,147 +19,21 @@ import {
   withPageAppended,
   withSectionLoaded,
   type Board,
-  type ChatCounts,
-  type ChatPage,
   type Scope,
   type SectionId,
 } from "./board";
-import {
-  CHANGED_CHATS_COMMAND,
-  hasActiveSectionsInSync,
-  isBoardSnapshot,
-  savedBoard,
-  UNKNOWN_CHANGES,
-  unloadedExpandedSections,
-  withChanges,
-  type BoardSnapshot,
-  type ChatChanges,
-} from "./boardCache";
-import { cacheKeyOf, errorMessage, useHiveEvent, useHiveStatus } from "./connections";
-import { readCached, writeCached } from "./deviceCache";
-import { lacksCommand } from "./historyPages";
+import { hasActiveSectionsInSync, unloadedExpandedSections, withChanges, type BoardSnapshot } from "./boardCache";
+import { changedChats, chatsPage, countsIn, everyChatIn } from "./boardCalls";
+import { BoardShelf } from "./boardShelf";
+import { errorMessage, useHiveEvent, useHiveStatus } from "./connections";
 import { TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { persistLater } from "./persistLater";
 
-const ACTIVE_PAGE_LIMIT = 100;
 const BOARD_SAVE_DELAY_MS = 2000;
-
-const snapshotsByConnectionScope = new Map<string, BoardSnapshot>();
-const freshConnectionScopes = new Set<string>();
-const workspacesByConnection = new Map<string, Workspace[]>();
-
-function isWorkspaceList(value: unknown): value is Workspace[] {
-  return Array.isArray(value);
-}
-
-function workspacesKey(cacheKey: string): string {
-  return `${cacheKey}:workspaces`;
-}
-
-class BoardShelf {
-  private readonly connectionId: string;
-  private readonly cacheKey: string;
-
-  constructor(connectionId: string, cacheKey: string) {
-    this.connectionId = connectionId;
-    this.cacheKey = cacheKey;
-  }
-
-  snapshot(scope: Scope): BoardSnapshot {
-    const kept = snapshotsByConnectionScope.get(this.memoryKey(scope));
-    const saved = kept ?? readCached(this.snapshotKey(scope), isBoardSnapshot);
-    return saved ?? { board: emptyBoard(scope), syncedAt: null };
-  }
-
-  keep(snapshot: BoardSnapshot): void {
-    snapshotsByConnectionScope.set(this.memoryKey(snapshot.board.scope), snapshot);
-  }
-
-  save(snapshot: BoardSnapshot): void {
-    const saved: BoardSnapshot = { board: savedBoard(snapshot.board), syncedAt: snapshot.syncedAt };
-    writeCached(this.snapshotKey(snapshot.board.scope), JSON.stringify(saved));
-  }
-
-  isShowingSaved(board: Board): boolean {
-    const hasSessions = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
-    return hasSessions && !freshConnectionScopes.has(this.memoryKey(board.scope));
-  }
-
-  markFresh(scope: Scope): void {
-    freshConnectionScopes.add(this.memoryKey(scope));
-  }
-
-  private memoryKey(scope: Scope): string {
-    return `${this.connectionId}\n${scopeKey(scope)}`;
-  }
-
-  private snapshotKey(scope: Scope): string {
-    return `${this.cacheKey}:board:${scopeKey(scope)}`;
-  }
-}
-
-function chatsPage(client: HiveClient, scope: Scope, states: TaskStatus[], cursor: string | null, limit: number) {
-  return client.call<ChatPage>("list_chats_page", { ...scopeArgs(scope), states, cursor, limit });
-}
-
-async function everyChatIn(client: HiveClient, scope: Scope, states: TaskStatus[]): Promise<ChatPage> {
-  const chats: Chat[] = [];
-  let cursor: string | null = null;
-  do {
-    const page: ChatPage = await chatsPage(client, scope, states, cursor, ACTIVE_PAGE_LIMIT);
-    chats.push(...page.chats);
-    cursor = page.nextCursor;
-  } while (cursor !== null);
-  return { chats, nextCursor: null };
-}
-
-function countsIn(client: HiveClient, scope: Scope): Promise<ChatCounts> {
-  return client.call<ChatCounts>("chat_counts", scopeArgs(scope));
-}
-
-async function changedChats(client: HiveClient, scope: Scope, since: number): Promise<ChatChanges> {
-  try {
-    return await client.call<ChatChanges>(CHANGED_CHATS_COMMAND, { ...scopeArgs(scope), since });
-  } catch (failure) {
-    if (!lacksCommand(failure)) throw failure;
-    return UNKNOWN_CHANGES;
-  }
-}
-
-export function useWorkspaces(connectionId: string, client: HiveClient) {
-  const status = useHiveStatus(client);
-  const cacheKey = cacheKeyOf(client);
-  const [workspaces, setWorkspaces] = useState(
-    () => workspacesByConnection.get(connectionId) ?? readCached(workspacesKey(cacheKey), isWorkspaceList),
-  );
-  const [error, setError] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  useHiveEvent(client, WORKSPACES_UPDATED, () => setRevision((current) => current + 1));
-
-  useEffect(() => {
-    if (status !== "online") return;
-    let isCurrent = true;
-    client.call<Workspace[]>("list_workspaces").then(
-      (listed) => {
-        if (!isCurrent) return;
-        workspacesByConnection.set(connectionId, listed);
-        writeCached(workspacesKey(cacheKey), JSON.stringify(listed));
-        setWorkspaces(listed);
-        setError(null);
-      },
-      (failure) => isCurrent && setError(errorMessage(failure)),
-    );
-    return () => {
-      isCurrent = false;
-    };
-  }, [client, connectionId, cacheKey, status, revision]);
-
-  return { workspaces, error };
-}
 
 export function useSessionBoard(connectionId: string, client: HiveClient, scope: Scope) {
   const status = useHiveStatus(client);
-  const [shelf] = useState(() => new BoardShelf(connectionId, cacheKeyOf(client)));
+  const [shelf] = useState(() => new BoardShelf({ client, connectionId }));
   const [initial] = useState(() => shelf.snapshot(scope));
   const [board, setBoard] = useState(initial.board);
   const [isShowingSaved, setIsShowingSaved] = useState(() => shelf.isShowingSaved(initial.board));
@@ -183,6 +53,7 @@ export function useSessionBoard(connectionId: string, client: HiveClient, scope:
   );
 
   useEffect(() => () => saver.flush(), [saver]);
+  useEffect(() => shelf.hold(scope), [shelf, scope]);
 
   const show = useCallback(
     (next: Board) => {
@@ -230,7 +101,7 @@ export function useSessionBoard(connectionId: string, client: HiveClient, scope:
       const settle = cursor === null ? withFirstPage : withPageAppended;
       markFetching(id, true);
       await settleLoad(
-        () => chatsPage(client, scope, statesOf(id), cursor, FINISHED_PAGE_LIMIT),
+        () => chatsPage(client, { scope, states: statesOf(id), cursor, limit: FINISHED_PAGE_LIMIT }),
         (current, page) => settle(current, id, page),
       );
       if (epoch === epochRef.current) markFetching(id, false);

@@ -3,8 +3,10 @@ import {
   ACTIVE_SECTION_IDS,
   FINISHED_PAGE_LIMIT,
   FINISHED_SECTION_IDS,
+  isKnownChat,
   sectionCount,
   withChatUpdate,
+  withExpanded,
   type Board,
   type Section,
   type SectionId,
@@ -60,6 +62,19 @@ export function savedBoard(board: Board): Board {
 
 export function withChanges(board: Board, chats: readonly Chat[]): Board {
   return chats.reduce(withChatUpdate, board);
+}
+
+export function withUpdateWhileAway(board: Board, chat: Chat): Board {
+  const updated = withChatUpdate(board, chat);
+  if (updated === board || isKnownChat(board, chat.id)) return updated;
+  return { ...updated, counts: board.counts };
+}
+
+export function withCountedSectionsExpanded(board: Board): Board {
+  return FINISHED_SECTION_IDS.filter((id) => sectionCount(board, id) > 0).reduce(
+    (expanded, id) => withExpanded(expanded, id, true),
+    board,
+  );
 }
 
 export function hasActiveSectionsInSync(board: Board): boolean {

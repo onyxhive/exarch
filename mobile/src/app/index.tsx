@@ -6,6 +6,7 @@ import { clientFor, useHive } from "@/hive/connections";
 import { savedHives } from "@/hive/savedHives";
 import { useMachineRefresh } from "@/hive/unsavedMachines";
 import { usePlace } from "@/hive/usePlace";
+import { usePreparedBoards } from "@/hive/usePreparedBoards";
 import { FirstRun } from "@/ui/home/FirstRun";
 import { MachineHome } from "@/ui/home/MachineHome";
 import { NameSheet } from "@/ui/home/NameSheet";
@@ -23,6 +24,7 @@ function Home() {
   const [newWorkspace, setNewWorkspace] = useState<NewWorkspace | null>(null);
   const newWorkspaceHive = savedHives().find((hive) => hive.id === newWorkspace?.hiveId);
   useMachineRefresh();
+  usePreparedBoards();
 
   if (!place || !connection) return <FirstRun />;
 

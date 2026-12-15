@@ -12,7 +12,7 @@ import {
 } from "@desktop/schedules";
 import { useHiveAction, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { NEW_SCHEDULE_ID, scheduleProblemOf, useSchedules } from "@/hive/schedules";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { Banner } from "@/ui/Banner";
 import { Button, IconButton } from "@/ui/Button";
 import { HiveGate } from "@/ui/HiveGate";

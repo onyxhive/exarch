@@ -4,7 +4,7 @@ import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Workspace } from "@desktop/types";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useSettledStatus } from "@/hive/useSettledStatus";
 import { withItemMoved } from "@/hive/workspaceOrder";
 import { HiveGate } from "@/ui/HiveGate";

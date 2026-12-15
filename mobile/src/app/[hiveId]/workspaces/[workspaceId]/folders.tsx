@@ -8,7 +8,7 @@ import type { Workspace } from "@desktop/types";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
 import { folderCrumbs, parentFolder } from "@/hive/folderCrumbs";
 import { useFolderListing, type Folder } from "@/hive/folders";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useHomeFolder } from "@/hive/useHomeFolder";
 import { useSettledStatus } from "@/hive/useSettledStatus";
 import { HiveGate } from "@/ui/HiveGate";

@@ -3,7 +3,7 @@ import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Project } from "@desktop/types";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { Banner } from "@/ui/Banner";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";

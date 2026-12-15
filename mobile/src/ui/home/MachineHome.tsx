@@ -4,7 +4,7 @@ import Animated, { Keyframe } from "react-native-reanimated";
 import { isRefused, type HiveStatus } from "@/hive/client";
 import type { HiveConnection } from "@/hive/connections";
 import { workspaceToShow, type OpenedWorkspace } from "@/hive/lastPlace";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { hideUndoNotice, useUndoNotice } from "@/hive/useChatDone";
 import { useSettledStatus } from "@/hive/useSettledStatus";
 import { HiveClientContext } from "@/ui/HiveClientContext";

@@ -22,7 +22,7 @@ import {
 import type { Workspace } from "@desktop/types";
 import { useHiveAction, useHiveQuery, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { NEW_SCHEDULE_ID, scheduleProblemOf, useResolvedOptions, useSchedules } from "@/hive/schedules";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";

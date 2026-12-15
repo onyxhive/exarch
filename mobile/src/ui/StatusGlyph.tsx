@@ -1,7 +1,8 @@
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 import Svg, { Path } from "react-native-svg";
 import type { TaskStatus } from "@desktop/types";
-import { QuietMark } from "./ExarchMark";
+import { AwakeContext } from "@/hive/AwakeContext";
+import { ExarchMark, QuietMark } from "./ExarchMark";
 import { colors } from "./theme";
 
 const GLYPH_SIZE = 24;
@@ -37,7 +38,8 @@ const GLYPHS: Record<Exclude<TaskStatus, "running">, ReactNode> = {
 };
 
 export function StatusGlyph({ status, size = GLYPH_SIZE }: { status: TaskStatus; size?: number }) {
-  if (status === "running") return <QuietMark width={size} />;
+  const isAwake = use(AwakeContext);
+  if (status === "running") return isAwake ? <QuietMark width={size} /> : <ExarchMark width={size} color={colors.mark} />;
   return (
     <Svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden>
       {GLYPHS[status]}

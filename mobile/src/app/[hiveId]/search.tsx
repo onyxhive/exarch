@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MAX_SEARCH_CHARS, snippetOf, type ChatSearchHit } from "@/hive/chatSearch";
 import { useChatSearch } from "@/hive/chatSearchHooks";
 import type { HiveConnection } from "@/hive/connections";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useSettledStatus } from "@/hive/useSettledStatus";
 import { HiveGate } from "@/ui/HiveGate";
 import { ChatRowContent } from "@/ui/home/ChatRow";

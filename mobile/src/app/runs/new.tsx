@@ -11,7 +11,7 @@ import { MIN_MACHINES, newGroup, type RunTarget } from "@/hive/fanOut";
 import { launchGroup, newGroupId } from "@/hive/fanOutGroups";
 import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useResolvedOptions } from "@/hive/schedules";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useSavedHives, type SavedHive } from "@/hive/savedHives";
 import { AgentOptionControls } from "@/ui/AgentOptionControls";
 import { Button } from "@/ui/Button";
