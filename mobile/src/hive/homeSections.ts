@@ -11,11 +11,33 @@ export interface HomeSection {
   readonly hasMore: boolean;
 }
 
+export interface HomeView {
+  readonly filter: SectionId | null;
+  readonly shownInFull: ReadonlySet<SectionId>;
+  readonly skips: ReadonlyMap<string, number>;
+  readonly openRequest: string | null;
+}
+
 export type HomeRow =
-  | { readonly kind: "section"; readonly key: string; readonly section: HomeSection }
-  | { readonly kind: "chat"; readonly key: string; readonly sectionId: SectionId; readonly chat: Chat };
+  | { readonly kind: "heading"; readonly key: string; readonly section: HomeSection; readonly canSkip: boolean }
+  | { readonly kind: "requests"; readonly key: string; readonly chats: readonly Chat[] }
+  | { readonly kind: "request"; readonly key: string; readonly chat: Chat; readonly isOpen: boolean }
+  | { readonly kind: "gap"; readonly key: string }
+  | { readonly kind: "chat"; readonly key: string; readonly sectionId: SectionId; readonly chat: Chat }
+  | { readonly kind: "more"; readonly key: string; readonly section: HomeSection }
+  | { readonly kind: "pending"; readonly key: string; readonly section: HomeSection };
+
+export const FIRST_REQUEST = "first";
+
+export const FULL_HOME: HomeView = {
+  filter: null,
+  shownInFull: new Set(),
+  skips: new Map(),
+  openRequest: FIRST_REQUEST,
+};
 
 const BLOCKED_STATES: readonly TaskStatus[] = ["permission", "question"];
+const ROW_LIMITS: Record<SectionId, number> = { waiting: 5, running: Infinity, failed: 3, done: 5 };
 
 export function isBlocked(chat: Chat): boolean {
   return BLOCKED_STATES.includes(chat.state);
@@ -41,12 +63,35 @@ export function homeSections(board: Board): HomeSection[] {
   return SECTION_IDS.map((id) => homeSection(board, id)).filter(({ count, chats }) => count > 0 || chats.length > 0);
 }
 
-export function homeRows(sections: readonly HomeSection[], filter: SectionId | null): HomeRow[] {
-  const shown = filter === null ? sections : sections.filter((section) => section.id === filter);
-  return shown.flatMap((section): HomeRow[] => [
-    { kind: "section", key: `section:${section.id}`, section },
-    ...(filter !== null || section.isExpanded ? section.chats : []).map(
-      (chat): HomeRow => ({ kind: "chat", key: chat.id, sectionId: section.id, chat }),
-    ),
-  ]);
+export function lastSkippedLast(blocked: readonly Chat[], skips: ReadonlyMap<string, number>): Chat[] {
+  return [...blocked].sort((first, second) => (skips.get(first.id) ?? 0) - (skips.get(second.id) ?? 0));
+}
+
+function requestRows(blocked: readonly Chat[], view: HomeView): HomeRow[] {
+  if (blocked.length === 0) return [];
+  if (view.filter === null) return [{ kind: "requests", key: "requests", chats: blocked }];
+  const openId = view.openRequest === FIRST_REQUEST ? blocked[0].id : view.openRequest;
+  return blocked.map((chat) => ({ kind: "request", key: `request:${chat.id}`, chat, isOpen: chat.id === openId }));
+}
+
+function sectionRows(section: HomeSection, view: HomeView): HomeRow[] {
+  const blocked = lastSkippedLast(section.chats.filter(isBlocked), view.skips);
+  const others = section.chats.filter((chat) => !isBlocked(chat));
+  const isFull = view.filter !== null || view.shownInFull.has(section.id);
+  const shown = isFull ? others : others.slice(0, ROW_LIMITS[section.id]);
+  const isCut = !isFull && (others.length > shown.length || section.hasMore);
+  const rows: HomeRow[] = requestRows(blocked, view);
+  if (blocked.length > 0 && shown.length > 0) rows.push({ kind: "gap", key: "gap" });
+  rows.push(
+    ...shown.map((chat): HomeRow => ({ kind: "chat", key: chat.id, sectionId: section.id, chat })),
+  );
+  if (isCut) rows.push({ kind: "more", key: `more:${section.id}`, section });
+  if (section.chats.length === 0) rows.push({ kind: "pending", key: `pending:${section.id}`, section });
+  if (view.filter !== null) return rows;
+  return [{ kind: "heading", key: `heading:${section.id}`, section, canSkip: blocked.length > 1 }, ...rows];
+}
+
+export function homeRows(sections: readonly HomeSection[], view: HomeView): HomeRow[] {
+  const shown = view.filter === null ? sections : sections.filter((section) => section.id === view.filter);
+  return shown.flatMap((section) => sectionRows(section, view));
 }

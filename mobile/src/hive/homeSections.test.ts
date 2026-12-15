@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Chat, TaskStatus } from "@desktop/types";
-import { emptyBoard, EVERYWHERE, withChatUpdate, withExpanded, withSectionLoaded, type Board } from "./board.ts";
-import { homeRows, homeSections } from "./homeSections.ts";
+import { emptyBoard, EVERYWHERE, withChatUpdate, withCounts, withSectionLoaded, type Board } from "./board.ts";
+import { FULL_HOME, homeRows, homeSections, type HomeView } from "./homeSections.ts";
 
 function chat(id: string, state: TaskStatus, at: number): Chat {
   return { id, state, title: id, workspaceId: "w", projectId: "p", lastUserMessageAt: at, updatedAt: at } as Chat;
@@ -41,19 +41,63 @@ test("sections without chats are left out", () => {
   );
 });
 
-test("a collapsed section shows only its header until it is opened", () => {
-  const keys = (board: Board) => homeRows(homeSections(board), null).map((row) => row.key);
-  assert.deepEqual(keys(BOARD).slice(-2), ["works", "section:done"]);
-  assert.deepEqual(keys(withExpanded(BOARD, "done", true)).slice(-2), ["section:done", "closed"]);
+function keysOf(board: Board, view: Partial<HomeView> = {}): string[] {
+  return homeRows(homeSections(board), { ...FULL_HOME, ...view }).map((row) => row.key);
+}
+
+function finished(count: number): Chat[] {
+  return Array.from({ length: count }, (_, index) => chat(`r${index}`, "review", 100 - index));
+}
+
+test("blocked chats are one stack above the finished ones", () => {
+  assert.deepEqual(keysOf(BOARD), [
+    "heading:waiting",
+    "requests",
+    "gap",
+    "finished",
+    "heading:running",
+    "works",
+    "heading:done",
+    "closed",
+  ]);
 });
 
-test("a filter keeps one section and opens it", () => {
-  assert.deepEqual(
-    homeRows(homeSections(BOARD), "running").map((row) => row.key),
-    ["section:running", "works"],
-  );
-  assert.deepEqual(
-    homeRows(homeSections(BOARD), "done").map((row) => row.key),
-    ["section:done", "closed"],
-  );
+test("a skipped request moves behind the others", () => {
+  const rows = homeRows(homeSections(BOARD), { ...FULL_HOME, skips: new Map([["needs-ok", 1]]) });
+  const stack = rows.find((row) => row.kind === "requests");
+  assert.deepEqual(stack?.kind === "requests" && stack.chats.map((entry) => entry.id), ["asks", "needs-ok"]);
+  const heading = rows[0];
+  assert.equal(heading.kind === "heading" && heading.canSkip, true);
+});
+
+test("a long section is cut until it is shown in full", () => {
+  const board = boardWith(finished(7));
+  assert.deepEqual(keysOf(board).slice(-2), ["r4", "more:waiting"]);
+  assert.deepEqual(keysOf(board, { shownInFull: new Set(["waiting"] as const) }).slice(-2), ["r5", "r6"]);
+});
+
+test("a section with more pages on the machine offers the rest", () => {
+  const board = withSectionLoaded(BOARD, "done", { chats: [chat("closed", "done", 1)], nextCursor: "next" });
+  assert.equal(keysOf(board).at(-1), "more:done");
+  assert.equal(keysOf(board, { filter: "done" }).at(-1), "closed");
+});
+
+test("a counted section without loaded chats shows that it is pending", () => {
+  const board = withCounts(emptyBoard(EVERYWHERE), { permission: 0, question: 0, review: 0, running: 0, failed: 2, done: 0 });
+  assert.deepEqual(keysOf(board), ["heading:failed", "pending:failed"]);
+});
+
+test("a filter keeps one section in full without its heading", () => {
+  assert.deepEqual(keysOf(BOARD, { filter: "running" }), ["works"]);
+  assert.deepEqual(keysOf(boardWith(finished(7)), { filter: "waiting" }).length, 7);
+});
+
+test("filtered requests become a list with one open card", () => {
+  const openIn = (openRequest: string | null) =>
+    homeRows(homeSections(BOARD), { ...FULL_HOME, filter: "waiting", openRequest })
+      .filter((row) => row.kind === "request" && row.isOpen)
+      .map((row) => row.key);
+  assert.deepEqual(openIn("first"), ["request:needs-ok"]);
+  assert.deepEqual(openIn("asks"), ["request:asks"]);
+  assert.deepEqual(openIn(null), []);
 });

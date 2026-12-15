@@ -10,6 +10,9 @@ export interface PendingRequest {
   readonly count: number;
 }
 
+const MAX_READABLE_CHARS = 360;
+const MAX_READABLE_LINES = 8;
+
 const REQUEST_EVENT_KINDS: readonly string[] = [
   "permissionRequested",
   "permissionCancelled",
@@ -37,4 +40,8 @@ export function pendingRequestIn(items: readonly FeedItem[]): PendingRequest | n
     return { item, text, isCommand: false, reason: "", count: requests.length };
   }
   return { item, text: item.target, isCommand: item.isShell, reason: item.reason, count: requests.length };
+}
+
+export function isTooLongToJudge(text: string): boolean {
+  return text.length > MAX_READABLE_CHARS || text.split("\n").length > MAX_READABLE_LINES;
 }
