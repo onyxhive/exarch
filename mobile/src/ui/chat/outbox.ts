@@ -35,8 +35,10 @@ export function deliveryOf(sent: readonly Outgoing[], items: readonly FeedItem[]
   return { waiting, rowKeys };
 }
 
-export function withFailure(sent: readonly Outgoing[], id: string): Outgoing[] {
-  return sent.map((outgoing) => (outgoing.id === id ? { ...outgoing, isFailed: true } : outgoing));
+export function withUnsent(posted: readonly Outgoing[], unsent: readonly Outgoing[]): Outgoing[] {
+  const unsentById = new Map(unsent.map((outgoing) => [outgoing.id, outgoing]));
+  const current = posted.map((outgoing) => unsentById.get(outgoing.id) ?? outgoing);
+  return [...unsent.filter((outgoing) => !current.includes(outgoing)), ...current];
 }
 
 export function withoutOutgoing(sent: readonly Outgoing[], id: string): Outgoing[] {

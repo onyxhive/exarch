@@ -1,30 +1,41 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { FeedItem, ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "@/hive/client";
 import { cacheKeyOf } from "@/hive/connections";
-import { deliveryOf, withFailure, withoutOutgoing, type Outgoing } from "./outbox";
+import { forgetCached, readCached, writeCached } from "@/hive/deviceCache";
+import { deliveryOf, withoutOutgoing, withUnsent, type Outgoing } from "./outbox";
+import { isSavedMessageList, UnsentShelf } from "./unsentShelf";
 
 type Send = (text: string, images: readonly ImageAttachment[]) => Promise<void>;
 
-const unsentByChat = new Map<string, readonly Outgoing[]>();
+const NOTHING_POSTED: readonly Outgoing[] = [];
+const launchedAt = Date.now();
 let sentCount = 0;
+
+const shelf = new UnsentShelf({
+  read: (key) => readCached(key, isSavedMessageList),
+  write: (key, messages) => writeCached(key, JSON.stringify(messages)),
+  forget: forgetCached,
+});
 
 function nextId(): string {
   sentCount += 1;
-  return `out:${sentCount}`;
+  return `out:${launchedAt}:${sentCount}`;
 }
 
 export function outboxKey(client: HiveClient, chatId: string): string {
-  return `${cacheKeyOf(client)}:${chatId}`;
+  return `${cacheKeyOf(client)}:unsent:${chatId}`;
 }
 
 export function keepUnsent(key: string, text: string, images: readonly ImageAttachment[]): void {
-  unsentByChat.set(key, [{ id: nextId(), text, images, isFailed: true, knownIds: new Set() }]);
+  shelf.keep(key, { id: nextId(), text, images, isFailed: true, knownIds: new Set() });
 }
 
 export function useOutbox(key: string, items: readonly FeedItem[], send: Send) {
-  const [sent, setSent] = useState<readonly Outgoing[]>(() => unsentByChat.get(key) ?? []);
+  const [posted, setPosted] = useState(NOTHING_POSTED);
+  const unsent = useSyncExternalStore(shelf.subscribe, () => shelf.messagesIn(key));
   const latestItems = useRef(items);
+  const sent = useMemo(() => withUnsent(posted, unsent), [posted, unsent]);
   const delivery = useMemo(() => deliveryOf(sent, items), [sent, items]);
   const { waiting } = delivery;
 
@@ -33,31 +44,36 @@ export function useOutbox(key: string, items: readonly FeedItem[], send: Send) {
   }, [items]);
 
   useEffect(() => {
-    const failed = waiting.filter((outgoing) => outgoing.isFailed);
-    if (failed.length > 0) unsentByChat.set(key, failed);
-    else unsentByChat.delete(key);
-  }, [key, waiting]);
+    const delivered = unsent.filter((outgoing) => !waiting.includes(outgoing));
+    delivered.forEach(({ id }) => shelf.discard(key, id));
+  }, [key, unsent, waiting]);
 
   const post = useCallback(
     (text: string, images: readonly ImageAttachment[]) => {
-      const id = nextId();
       const knownIds = new Set(latestItems.current.map((item) => item.id));
-      setSent((current) => [...current, { id, text, images, isFailed: false, knownIds }]);
-      send(text, images).catch(() => setSent((current) => withFailure(current, id)));
+      const outgoing: Outgoing = { id: nextId(), text, images, isFailed: false, knownIds };
+      setPosted((current) => [...current, outgoing]);
+      send(text, images).catch(() => shelf.keep(key, outgoing));
     },
-    [send],
+    [key, send],
   );
 
-  const discard = useCallback((id: string) => setSent((current) => withoutOutgoing(current, id)), []);
+  const discard = useCallback(
+    (id: string) => {
+      setPosted((current) => withoutOutgoing(current, id));
+      shelf.discard(key, id);
+    },
+    [key],
+  );
 
   const retry = useCallback(
     (id: string) => {
-      const failed = sent.find((outgoing) => outgoing.id === id);
+      const failed = shelf.messagesIn(key).find((outgoing) => outgoing.id === id);
       if (!failed) return;
       discard(id);
       post(failed.text, failed.images);
     },
-    [sent, discard, post],
+    [key, discard, post],
   );
 
   return { delivery, post, retry, discard };
