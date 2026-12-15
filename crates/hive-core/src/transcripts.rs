@@ -250,7 +250,7 @@ mod tests {
     const SESSION: &str = "ef40303a-7b7d-4e3e-b1ec-5bb732289b8a";
 
     fn scratch_home(name: &str) -> PathBuf {
-        let home = std::env::temp_dir().join(format!("onyx-hive-{name}-{}", uuid::Uuid::new_v4()));
+        let home = std::env::temp_dir().join(format!("exarch-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&home).unwrap();
         home
     }

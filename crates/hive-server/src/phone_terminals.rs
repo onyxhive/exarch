@@ -487,9 +487,9 @@ mod tests {
 
         let opened = open(&mut owner, &served, "1").await;
         let terminal_id = opened["data"]["terminalId"].clone();
-        let write = json!({"terminalId": terminal_id, "data": "echo onyx-$((6*7))\n"});
+        let write = json!({"terminalId": terminal_id, "data": "echo exarch-$((6*7))\n"});
         assert_eq!(call(&mut owner, "2", TERMINAL_WRITE, write.clone()).await["ok"], true);
-        output_until(&mut owner, &terminal_id, "onyx-42").await;
+        output_until(&mut owner, &terminal_id, "exarch-42").await;
 
         let resize = json!({"terminalId": terminal_id, "cols": 100, "rows": 30});
         let wrong_key = json!({"terminalId": terminal_id, "reattachKey": "0".repeat(64)});

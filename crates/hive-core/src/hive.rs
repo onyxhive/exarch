@@ -169,7 +169,7 @@ mod tests {
 
     #[test]
     fn only_the_owner_settles_turns_left_running_while_one_shot_commands_leave_them_live() {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-open-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-open-{}", new_id()));
         let owner = Hive::open(&folder).unwrap();
         running_chat(&owner);
         let one_shot = Hive::open_shared(&folder).unwrap();

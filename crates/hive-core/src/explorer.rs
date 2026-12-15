@@ -215,7 +215,7 @@ mod tests {
     use super::*;
 
     fn scratch_folder(name: &str) -> PathBuf {
-        let root = std::env::temp_dir().join(format!("onyx-hive-explorer-{name}-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("exarch-explorer-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         root
     }

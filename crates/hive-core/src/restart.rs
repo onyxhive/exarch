@@ -71,7 +71,7 @@ mod tests {
     use super::*;
 
     fn scratch_hive() -> Hive {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-restart-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-restart-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         Hive::in_memory(&folder).unwrap()
     }

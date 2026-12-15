@@ -128,7 +128,7 @@ mod tests {
     }
 
     fn scratch_worktrees_root() -> PathBuf {
-        std::env::temp_dir().join(format!("onyx-hive-worktrees-{}", uuid::Uuid::new_v4()))
+        std::env::temp_dir().join(format!("exarch-worktrees-{}", uuid::Uuid::new_v4()))
     }
 
     fn committed_repo(name: &str) -> Option<(PathBuf, Git)> {
@@ -165,21 +165,21 @@ mod tests {
 
     #[test]
     fn names_worktree_folders_like_their_branch_and_hashes_long_ones() {
-        assert_eq!(folder_name("onyx/fix-the-sort"), "onyx-fix-the-sort");
-        let long = folder_name("onyx/a-really-long-title-that-keeps-going-forever");
+        assert_eq!(folder_name("exarch/fix-the-sort"), "exarch-fix-the-sort");
+        let long = folder_name("exarch/a-really-long-title-that-keeps-going-forever");
         assert_eq!(long.len(), HASHED_FOLDER_PREFIX_LENGTH + 1 + 16);
-        assert!(long.starts_with("onyx-a-really-long-titl-"));
+        assert!(long.starts_with("exarch-a-really-long-ti-"));
         let root = Path::new("/data/worktrees");
-        let path = worktree_path(root, Path::new("/code/harbor-api"), "onyx/fix").unwrap();
-        assert_eq!(path, Path::new("/data/worktrees/harbor-api/onyx-fix"));
+        let path = worktree_path(root, Path::new("/code/harbor-api"), "exarch/fix").unwrap();
+        assert_eq!(path, Path::new("/data/worktrees/harbor-api/exarch-fix"));
     }
 
     #[test]
     fn manages_only_repository_and_branch_folders_under_the_root() {
         let root = Path::new("/data/worktrees");
-        assert!(is_managed(root, Path::new("/data/worktrees/harbor/onyx-fix")));
+        assert!(is_managed(root, Path::new("/data/worktrees/harbor/exarch-fix")));
         assert!(!is_managed(root, Path::new("/data/worktrees/harbor")));
-        assert!(!is_managed(root, Path::new("/data/worktrees/harbor/onyx-fix/src")));
+        assert!(!is_managed(root, Path::new("/data/worktrees/harbor/exarch-fix/src")));
         assert!(!is_managed(root, Path::new("/data/worktrees/../code/harbor")));
         assert!(!is_managed(root, Path::new("/code/harbor-api")));
     }
@@ -191,9 +191,9 @@ mod tests {
         let before = observe(&root, &git);
         let worktrees = scratch_worktrees_root();
         let created = create(&root, &worktrees, &request("Fix the sort")).unwrap();
-        assert_eq!(created.branch, "onyx/fix-the-sort");
+        assert_eq!(created.branch, "exarch/fix-the-sort");
         assert!(created.path.starts_with(&worktrees) && created.path.join("a.txt").is_file());
-        assert_eq!(git::current_branch(&Git::at(&created.path)).unwrap().as_deref(), Some("onyx/fix-the-sort"));
+        assert_eq!(git::current_branch(&Git::at(&created.path)).unwrap().as_deref(), Some("exarch/fix-the-sort"));
         assert_eq!(std::fs::read_to_string(created.path.join("a.txt")).unwrap(), "one\n");
         assert_unchanged(&before, &root, &git);
         let upstream = Git::at(&created.path).run(&["rev-parse", "@{upstream}"], git::READ_LIMITS).unwrap();
@@ -213,7 +213,7 @@ mod tests {
         assert!(git::status(&tree).unwrap().files.is_empty());
         assert_unchanged(&before, &root, &git);
         assert!(!root.join("limits.txt").exists());
-        let on_branch = git.output(&["log", "-1", "--format=%s", "onyx/add-limits"]).unwrap();
+        let on_branch = git.output(&["log", "-1", "--format=%s", "exarch/add-limits"]).unwrap();
         assert_eq!(on_branch.trim(), "add limits");
     }
 
@@ -225,7 +225,7 @@ mod tests {
         let created = create(&root, &worktrees, &request("Tidy")).unwrap();
         remove(&root, &worktrees, &created.path).unwrap();
         assert!(!created.path.exists());
-        assert!(git.succeeds(&["show-ref", "--verify", "--quiet", "refs/heads/onyx/tidy"]).unwrap());
+        assert!(git.succeeds(&["show-ref", "--verify", "--quiet", "refs/heads/exarch/tidy"]).unwrap());
         assert!(!git.output(&["worktree", "list"]).unwrap().contains(&*created.path.to_string_lossy()));
         assert_unchanged(&before, &root, &git);
         remove(&root, &worktrees, &created.path).unwrap();

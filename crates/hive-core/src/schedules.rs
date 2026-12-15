@@ -525,7 +525,7 @@ mod tests {
     }
 
     fn scratch() -> Scratch {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-schedules-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-schedules-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         let hive = Hive::in_memory(&folder).unwrap();
         let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();

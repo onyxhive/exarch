@@ -719,12 +719,12 @@ mod tests {
     fn stores_and_lists_the_branch_a_chat_runs_on() {
         let db = Db::open_in_memory().unwrap();
         let connection = db.connection();
-        let checkout = ChatCheckout { branch: Some("onyx/fix-the-sort".into()), worktree_path: None };
+        let checkout = ChatCheckout { branch: Some("exarch/fix-the-sort".into()), worktree_path: None };
         let created = insert_chat(&connection, draft(project_id(&connection)), checkout).unwrap();
-        assert_eq!(chat(&connection, &created.id).unwrap().branch.as_deref(), Some("onyx/fix-the-sort"));
+        assert_eq!(chat(&connection, &created.id).unwrap().branch.as_deref(), Some("exarch/fix-the-sort"));
         let listed = with_pull_request(&GitHub::default(), created);
         let wire = serde_json::to_value(&listed).unwrap();
-        assert_eq!(wire["branch"], "onyx/fix-the-sort");
+        assert_eq!(wire["branch"], "exarch/fix-the-sort");
         assert!(wire["pr"].is_null());
     }
 
@@ -735,10 +735,10 @@ mod tests {
         let project = project_id(&connection);
         let on_main = ChatCheckout { branch: Some("main".into()), worktree_path: None };
         let local = insert_chat(&connection, draft(project.clone()), on_main).unwrap();
-        let worktree = std::env::temp_dir().join(format!("onyx-hive-open-chat-{}", new_id()));
+        let worktree = std::env::temp_dir().join(format!("exarch-open-chat-{}", new_id()));
         std::fs::create_dir_all(&worktree).unwrap();
         let isolated = ChatCheckout {
-            branch: Some("onyx/x".into()),
+            branch: Some("exarch/x".into()),
             worktree_path: Some(worktree.to_string_lossy().into_owned()),
         };
         insert_chat(&connection, draft(project.clone()), isolated).unwrap();
@@ -768,10 +768,10 @@ mod tests {
     fn runs_a_chat_in_its_worktree_and_reports_it_once_removed() {
         let db = Db::open_in_memory().unwrap();
         let connection = db.connection();
-        let worktree = std::env::temp_dir().join(format!("onyx-hive-chat-root-{}", new_id()));
+        let worktree = std::env::temp_dir().join(format!("exarch-chat-root-{}", new_id()));
         std::fs::create_dir_all(&worktree).unwrap();
         let checkout = ChatCheckout {
-            branch: Some("onyx/x".into()),
+            branch: Some("exarch/x".into()),
             worktree_path: Some(worktree.to_string_lossy().into_owned()),
         };
         let created = insert_chat(&connection, draft(project_id(&connection)), checkout).unwrap();
@@ -800,7 +800,7 @@ mod tests {
         assert_eq!(worktree_request(&connection, "Fix").unwrap(), None);
         crate::settings::store_setting(&connection, WORK_IN_WORKTREES_SETTING, "true").unwrap();
         let defaults = worktree_request(&connection, "Fix").unwrap().unwrap();
-        assert_eq!((defaults.branch_prefix.as_str(), defaults.starts_from_remote), ("onyx/", false));
+        assert_eq!((defaults.branch_prefix.as_str(), defaults.starts_from_remote), ("exarch/", false));
         crate::settings::store_setting(&connection, BRANCH_PREFIX_SETTING, "julius").unwrap();
         crate::settings::store_setting(&connection, START_FROM_REMOTE_SETTING, "true").unwrap();
         let custom = worktree_request(&connection, "Fix").unwrap().unwrap();

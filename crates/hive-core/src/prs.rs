@@ -639,7 +639,7 @@ mod tests {
     const EXECUTABLE_MODE: u32 = 0o755;
 
     fn fake_gh_running(name: &str, script: &str) -> Gh {
-        let folder = std::env::temp_dir().join(format!("onyx-fake-gh-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("exarch-fake-gh-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let executable = folder.join("gh");
         std::fs::write(&executable, script).unwrap();
@@ -686,7 +686,7 @@ mod tests {
         let listed: Vec<PullRequest> = parsed(LIST).unwrap();
         assert_eq!(listed.len(), 2);
         let first = &listed[0];
-        assert_eq!((first.number, first.head_ref_name.as_str()), (42, "onyx/fix-the-sort"));
+        assert_eq!((first.number, first.head_ref_name.as_str()), (42, "exarch/fix-the-sort"));
         assert_eq!(first.author.login, "mhmd-zbib");
         assert_eq!(first.review_decision.as_deref(), Some("REVIEW_REQUIRED"));
         assert_eq!(first.checks, ChecksSummary { total: 4, passed: 2, failed: 1, pending: 1 });
@@ -712,7 +712,7 @@ mod tests {
         assert_eq!(detail.reviews[0].state, "APPROVED");
         assert_eq!(detail.mergeable, "MERGEABLE");
         let wire = serde_json::to_value(&detail).unwrap();
-        assert_eq!(wire["headRefName"], "onyx/fix-the-sort");
+        assert_eq!(wire["headRefName"], "exarch/fix-the-sort");
         assert_eq!(wire["checks"]["total"], 0);
         assert!(wire.get("statusCheckRollup").is_none());
     }
@@ -761,14 +761,14 @@ mod tests {
     #[test]
     fn caches_lists_per_project_and_finds_a_branch_pr() {
         let github = GitHub::default();
-        assert!(github.chat_pull_request("p1", "onyx/fix-the-sort").is_none());
+        assert!(github.chat_pull_request("p1", "exarch/fix-the-sort").is_none());
         github.remember_list(everyones_prs("p1"), parsed(LIST).unwrap());
-        let found = github.chat_pull_request("p1", "onyx/fix-the-sort").unwrap();
+        let found = github.chat_pull_request("p1", "exarch/fix-the-sort").unwrap();
         assert_eq!((found.number, found.checks.failed), (42, 1));
         assert!(github.fresh_list(&("p1".into(), PrState::Open, PrAuthorFilter::Everyone)).is_none());
         assert!(github.fresh_list(&("p1".into(), PrState::All, PrAuthorFilter::Mine)).is_none());
         github.forget_project("p1");
-        assert!(github.chat_pull_request("p1", "onyx/fix-the-sort").is_none());
+        assert!(github.chat_pull_request("p1", "exarch/fix-the-sort").is_none());
     }
 
     #[test]
@@ -786,9 +786,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "calls gh against a real repository named by ONYX_LIVE_REPO"]
+    #[ignore = "calls gh against a real repository named by EXARCH_LIVE_REPO"]
     fn live_lists_pull_requests_of_a_real_repository() {
-        let Ok(root) = std::env::var("ONYX_LIVE_REPO") else { return };
+        let Ok(root) = std::env::var("EXARCH_LIVE_REPO") else { return };
         let gh = GitHub::default().gh(Path::new(&root)).unwrap();
         for state in [PrState::Open, PrState::All] {
             match gh.list(state, PrAuthorFilter::Everyone) {

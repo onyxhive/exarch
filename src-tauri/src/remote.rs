@@ -174,7 +174,7 @@ mod tests {
 
     #[test]
     fn stays_off_and_hides_the_token_until_turned_on() {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-remote-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-remote-{}", uuid::Uuid::new_v4()));
         let hive = Hive::open(&folder).unwrap();
         let remote = RemoteAccess::default();
         remote.start_if_enabled(&hive);

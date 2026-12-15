@@ -326,8 +326,8 @@ mod tests {
         let (sink, receiver) = collecting();
         let terminal_id = terminals.open(cat_launch(), sink).unwrap();
         terminals.resize(&terminal_id, GridSize { cols: 120, rows: 40 }).unwrap();
-        terminals.write(&terminal_id, "hello onyx\n").unwrap();
-        assert!(output_until(&receiver, "hello onyx").contains("hello onyx"));
+        terminals.write(&terminal_id, "hello exarch\n").unwrap();
+        assert!(output_until(&receiver, "hello exarch").contains("hello exarch"));
         terminals.close(&terminal_id).unwrap();
         assert_eq!(exit_of(&receiver).map(|exited| exited.terminal_id), Some(terminal_id.clone()));
         assert!(terminals.write(&terminal_id, "late\n").is_err());
@@ -349,7 +349,7 @@ mod tests {
     #[test]
     fn opens_only_in_an_existing_folder() {
         assert!(existing_folder(std::env::temp_dir()).is_ok());
-        assert!(existing_folder(std::env::temp_dir().join("onyx-hive-missing-terminal-folder")).is_err());
+        assert!(existing_folder(std::env::temp_dir().join("exarch-missing-terminal-folder")).is_err());
         assert!(existing_folder(PathBuf::from("/etc/hosts")).is_err());
     }
 

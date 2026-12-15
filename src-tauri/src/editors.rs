@@ -130,7 +130,7 @@ mod tests {
 
     #[test]
     fn finds_only_allowlisted_apps_in_the_searched_folders() {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-apps-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-apps-{}", uuid::Uuid::new_v4()));
         for bundle in ["Zed.app", "PyCharm CE.app", "Malware.app"] {
             std::fs::create_dir_all(folder.join(bundle)).unwrap();
         }

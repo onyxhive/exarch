@@ -84,7 +84,7 @@ mod tests {
     use super::*;
 
     fn scratch_folder() -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-folders-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-folders-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::canonicalize(folder).unwrap()
     }

@@ -1,7 +1,7 @@
 [package]
 name = "hive-core"
 version = "0.10.0"
-description = "Onyx Hive agent runtime, storage and project logic without any desktop shell"
+description = "Exarch agent runtime, storage and project logic without any desktop shell"
 edition = "2024"
 
 [dependencies]

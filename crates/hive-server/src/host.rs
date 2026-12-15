@@ -24,7 +24,7 @@ const SELF_STATUS_ARGS: [&str; 3] = ["status", "--json", "--peers=false"];
 const TAILSCALE_MISSING: &str =
     "Tailscale is not installed or not connected. Start Tailscale, or pass an explicit bind address";
 const HOSTNAME_PROGRAM: &str = "hostname";
-const UNNAMED_MACHINE: &str = "Onyx Hive";
+const UNNAMED_MACHINE: &str = "Exarch";
 
 fn first_line_of(command: &mut Command) -> Option<String> {
     let output = subprocess::run(command, QUICK_LIMITS).ok().filter(|output| output.is_success)?;

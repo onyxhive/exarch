@@ -192,7 +192,7 @@ mod tests {
     use crate::voice_audio::tests::hello_hive_clip;
 
     fn scratch_hive() -> Hive {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-voice-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-voice-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         Hive::in_memory(&folder).unwrap()
     }
@@ -241,7 +241,7 @@ mod tests {
     #[test]
     #[ignore = "downloads the base whisper model (148 MB) and runs it"]
     fn transcribes_the_spoken_fixture_with_the_downloaded_model() {
-        let folder = std::env::temp_dir().join("onyx-hive-voice-live");
+        let folder = std::env::temp_dir().join("exarch-voice-live");
         std::fs::create_dir_all(&folder).unwrap();
         let hive = Hive::in_memory(&folder).unwrap();
         let preparing = Instant::now();

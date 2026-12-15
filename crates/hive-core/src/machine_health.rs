@@ -261,7 +261,7 @@ mod tests {
     fn puts_each_path_on_its_deepest_mount_and_merges_shared_volumes() {
         let mounts = [mount("/", 100), mount("/home", 200), mount("/home/me/big", 300)];
         let paths = [
-            (PathBuf::from("/home/me/.local/share/onyx-hive"), VolumeRole::Data),
+            (PathBuf::from("/home/me/.local/share/exarch-hive"), VolumeRole::Data),
             (PathBuf::from("/home/me/code/api"), VolumeRole::Projects),
             (PathBuf::from("/home/me/big/repo"), VolumeRole::Projects),
             (PathBuf::from("/home/me/bigger"), VolumeRole::Projects),
@@ -303,7 +303,7 @@ mod tests {
 
     #[test]
     fn reports_this_hive_without_agents_running() {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-health-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-health-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         let hive = Hive::in_memory(&folder).unwrap();
         let (cpu_percent, memory) = hive.health_probe().cpu_and_memory();

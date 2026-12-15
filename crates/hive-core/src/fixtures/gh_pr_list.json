@@ -2,7 +2,7 @@
   {
     "author": {"id": "U_1", "is_bot": false, "login": "mhmd-zbib", "name": "Mohammad"},
     "baseRefName": "main",
-    "headRefName": "onyx/fix-the-sort",
+    "headRefName": "exarch/fix-the-sort",
     "isDraft": false,
     "number": 42,
     "reviewDecision": "REVIEW_REQUIRED",

@@ -378,7 +378,7 @@ mod tests {
         }
         assert!(changes(&connection, 200, None).chats.is_empty());
         update_title(&connection, "renamed", "A better name").unwrap();
-        update_branch(&connection, "rebranched", Some("onyx/new")).unwrap();
+        update_branch(&connection, "rebranched", Some("exarch/new")).unwrap();
         let options = ChatOptions {
             command: AgentCommand::Claude,
             model: "opus".into(),

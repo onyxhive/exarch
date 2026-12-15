@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn accepts_branch_prefixes_that_make_valid_branch_names() {
-        for prefix in ["", "onyx/", "julius", "team/feature-", "v1.2_"] {
+        for prefix in ["", "exarch/", "julius", "team/feature-", "v1.2_"] {
             assert!(is_valid_branch_prefix(prefix), "{prefix} should be accepted");
         }
         for prefix in ["-x", "/x", ".x", "a..b", "a//b", "a b", "a~b", "a:b", &"x".repeat(33)] {

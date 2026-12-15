@@ -200,7 +200,7 @@ mod tests {
     use super::*;
 
     fn scratch_hive() -> (Hive, String, std::path::PathBuf) {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-presets-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-presets-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         let hive = Hive::in_memory(&folder).unwrap();
         let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();

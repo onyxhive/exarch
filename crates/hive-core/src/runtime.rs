@@ -1200,7 +1200,7 @@ mod tests {
     type ChatEvents = Arc<Mutex<Vec<serde_json::Value>>>;
 
     fn scratch_hive() -> (Hive, std::path::PathBuf) {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-runtime-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-runtime-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         (Hive::in_memory(&folder).unwrap(), folder)
     }
@@ -1366,7 +1366,7 @@ mod live_tests {
     }
 
     fn scratch_dir() -> std::path::PathBuf {
-        let root = std::env::var("ONYX_LIVE_DIR").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
+        let root = std::env::var("EXARCH_LIVE_DIR").unwrap_or_else(|_| std::env::temp_dir().display().to_string());
         let dir = Path::new(&root).join(format!("live-{}", new_id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir

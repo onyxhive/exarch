@@ -23,8 +23,8 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 const INVALID_URL: &str = "the notification server URL must start with http:// or https://";
 const TITLE_SEPARATOR: &str = " · ";
-const CHAT_LINK: &str = "onyxhive://open";
-const TEST_TITLE: &str = "Onyx Hive";
+const CHAT_LINK: &str = "exarch://open";
+const TEST_TITLE: &str = "Exarch";
 const TEST_BODY: &str = "Phone notifications work";
 const TEST_TAG: &str = "bell";
 const APPROVE_LABEL: &str = "Approve";
@@ -452,7 +452,7 @@ mod tests {
     use crate::settings::store_setting;
     use crate::workspaces::{ensure_default_workspace, workspaces};
 
-    const URL: &str = "http://onyx.example.ts.net:2586/hive";
+    const URL: &str = "http://exarch.example.ts.net:2586/hive";
     const APPROVAL_URL: &str = "http://100.64.0.1:7878/phone-approval";
     const RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
 
@@ -547,7 +547,7 @@ mod tests {
                 body: "Needs your approval: Bash".into(),
                 tag: "warning",
                 priority: "high",
-                click: Some("onyxhive://open?host=mac.ts.net&chat=chat-1".into()),
+                click: Some("exarch://open?host=mac.ts.net&chat=chat-1".into()),
                 buttons: None,
             }
         );
@@ -566,12 +566,12 @@ mod tests {
             body: String::new(),
             tag: "x",
             priority: "default",
-            click: Some("onyxhive://open?host=h&chat=c".into()),
+            click: Some("exarch://open?host=h&chat=c".into()),
             buttons: None,
         };
         let headers = notification.headers();
         assert_eq!(headers[0], ("Title", format!("=?UTF-8?B?{}?=", STANDARD.encode("Work · Fix"))));
-        assert_eq!(headers[3], ("Click", "onyxhive://open?host=h&chat=c".into()));
+        assert_eq!(headers[3], ("Click", "exarch://open?host=h&chat=c".into()));
         assert_eq!(header_safe("Plain title"), "Plain title");
         assert!(header_safe("line\nbreak").starts_with("=?UTF-8?B?"));
     }
@@ -618,7 +618,7 @@ mod tests {
         );
         let headers = notification.headers();
         assert!(headers.contains(&("Actions", expected)));
-        assert!(headers.contains(&("Click", "onyxhive://open?host=mac.example.ts.net&chat=chat-1".into())));
+        assert!(headers.contains(&("Click", "exarch://open?host=mac.example.ts.net&chat=chat-1".into())));
         let decided = notifier.redeem_approval(tokens.approve.as_str()).unwrap();
         assert_eq!((decided.chat_id.as_str(), decided.request_id.as_str()), ("chat-1", "r1"));
         assert!(notifier.redeem_approval(tokens.deny.as_str()).is_err());
@@ -707,7 +707,7 @@ mod tests {
 
     #[test]
     fn rejects_a_server_url_that_is_not_http() {
-        assert!(NtfyTarget::new("onyx:2586/hive", "t").is_err());
+        assert!(NtfyTarget::new("exarch:2586/hive", "t").is_err());
         assert_eq!(NtfyTarget::new(" https://ntfy.sh/x ", " t ").unwrap().authorization().as_deref(), Some("Bearer t"));
         let db = Db::open_in_memory().unwrap();
         let (notifier, _) = recording_notifier();
@@ -715,19 +715,14 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "publishes to the real ntfy server named by ONYXHIVE_NTFY_URL and ONYXHIVE_NTFY_TOKEN"]
+    #[ignore = "publishes to the real ntfy server named by EXARCH_NTFY_URL and EXARCH_NTFY_TOKEN"]
     fn publishes_a_test_notification_to_ntfy() {
-        let url = std::env::var("ONYXHIVE_NTFY_URL").unwrap();
-        let token = std::env::var("ONYXHIVE_NTFY_TOKEN").unwrap();
+        let url = std::env::var("EXARCH_NTFY_URL").unwrap();
+        let token = std::env::var("EXARCH_NTFY_TOKEN").unwrap();
         let target = NtfyTarget::new(&url, &token).unwrap();
         let chat = chat("w1", ChatState::Review);
-        let context = AlertContext {
-            workspace: "Onyx Hive",
-            chat: &chat,
-            tool: None,
-            subject: None,
-            link_host: Some("mac.ts.net"),
-        };
+        let context =
+            AlertContext { workspace: "Exarch", chat: &chat, tool: None, subject: None, link_host: Some("mac.ts.net") };
         NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context)).unwrap();
     }
 }

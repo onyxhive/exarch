@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn data_version_moves_only_when_another_connection_writes() {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-db-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-db-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("hive.sqlite3");
         let daemon = Db::open(&path).unwrap();

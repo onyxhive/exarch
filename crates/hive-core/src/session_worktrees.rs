@@ -196,8 +196,8 @@ mod tests {
         worktree /code/harbor/.claude/worktrees/fix-sort\0HEAD bbb\0branch refs/heads/fix-sort\0\0\
         worktree /code/harbor/.claude/worktrees/gone\0HEAD ccc\0detached\0prunable gitdir file points nowhere\0\0\
         worktree /code/harbor/.claude/worktrees/deep/nested\0HEAD ddd\0detached\0\0\
-        worktree /data/worktrees/harbor/onyx-limits\0HEAD eee\0branch refs/heads/onyx/limits\0\0\
-        worktree /data/worktrees/harbor/onyx-limits/.claude/worktrees/agent-1\0HEAD fff\0detached\0\0\
+        worktree /data/worktrees/harbor/exarch-limits\0HEAD eee\0branch refs/heads/exarch/limits\0\0\
+        worktree /data/worktrees/harbor/exarch-limits/.claude/worktrees/agent-1\0HEAD fff\0detached\0\0\
         worktree /code/elsewhere\0HEAD ggg\0branch refs/heads/other\0\0";
 
     fn roots(chat_root: &str, project_root: &str) -> SessionRoots {
@@ -210,18 +210,19 @@ mod tests {
 
     #[test]
     fn keeps_the_chat_root_and_only_the_claude_worktrees_of_the_session() {
-        let in_onyx_worktree = session_worktrees(LISTING, &roots("/data/worktrees/harbor/onyx-limits", "/code/harbor"));
+        let in_exarch_worktree =
+            session_worktrees(LISTING, &roots("/data/worktrees/harbor/exarch-limits", "/code/harbor"));
         assert_eq!(
-            paths(&in_onyx_worktree),
+            paths(&in_exarch_worktree),
             vec![
-                "/data/worktrees/harbor/onyx-limits",
+                "/data/worktrees/harbor/exarch-limits",
                 "/code/harbor/.claude/worktrees/fix-sort",
-                "/data/worktrees/harbor/onyx-limits/.claude/worktrees/agent-1",
+                "/data/worktrees/harbor/exarch-limits/.claude/worktrees/agent-1",
             ]
         );
-        assert!(in_onyx_worktree[0].is_chat_root && !in_onyx_worktree[1].is_chat_root);
-        assert_eq!(in_onyx_worktree[0].head.as_deref(), Some("eee"));
-        assert_eq!(in_onyx_worktree[1].branch.as_deref(), Some("fix-sort"));
+        assert!(in_exarch_worktree[0].is_chat_root && !in_exarch_worktree[1].is_chat_root);
+        assert_eq!(in_exarch_worktree[0].head.as_deref(), Some("eee"));
+        assert_eq!(in_exarch_worktree[1].branch.as_deref(), Some("fix-sort"));
         let in_project = session_worktrees(LISTING, &roots("/code/harbor", "/code/harbor"));
         assert_eq!(paths(&in_project), vec!["/code/harbor", "/code/harbor/.claude/worktrees/fix-sort"]);
         let in_claude_worktree =

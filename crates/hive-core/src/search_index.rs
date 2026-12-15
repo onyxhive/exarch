@@ -210,7 +210,7 @@ mod tests {
     }
 
     fn scratch(lines: &[&str]) -> Scratch {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-search-{}", new_id()));
+        let folder = std::env::temp_dir().join(format!("exarch-search-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
         let transcript = folder.join("session.jsonl");
         std::fs::write(&transcript, lines.iter().map(|line| format!("{line}\n")).collect::<String>()).unwrap();

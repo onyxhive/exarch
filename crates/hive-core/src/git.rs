@@ -26,7 +26,7 @@ const MAX_MESSAGE_LENGTH: usize = 20_000;
 const PREFERRED_REMOTE: &str = "origin";
 const DEFAULT_BRANCH_CANDIDATES: [&str; 2] = ["main", "master"];
 const MAX_SLUG_LENGTH: usize = 40;
-pub const DEFAULT_CHAT_BRANCH_PREFIX: &str = "onyx/";
+pub const DEFAULT_CHAT_BRANCH_PREFIX: &str = "exarch/";
 const FALLBACK_SLUG: &str = "chat";
 const SUFFIX_LENGTH: usize = 6;
 const BRANCH_FORMAT: &str = "%(refname)%09%(HEAD)%09%(committerdate:unix)%09%(upstream:short)";
@@ -731,7 +731,7 @@ pub mod testing {
     use super::*;
 
     pub fn scratch_repo(name: &str) -> Option<(PathBuf, Git)> {
-        let root = std::env::temp_dir().join(format!("onyx-hive-git-{name}-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("exarch-git-{name}-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&root).unwrap();
         let git = identified(&Git::at(&root));
         git.output(&["init", "-q", "-b", "main"]).ok()?;
@@ -739,10 +739,10 @@ pub mod testing {
     }
 
     pub fn identified(git: &Git) -> Git {
-        git.with_env("GIT_AUTHOR_NAME", "onyx")
-            .with_env("GIT_AUTHOR_EMAIL", "onyx@example.com")
-            .with_env("GIT_COMMITTER_NAME", "onyx")
-            .with_env("GIT_COMMITTER_EMAIL", "onyx@example.com")
+        git.with_env("GIT_AUTHOR_NAME", "exarch")
+            .with_env("GIT_AUTHOR_EMAIL", "exarch@example.com")
+            .with_env("GIT_COMMITTER_NAME", "exarch")
+            .with_env("GIT_COMMITTER_EMAIL", "exarch@example.com")
     }
 
     pub fn write(root: &Path, path: &str, text: &str) {
@@ -852,7 +852,7 @@ mod tests {
     #[test]
     fn validates_branch_names_with_git_itself() {
         let Some((_, git)) = scratch_repo("names") else { return };
-        assert_eq!(validated_branch(&git, " onyx/fix-sort ").unwrap(), "onyx/fix-sort");
+        assert_eq!(validated_branch(&git, " exarch/fix-sort ").unwrap(), "exarch/fix-sort");
         for bad in ["-x", "a..b", "a b", "bad~name", "", "x\u{1b}"] {
             assert!(validated_branch(&git, bad).is_err(), "{bad:?}");
         }
@@ -928,10 +928,10 @@ mod tests {
         let Some((_, git)) = scratch_repo("chat-branch") else { return };
         git.output(&["commit", "-q", "--allow-empty", "-m", "start"]).unwrap();
         let first = unused_chat_branch(&git, DEFAULT_CHAT_BRANCH_PREFIX, "Fix the sort").unwrap();
-        assert_eq!(first, "onyx/fix-the-sort");
+        assert_eq!(first, "exarch/fix-the-sort");
         git.output(&["branch", &first]).unwrap();
         let second = unused_chat_branch(&git, DEFAULT_CHAT_BRANCH_PREFIX, "Fix the sort").unwrap();
-        assert!(second.starts_with("onyx/fix-the-sort-") && second != first);
+        assert!(second.starts_with("exarch/fix-the-sort-") && second != first);
     }
 
     #[test]
@@ -988,9 +988,9 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "reads a real repository named by ONYX_LIVE_REPO"]
+    #[ignore = "reads a real repository named by EXARCH_LIVE_REPO"]
     fn live_reads_status_and_branches_of_a_real_repository() {
-        let Ok(root) = std::env::var("ONYX_LIVE_REPO") else { return };
+        let Ok(root) = std::env::var("EXARCH_LIVE_REPO") else { return };
         let git = Git::at(root);
         eprintln!("status: {}", serde_json::to_string_pretty(&status(&git).unwrap()).unwrap());
         let listed = branches(&git).unwrap();

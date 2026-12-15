@@ -238,7 +238,7 @@ mod tests {
     use super::*;
 
     fn scratch_session() -> PathBuf {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-subagents-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-subagents-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         folder.join("session.jsonl")
     }

@@ -154,7 +154,7 @@ mod tests {
     }
 
     fn scratch_folder() -> std::path::PathBuf {
-        let root = std::env::temp_dir().join(format!("onyx-hive-rules-{}", uuid::Uuid::new_v4()));
+        let root = std::env::temp_dir().join(format!("exarch-rules-{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&root).unwrap();
         root
     }

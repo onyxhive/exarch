@@ -254,7 +254,7 @@ mod tests {
     use crate::workspaces::WORKSPACES_UPDATED;
 
     fn scratch_hive() -> (Hive, std::path::PathBuf) {
-        let folder = std::env::temp_dir().join(format!("onyx-hive-dispatch-{}", uuid::Uuid::new_v4()));
+        let folder = std::env::temp_dir().join(format!("exarch-dispatch-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         (Hive::in_memory(&folder).unwrap(), folder)
     }

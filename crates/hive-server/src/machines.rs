@@ -69,7 +69,7 @@ mod tests {
         },
         "Peer": {
             "nodekey:b": {
-                "HostName": "onyx", "DNSName": "onyx.tail.ts.net.", "TailscaleIPs": ["100.75.0.2"],
+                "HostName": "exarch", "DNSName": "exarch.tail.ts.net.", "TailscaleIPs": ["100.75.0.2"],
                 "OS": "linux", "Online": true, "Tags": ["tag:agent"]
             },
             "nodekey:a": {
@@ -99,10 +99,10 @@ mod tests {
         let mut me = machine("My MacBook", "my-macbook.tail.ts.net", Some("100.69.0.1"), true);
         me.is_self = true;
         let mini = machine("Mac mini", "mac-mini.tail.ts.net", None, false);
-        let mut onyx = machine("onyx", "onyx.tail.ts.net", Some("100.75.0.2"), true);
-        onyx.os = "linux".into();
-        onyx.tags = vec!["tag:agent".into()];
-        assert_eq!(machines, vec![me, mini, onyx]);
+        let mut exarch = machine("exarch", "exarch.tail.ts.net", Some("100.75.0.2"), true);
+        exarch.os = "linux".into();
+        exarch.tags = vec!["tag:agent".into()];
+        assert_eq!(machines, vec![me, exarch, mini]);
     }
 
     #[test]

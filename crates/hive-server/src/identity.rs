@@ -232,7 +232,7 @@ pub(crate) mod tests {
         "User": {"7": {"ID": 7, "LoginName": "owner@example.com"}}
     }"#;
     const TAGGED_STATUS: &str = r#"{
-        "Self": {"DNSName": "onyx.tail.ts.net.", "UserID": 9, "Tags": ["tag:agent"]},
+        "Self": {"DNSName": "exarch.tail.ts.net.", "UserID": 9, "Tags": ["tag:agent"]},
         "User": {"9": {"ID": 9, "LoginName": "tagged-devices"}}
     }"#;
     const HIVE_ADDRESS: [u8; 4] = [100, 64, 0, 1];
@@ -331,7 +331,7 @@ pub(crate) mod tests {
     #[test]
     fn a_tagged_machine_has_no_owner() {
         let node = tailnet_node_of(TAGGED_STATUS).unwrap();
-        assert_eq!(node.magic_dns_name.as_deref(), Some("onyx.tail.ts.net"));
+        assert_eq!(node.magic_dns_name.as_deref(), Some("exarch.tail.ts.net"));
         assert_eq!(node.owner_login, None);
     }
 

@@ -1,7 +1,7 @@
 [package]
 name = "hive-server"
 version = "0.10.0"
-description = "Onyx Hive remote access: a token-guarded WebSocket server over the hive core"
+description = "Exarch remote access: a token-guarded WebSocket server over the hive core"
 edition = "2024"
 
 [dependencies]
