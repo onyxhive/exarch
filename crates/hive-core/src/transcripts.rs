@@ -90,7 +90,7 @@ fn config_dirs(home: &Path) -> Vec<PathBuf> {
     std::iter::once(home.join(DEFAULT_CONFIG_DIR)).chain(alternates).collect()
 }
 
-fn projects_dirs(home: &Path) -> Vec<PathBuf> {
+pub(crate) fn projects_dirs(home: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     config_dirs(home)
         .into_iter()

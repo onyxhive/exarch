@@ -19,7 +19,7 @@ use crate::terminals::Terminals;
 use crate::voice::Voice;
 use crate::workspaces;
 
-const DATABASE_FILE: &str = "onyx-hive.sqlite3";
+pub(crate) const DATABASE_FILE: &str = "exarch.sqlite3";
 
 struct Shared {
     db: Db,

@@ -6,17 +6,29 @@ mod remote;
 mod theme;
 mod voice;
 
+use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use hive_core::AppResult;
 use hive_core::hive::Hive;
+use hive_core::legacy_data::{self, LegacyData};
 use remote::RemoteAccess;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 
 const RESTART_GRACE: Duration = Duration::from_secs(1);
+const LEGACY_IDENTIFIER: &str = "ai.onyxhive.app";
+
+fn adopt_legacy_data(data_dir: &Path) -> AppResult<()> {
+    let legacy_dir = data_dir.with_file_name(LEGACY_IDENTIFIER);
+    let home = dirs::home_dir();
+    legacy_data::adopt(&LegacyData { legacy_dir: Some(&legacy_dir), data_dir, home: home.as_deref() })
+}
 
 fn open_hive(app: &tauri::App) -> Result<Hive, Box<dyn std::error::Error>> {
-    let hive = Hive::open(&app.path().app_data_dir()?)?;
+    let data_dir = app.path().app_data_dir()?;
+    adopt_legacy_data(&data_dir)?;
+    let hive = Hive::open(&data_dir)?;
     theme::apply_stored_color_scheme(app.handle(), &hive)?;
     Ok(hive)
 }

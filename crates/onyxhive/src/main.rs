@@ -9,6 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use hive_core::Hive;
+use hive_core::legacy_data::{self, LegacyData};
 use hive_core::notifier::NtfyTarget;
 use hive_core::workspaces::Project;
 use hive_server::{
@@ -24,7 +25,8 @@ use schedule_commands::NewSchedule;
 
 type Outcome = Result<(), Box<dyn Error>>;
 
-const DATA_DIR_NAME: &str = "onyx-hive";
+const DATA_DIR_NAME: &str = "exarch";
+const LEGACY_DATA_DIR_NAME: &str = "onyx-hive";
 const ALLOW_LOGIN_VARIABLE: &str = "ONYXHIVE_ALLOW_LOGIN";
 const LOGIN_SEPARATOR: char = ',';
 const NTFY_URL_VARIABLE: &str = "ONYXHIVE_NTFY_URL";
@@ -51,7 +53,7 @@ Devices signed in to Tailscale as this machine's owner connect without a token.
 with the access token in ONYXHIVE_NTFY_TOKEN.
 Schedule timing is every:30m, every:2h, daily:09:30, weekly:mon,fri@09:30 or once:2026-12-31T09:30
 in this machine's time zone. schedule run asks the running onyxhive serve to start it now.
-The default port is 7878 and the default data dir is ~/.local/share/onyx-hive on Linux.";
+The default port is 7878 and the default data dir is ~/.local/share/exarch on Linux.";
 
 enum Stop {
     Signal,
@@ -120,6 +122,20 @@ fn data_dir(options: &Options) -> Result<PathBuf, String> {
         return Ok(folder.clone());
     }
     dirs::data_dir().map(|folder| folder.join(DATA_DIR_NAME)).ok_or_else(|| "no data dir found, pass --data-dir".into())
+}
+
+fn legacy_data_dir(options: &Options) -> Option<PathBuf> {
+    if options.data_dir.is_some() {
+        return None;
+    }
+    dirs::data_dir().map(|folder| folder.join(LEGACY_DATA_DIR_NAME))
+}
+
+fn adopt_legacy_data(options: &Options, data_dir: &Path) -> Outcome {
+    let legacy_dir = legacy_data_dir(options);
+    let home = dirs::home_dir();
+    legacy_data::adopt(&LegacyData { legacy_dir: legacy_dir.as_deref(), data_dir, home: home.as_deref() })?;
+    Ok(())
 }
 
 fn allowed_logins(options: &Options, node: Option<&TailnetNode>) -> BTreeSet<String> {
@@ -297,6 +313,7 @@ fn run_schedule_command(data_dir: &Path, words: &[&str]) -> Outcome {
 
 fn run(options: &Options) -> Result<ExitCode, Box<dyn Error>> {
     let data_dir = data_dir(options)?;
+    adopt_legacy_data(options, &data_dir)?;
     let words: Vec<&str> = options.words.iter().map(String::as_str).collect();
     if words.as_slice() == ["serve"] {
         return Ok(serve(options, &data_dir)?.exit_code());
