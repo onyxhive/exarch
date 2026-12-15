@@ -10,10 +10,10 @@ import { colors, fonts } from "./theme";
 
 const MARK_SIZE = {
   small: 20,
-  medium: 32,
-  large: 64,
+  medium: 34,
+  large: 68,
 };
-const CORNER_RATIO = 0.25;
+const CORNER_RATIO = 0.32;
 const LETTER_RATIO = 0.5;
 
 interface WorkspaceMarkProps {
@@ -62,6 +62,6 @@ export const WorkspaceMark = memo(function WorkspaceMark({ workspace, size = "sm
 });
 
 const styles = StyleSheet.create({
-  tile: { alignItems: "center", justifyContent: "center", backgroundColor: colors.foreground },
-  letter: { fontFamily: fonts.sans, color: colors.window, fontWeight: "600", textTransform: "uppercase", includeFontPadding: false },
+  tile: { alignItems: "center", justifyContent: "center", backgroundColor: colors.tile },
+  letter: { fontFamily: fonts.sans, color: colors.bright, fontWeight: "700", textTransform: "uppercase", includeFontPadding: false },
 });

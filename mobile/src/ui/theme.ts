@@ -33,6 +33,7 @@ export const colors = {
   ...palette,
   grabber: "#5b5e64",
   outline: "#53565c",
+  tile: "#5b5d63",
   meter: "#8e9197",
   runningTitle: "#c9cacb",
   callOnBright: "#1173b0",
