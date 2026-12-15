@@ -6,7 +6,7 @@ import type { HiveClient } from "@/hive/client";
 import { isDigestedLogo, isImageAttachment, type DigestedLogo } from "@/hive/chatImages";
 import { useWorkspaceLogo } from "@/hive/imageStore";
 import { HiveClientContext } from "./HiveClientContext";
-import { colors } from "./theme";
+import { colors, fonts } from "./theme";
 
 const MARK_SIZE = {
   small: 20,
@@ -63,5 +63,5 @@ export const WorkspaceMark = memo(function WorkspaceMark({ workspace, size = "sm
 
 const styles = StyleSheet.create({
   tile: { alignItems: "center", justifyContent: "center", backgroundColor: colors.foreground },
-  letter: { color: colors.window, fontWeight: "600", textTransform: "uppercase", includeFontPadding: false },
+  letter: { fontFamily: fonts.sans, color: colors.window, fontWeight: "600", textTransform: "uppercase", includeFontPadding: false },
 });

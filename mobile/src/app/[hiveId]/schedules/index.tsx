@@ -21,7 +21,7 @@ import { colors, radii, space, type } from "@/ui/theme";
 
 const OUTCOME_COLOR: Record<RunOutcome, string> = {
   started: colors.secondaryLabel,
-  skipped: colors.approval,
+  skipped: colors.warning,
   failed: colors.error,
 };
 

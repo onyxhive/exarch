@@ -33,7 +33,7 @@ export function ScheduleSwitch({ label, value, isDisabled, onChange }: ScheduleS
       disabled={isDisabled}
       onValueChange={onChange}
       trackColor={{ false: colors.input, true: colors.primary }}
-      thumbColor={colors.foreground}
+      thumbColor={value ? colors.primaryForeground : colors.foreground}
       accessibilityLabel={label}
     />
   );

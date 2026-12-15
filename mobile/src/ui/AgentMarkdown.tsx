@@ -18,7 +18,7 @@ const styles: MarkedStyles = {
   paragraph: { paddingVertical: space.xs },
   strong: { ...type.reading, fontWeight: "700" },
   em: { ...type.reading },
-  link: { ...type.reading, fontStyle: "normal", color: colors.link },
+  link: { ...type.reading, fontStyle: "normal", fontWeight: "500", textDecorationLine: "underline", color: colors.link },
   li: { ...type.reading },
   h1: { ...heading, ...type.headline, borderBottomWidth: 0, paddingBottom: 0 },
   h2: { ...heading, ...type.subhead, borderBottomWidth: 0, paddingBottom: 0 },
@@ -43,7 +43,7 @@ const styles: MarkedStyles = {
     borderWidth: 1,
     borderColor: colors.border,
   },
-  codeText: { fontFamily: fonts.mono, ...type.label, color: colors.foreground },
+  codeText: { ...type.code, color: colors.foreground },
 };
 
 export function AgentMarkdown({ markdown }: { markdown: string }) {

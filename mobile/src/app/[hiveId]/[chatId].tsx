@@ -36,7 +36,7 @@ import { FeedItemView } from "@/ui/FeedItemView";
 import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { AttachPhotoButton, PendingPhotos } from "@/ui/PhotoAttachments";
-import { colors, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
+import { colors, fonts, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { useKeyboardVisible } from "@/ui/useKeyboardVisible";
 import { ChatImageSourceContext } from "@/ui/UserImages";
 import { MicButton, RecordingBar } from "@/ui/VoiceControls";
@@ -331,7 +331,7 @@ function Conversation({ hive, client }: HiveConnection) {
               onChangeText={setDraft}
               placeholder={isOnline ? "Message the agent" : OFFLINE_PLACEHOLDER}
               placeholderTextColor={colors.placeholder}
-              selectionColor={colors.primary}
+              selectionColor={colors.selection}
               cursorColor={colors.foreground}
               multiline
               accessibilityLabel="Message"
@@ -414,6 +414,7 @@ const styles = StyleSheet.create({
     borderColor: colors.input,
     backgroundColor: colors.card,
     color: colors.foreground,
+    fontFamily: fonts.sans,
     fontSize: type.reading.fontSize,
   },
   roundButton: {

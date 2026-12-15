@@ -22,7 +22,7 @@ const LINE_NUMBER_WIDTH = 44;
 function SecretNotice({ onReveal }: { onReveal: () => void }) {
   return (
     <View style={styles.notice}>
-      <Icon name="lock" color={colors.approval} />
+      <Icon name="lock" color={colors.warning} />
       <Text style={styles.noticeTitle}>This file may hold secrets</Text>
       <Text style={styles.noticeText}>It stays closed unless you open it on purpose.</Text>
       <Button label="Show anyway" tone="danger" onPress={onReveal} />

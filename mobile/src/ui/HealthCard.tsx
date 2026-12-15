@@ -7,7 +7,7 @@ import { colors, radii, SMALL_ICON_SIZE, space, type } from "./theme";
 
 export const HEALTH_TONE_COLOR: Record<HealthTone, string> = {
   ok: colors.success,
-  warning: colors.approval,
+  warning: colors.warning,
   critical: colors.error,
 };
 

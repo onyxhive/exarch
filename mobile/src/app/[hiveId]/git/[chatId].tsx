@@ -111,7 +111,7 @@ function SecretToggle({ path, isIncluded, onToggle }: { path: string; isIncluded
       aria-checked={isIncluded}
       accessibilityLabel={`Include ${path} in the commit`}
     >
-      <Icon name="lock" size={SMALL_ICON_SIZE} color={colors.approval} />
+      <Icon name="lock" size={SMALL_ICON_SIZE} color={colors.warning} />
       <Text style={styles.fileName} numberOfLines={1}>
         {path}
       </Text>
@@ -328,7 +328,7 @@ const styles = StyleSheet.create({
     minHeight: TOUCH_TARGET,
     borderRadius: radii.control,
   },
-  included: { ...type.caption, color: colors.approval, fontWeight: "600" },
+  included: { ...type.caption, color: colors.warning, fontWeight: "600" },
   commitRow: { flexDirection: "row", gap: space.md, paddingVertical: space.sm },
   oid: { ...type.caption, fontFamily: fonts.mono, color: colors.secondaryLabel, paddingTop: 2 },
   commitText: { flex: 1, gap: 2 },

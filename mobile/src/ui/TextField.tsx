@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
-import { colors, radii, space, TOUCH_TARGET, type } from "./theme";
+import { colors, fonts, radii, space, TOUCH_TARGET, type } from "./theme";
 
 interface TextFieldProps extends Omit<TextInputProps, "style" | "placeholderTextColor"> {
   label?: string;
@@ -17,7 +17,7 @@ export function TextField({ label, hint, minHeight = TOUCH_TARGET, onFocus, onBl
         {...input}
         style={[styles.input, { minHeight }, input.multiline && styles.multiline, isFocused && styles.focused]}
         placeholderTextColor={colors.placeholder}
-        selectionColor={colors.primary}
+        selectionColor={colors.selection}
         cursorColor={colors.foreground}
         accessibilityLabel={input.accessibilityLabel ?? label}
         accessibilityHint={input.accessibilityHint ?? hint}
@@ -46,6 +46,7 @@ const styles = StyleSheet.create({
     borderColor: colors.input,
     backgroundColor: colors.card,
     color: colors.foreground,
+    fontFamily: fonts.sans,
     fontSize: type.reading.fontSize,
   },
   multiline: { textAlignVertical: "top" },

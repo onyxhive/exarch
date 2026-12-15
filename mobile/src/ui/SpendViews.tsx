@@ -78,8 +78,8 @@ function resetLabel(resetsAt: number | null, now: number): string | null {
 
 function meterColor(utilization: number): string {
   if (utilization >= FULL_PERCENT) return colors.error;
-  if (utilization >= WARNING_PERCENT) return colors.approval;
-  return colors.primary;
+  if (utilization >= WARNING_PERCENT) return colors.warning;
+  return colors.mark;
 }
 
 function Meter({ label, window, now }: { label: string; window: UsageWindow; now: number }) {
