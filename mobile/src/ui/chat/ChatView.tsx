@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { isTurnActiveStatus } from "@desktop/status";
@@ -18,8 +18,8 @@ import { ChatMenu } from "./ChatMenu";
 import { chatSubtitle } from "./chatStatus";
 import { crewOf, waitingLabel } from "./crew";
 import { useDockMotion } from "./dockMotion";
-import { offsetAbove, Thread, useThreadList } from "./Thread";
-import { lastUserRow, rowIndexOf, ThreadRows } from "./threadRows";
+import { Thread, useThreadList } from "./Thread";
+import { rowIndexOf, ThreadRows } from "./threadRows";
 import type { RowActions } from "./ThreadRowView";
 import { outboxKey, useOutbox } from "./useOutbox";
 import { ChatImageSource } from "./UserBubble";
@@ -102,11 +102,6 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const ask = useMemo(() => (isBlocked ? (pendingRequestIn(turnItems)?.item ?? null) : null), [isBlocked, turnItems]);
   const isAskCurrent = !isLoadingLatest || ask?.requestId === confirmedAskId;
 
-  const latest = useRef({ rows, items });
-  useEffect(() => {
-    latest.current = { rows, items };
-  }, [rows, items]);
-
   const jump = useMessageJump({
     lineId,
     items,
@@ -120,21 +115,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
     },
   });
 
-  const isAtRest = chat?.state === "review" || chat?.state === "done";
-  const startsAtLatest = !isAtRest || lineId !== undefined;
   const isReady = rows.length > 0 && (chat !== null || !isOnline || !isLoadingLatest);
-
-  const openedAtRow = useRef<string | null>(null);
-  useEffect(() => {
-    if (!isReady || startsAtLatest) return;
-    const shown = latest.current.rows;
-    const index = lastUserRow(shown);
-    const key = shown[index]?.key ?? null;
-    if (openedAtRow.current !== null && openedAtRow.current !== key && !isLoadingLatest) {
-      void list.current?.scrollToIndex({ index, animated: false, viewOffset: offsetAbove(shown[index]) });
-    }
-    openedAtRow.current = key;
-  }, [isReady, isLoadingLatest, startsAtLatest, list]);
 
   const postMessage = useCallback<typeof post>(
     (text, images) => {
@@ -188,7 +169,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
               ref={list}
               rows={rows}
               scroll={scroll}
-              startsAtLatest={startsAtLatest}
+              isLoadingLatest={isLoadingLatest}
               highlightedId={jump.highlightedId}
               actions={actions}
               hasOlder={hasOlder}

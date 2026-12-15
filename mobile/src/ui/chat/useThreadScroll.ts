@@ -83,16 +83,17 @@ export function useThreadScroll(motion: DockMotion) {
     },
   );
 
+  const pinToLatest = useCallback(() => {
+    "worklet";
+    if (isFollowing.get() && !isHeld.get()) scrollTo(scroller, 0, Math.max(0, end.get() - lag.get()), false);
+  }, [end, isFollowing, isHeld, lag, scroller]);
+
   useAnimatedReaction(
     () => (isFollowing.get() && !isHeld.get() ? Math.max(0, end.get() - lag.get()) : null),
     (target, previous) => {
       if (target === null || target === previous) return;
-      scrollTo(scroller, 0, target, false);
-      if (previous !== null && target > previous) {
-        requestAnimationFrame(() => {
-          if (isFollowing.get() && !isHeld.get()) scrollTo(scroller, 0, Math.max(0, end.get() - lag.get()), false);
-        });
-      }
+      pinToLatest();
+      requestAnimationFrame(pinToLatest);
     },
   );
 
@@ -149,6 +150,10 @@ export function useThreadScroll(motion: DockMotion) {
   useAnimatedReaction(
     () => offset.get(),
     (now, before) => {
+      if (!isSettled.get()) {
+        pinToLatest();
+        return;
+      }
       const isMovingUp = before !== null && now < before - 1;
       if (!isMovingUp || !isFollowing.get() || isHeld.get()) return;
       if (end.get() - lag.get() - now > chatSizes.nearLatest) scheduleOnRN(scrolledWithoutFinger);
@@ -180,14 +185,17 @@ export function useThreadScroll(motion: DockMotion) {
     publish();
   }, [follow, publish]);
 
-  const begin = useCallback(
-    (startsAtLatest: boolean) => {
-      if (!startsAtLatest) leaveLatest();
-      const measuring = setTimeout(() => isSettled.set(true), MEASURING_MS);
-      return () => clearTimeout(measuring);
-    },
-    [isSettled, leaveLatest],
-  );
+  const settle = useCallback(() => {
+    isSettled.set(false);
+    const measuring = setTimeout(() => {
+      scheduleOnUI(() => {
+        "worklet";
+        isSettled.set(true);
+        pinToLatest();
+      });
+    }, MEASURING_MS);
+    return () => clearTimeout(measuring);
+  }, [isSettled, pinToLatest]);
 
   const threadScroller = useMemo(
     (): ThreadScroller => ({
@@ -206,7 +214,7 @@ export function useThreadScroll(motion: DockMotion) {
     listeners: { onScrollEndDrag: fingerLifted, onMomentumScrollBegin: userHolds, onMomentumScrollEnd: userLetGo },
     isAtLatest,
     isReadingBack: isReadingBack && !isAtLatest,
-    begin,
+    settle,
     toLatest,
     leaveLatest,
   };

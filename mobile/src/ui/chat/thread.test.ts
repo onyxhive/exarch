@@ -4,7 +4,7 @@ import type { FeedItem, Step } from "@desktop/types";
 import type { ChatAgent } from "@/hive/chatAgents";
 import { crewEnded, crewOf, crewSummary, doingNow, waitingLabel } from "./crew.ts";
 import { deliveryOf, type Outgoing } from "./outbox.ts";
-import { lastUserRow, rowIndexOf, ThreadRows, type ThreadInput } from "./threadRows.ts";
+import { rowIndexOf, ThreadRows, type ThreadInput } from "./threadRows.ts";
 import { workingLabel } from "./workingLabel.ts";
 import { elapsedWords, foldLabel, presentTool } from "./words.ts";
 
@@ -132,7 +132,6 @@ test("finds a row for a message, or the one just before when it has none", () =>
   assert.equal(rowIndexOf(rows, items, "a"), 1);
   assert.equal(rowIndexOf(rows, items, "hidden"), 2);
   assert.equal(rowIndexOf(rows, items, "gone"), -1);
-  assert.equal(lastUserRow(rows), 3);
 });
 
 test("sorts the crew by who needs you first and drops earlier turns", () => {

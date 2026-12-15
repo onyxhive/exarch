@@ -261,7 +261,3 @@ export function rowIndexOf(rows: readonly ThreadRow[], items: readonly FeedItem[
   }
   return -1;
 }
-
-export function lastUserRow(rows: readonly ThreadRow[]): number {
-  return rows.findLastIndex((row) => row.kind === "user");
-}

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type ReactElement, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement, type Ref } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
 import { colors, space } from "../theme";
-import { lastUserRow, type ThreadRow } from "./threadRows";
+import type { ThreadRow } from "./threadRows";
 import { ThreadRowView, type RowActions } from "./ThreadRowView";
 import { ThreadScrollerContext, ThreadScrollView } from "./ThreadScrollView";
 import type { useThreadScroll } from "./useThreadScroll";
@@ -11,7 +11,7 @@ interface ThreadProps {
   ref: Ref<FlashListRef<ThreadRow>>;
   rows: readonly ThreadRow[];
   scroll: ReturnType<typeof useThreadScroll>;
-  startsAtLatest: boolean;
+  isLoadingLatest: boolean;
   highlightedId: string | null;
   actions: RowActions;
   hasOlder: boolean;
@@ -23,6 +23,8 @@ interface ThreadProps {
 const OLDER_PAGE_SCREENS = 1;
 const DRAW_AHEAD = 600;
 const SCROLL_EVENT_MS = 16;
+const ROWS_ABOVE_MS = 60;
+const PAST_THE_END = { viewOffset: 1_000_000 };
 
 function rowKey(row: ThreadRow): string {
   return row.key;
@@ -32,15 +34,11 @@ function rowType(row: ThreadRow): string {
   return row.kind === "leaf" ? row.leaf.content.kind : row.kind;
 }
 
-export function offsetAbove(row: ThreadRow | undefined): number {
-  return Math.min(0, (row?.gap ?? 0) - space.xl);
-}
-
 export function Thread({
   ref,
   rows,
   scroll,
-  startsAtLatest,
+  isLoadingLatest,
   highlightedId,
   actions,
   hasOlder,
@@ -48,11 +46,11 @@ export function Thread({
   onLoadOlder,
   footer,
 }: ThreadProps) {
-  const { threadScroller, listeners, begin } = scroll;
-  const [firstShown] = useState(() => (startsAtLatest ? rows.length - 1 : Math.max(0, lastUserRow(rows))));
-  const [opensAtLatest] = useState(startsAtLatest);
+  const { threadScroller, listeners, settle } = scroll;
+  const [firstShown] = useState(rows.length - 1);
+  const [isPlaced, setIsPlaced] = useState(false);
 
-  useEffect(() => begin(opensAtLatest), [begin, opensAtLatest]);
+  useLayoutEffect(() => settle(), [settle, isLoadingLatest]);
 
   const renderRow = ({ item }: ListRenderItemInfo<ThreadRow>) => (
     <ThreadRowView row={item} isHighlighted={item.itemId === highlightedId} actions={actions} />
@@ -62,12 +60,14 @@ export function Thread({
     <ThreadScrollerContext value={threadScroller}>
       <FlashList
         ref={ref}
+        style={!isPlaced && styles.unplaced}
         data={rows}
         renderItem={renderRow}
         keyExtractor={rowKey}
         getItemType={rowType}
         initialScrollIndex={firstShown}
-        initialScrollIndexParams={opensAtLatest ? undefined : { viewOffset: offsetAbove(rows[firstShown]) }}
+        initialScrollIndexParams={PAST_THE_END}
+        onLoad={() => void setTimeout(() => setIsPlaced(true), ROWS_ABOVE_MS)}
         renderScrollComponent={ThreadScrollView}
         drawDistance={DRAW_AHEAD}
         scrollEventThrottle={SCROLL_EVENT_MS}
@@ -94,6 +94,7 @@ export function useThreadList() {
 }
 
 const styles = StyleSheet.create({
+  unplaced: { opacity: 0 },
   top: { height: space.xl },
   older: { height: 48, alignItems: "center", justifyContent: "center" },
 });
