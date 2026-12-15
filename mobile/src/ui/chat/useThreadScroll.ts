@@ -141,6 +141,20 @@ export function useThreadScroll(motion: DockMotion) {
     settling.current = setTimeout(userLetGo, MOMENTUM_WAIT_MS);
   }, [userLetGo]);
 
+  const scrolledWithoutFinger = useCallback(() => {
+    userHolds();
+    fingerLifted();
+  }, [userHolds, fingerLifted]);
+
+  useAnimatedReaction(
+    () => offset.get(),
+    (now, before) => {
+      const isMovingUp = before !== null && now < before - 1;
+      if (!isMovingUp || !isFollowing.get() || isHeld.get()) return;
+      if (end.get() - lag.get() - now > chatSizes.nearLatest) scheduleOnRN(scrolledWithoutFinger);
+    },
+  );
+
   const holdFromDrag = useCallback(() => {
     "worklet";
     isHeld.set(true);
