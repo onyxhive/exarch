@@ -13,6 +13,7 @@ export class FollowLatest {
   }
 
   userScrollStarted(): void {
+    this.isMovingAway = false;
     this.isUserScrolling = true;
   }
 
