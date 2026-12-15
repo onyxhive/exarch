@@ -9,12 +9,12 @@ import { commandsByRecentUse } from "@desktop/planUsage";
 import type { SessionPreset } from "@desktop/presets";
 import { titleFrom } from "@desktop/tasks";
 import type { Chat, ImageAttachment } from "@desktop/types";
-import { useChats } from "@/hive/chats";
+import { useRecentChats } from "@/hive/chats";
 import { cacheKeyOf, errorMessage, useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { readCached, writeCached } from "@/hive/deviceCache";
 import { isStoredRecord, newSessionPicksKey, rememberedPicks } from "@/hive/newSessionPicks";
 import { useHiveCapabilities, useHiveUltracode } from "@/hive/optionsHooks";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { setupListsOf } from "./setupLists";
 import { keepUnsent, outboxKey } from "./useOutbox";
 
@@ -38,7 +38,7 @@ const DEFAULT_OPTIONS: Omit<ChatOptions, "command"> = {
 export function useNewChat({ connection, workspaceId, projectId, onProblem }: NewChatInput) {
   const { hive, client, connectionId } = connection;
   const isOnline = useHiveStatus(client) === "online";
-  const { chats } = useChats(client);
+  const chats = useRecentChats(client);
   const { workspaces } = useWorkspaces(connectionId, client);
   const [picksKey] = useState(() => newSessionPicksKey(cacheKeyOf(client)));
   const [remembered] = useState(() => rememberedPicks(readCached(picksKey, isStoredRecord)));
@@ -51,7 +51,7 @@ export function useNewChat({ connection, workspaceId, projectId, onProblem }: Ne
 
   const workspace = workspaces?.find(({ id }) => id === place.workspaceId) ?? workspaces?.[0] ?? null;
   const project = workspace?.projects.find(({ id }) => id === place.projectId) ?? workspace?.projects[0] ?? null;
-  const commands = useMemo(() => commandsByRecentUse(chats), [chats]);
+  const commands = useMemo(() => commandsByRecentUse([...chats]), [chats]);
   const preferred: ChatOptions = { ...DEFAULT_OPTIONS, command: commands[0], ...picks };
   const { capabilities, problem: loginProblem } = useHiveCapabilities(client, preferred.command, project?.id);
   const model = capabilities

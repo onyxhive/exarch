@@ -7,7 +7,7 @@ import { DEFAULT_PERMISSION_MODE } from "@desktop/permissionModes";
 import { commandsByRecentUse } from "@desktop/planUsage";
 import { SCHEDULES_UPDATED, type Schedule } from "@desktop/schedules";
 import type { AgentOptionLists } from "@/ui/AgentOptionControls";
-import { useChats } from "./chats";
+import { useRecentChats } from "./chats";
 import type { HiveClient } from "./client";
 import { errorMessage, useHiveEvent, useHiveStatus } from "./connections";
 import { lacksCommand } from "./historyPages";
@@ -67,8 +67,7 @@ export function useResolvedOptions(
   picks: Partial<ChatOptions>,
   projectId: string | undefined,
 ): ResolvedOptions {
-  const { chats } = useChats(client);
-  const commands = commandsByRecentUse(chats);
+  const commands = commandsByRecentUse([...useRecentChats(client)]);
   const preferred: ChatOptions = { ...BASE_OPTIONS, command: commands[0], ...picks };
   const capabilityState = useHiveCapabilities(client, preferred.command, projectId);
   const models = capabilityState.capabilities?.models ?? [];

@@ -8,7 +8,7 @@ import { useChat, useChatFeed } from "@/hive/chats";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { useMessageJump } from "@/hive/messageJumpHooks";
 import { pendingRequestIn } from "@/hive/pendingRequests";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useChatAgents } from "@/hive/useChatAgents";
 import { QuietMark } from "../ExarchMark";
 import { ScreenHeader } from "../ScreenHeader";

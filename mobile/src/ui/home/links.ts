@@ -1,5 +1,8 @@
 import { router } from "expo-router";
 import type { Chat } from "@desktop/types";
+import { hiveCacheKey } from "@/hive/deviceCache";
+import { keepKnownChat } from "@/hive/savedChats";
+import { savedHives } from "@/hive/savedHives";
 import { NEW_SCHEDULE_ID } from "@/hive/schedules";
 
 interface HiveFormParams {
@@ -28,6 +31,8 @@ export function openMachinePage(hiveId: string, page: MachinePage): void {
 }
 
 export function openChat(hiveId: string, chat: Chat, lineId?: string | null): void {
+  const hive = savedHives().find((saved) => saved.id === hiveId);
+  if (hive) keepKnownChat(hiveCacheKey(hive), chat);
   router.push({ pathname: "/[hiveId]/[chatId]", params: { hiveId, chatId: chat.id, ...(lineId ? { lineId } : {}) } });
 }
 

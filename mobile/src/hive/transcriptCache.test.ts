@@ -85,3 +85,10 @@ test("evicts older chats once the total size passes the byte limit but always ke
     evicted: ["b", "c"],
   });
 });
+
+test("keeps the cached transcript itself when the page brings nothing new", () => {
+  const cached = { events: [said("a"), said("b")], beforeCursor: "4" };
+  assert.equal(withNewestPage(cached, { events: [said("b")], beforeCursor: "5" }), cached);
+  assert.equal(withNewestPage(cached, { events: [said("a"), said("b")], beforeCursor: "4" }), cached);
+  assert.notEqual(withNewestPage(cached, { events: [said("b", "edited")], beforeCursor: "5" }), cached);
+});

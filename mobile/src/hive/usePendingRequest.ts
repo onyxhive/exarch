@@ -5,8 +5,10 @@ import type { Chat } from "@desktop/types";
 import { newestHistoryPage } from "./chats";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, useHiveEvent, useHiveStatus } from "./connections";
+import { forgetMemoryWithHive } from "./deviceCache";
 import { isBlocked } from "./homeSections";
 import { changesRequests, pendingRequestIn, type PendingRequest } from "./pendingRequests";
+import { saveNewestPage } from "./savedTranscripts";
 
 interface KnownRequest {
   readonly key: string;
@@ -15,9 +17,13 @@ interface KnownRequest {
 
 const requestsByChat = new Map<string, PendingRequest | null>();
 
+forgetMemoryWithHive((isForgotten) => {
+  [...requestsByChat.keys()].filter(isForgotten).forEach((key) => requestsByChat.delete(key));
+});
+
 export function usePendingRequest(client: HiveClient, chat: Chat): PendingRequest | null {
   const status = useHiveStatus(client);
-  const chatId = chat.id;
+  const { id: chatId, updatedAt: chatUpdatedAt } = chat;
   const key = `${cacheKeyOf(client)}:${chatId}`;
   const needsRequest = isBlocked(chat);
   const [known, setKnown] = useState<KnownRequest | null>(null);
@@ -34,6 +40,7 @@ export function usePendingRequest(client: HiveClient, chat: Chat): PendingReques
         if (!isCurrent) return;
         const request = pendingRequestIn(feedFromHistory(page.events).items);
         requestsByChat.set(key, request);
+        saveNewestPage(cacheKeyOf(client), { chatId, page, chatUpdatedAt });
         setKnown({ key, request });
       },
       () => undefined,
@@ -41,7 +48,7 @@ export function usePendingRequest(client: HiveClient, chat: Chat): PendingReques
     return () => {
       isCurrent = false;
     };
-  }, [client, chatId, key, needsRequest, chat.updatedAt, status, revision]);
+  }, [client, chatId, key, needsRequest, chatUpdatedAt, status, revision]);
 
   useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
     if (payload.chatId === chatId && changesRequests(payload.event.kind)) setRevision((current) => current + 1);

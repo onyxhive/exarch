@@ -10,6 +10,7 @@ export interface CachedTranscript {
 export interface CachedChat {
   readonly chatId: string;
   readonly bytes: number;
+  readonly chatUpdatedAt?: number;
 }
 
 export interface TranscriptLimits {
@@ -42,14 +43,27 @@ export function isCachedChatList(value: unknown): value is CachedChat[] {
   return value.every((entry) => isRecord(entry) && typeof entry.chatId === "string" && typeof entry.bytes === "number");
 }
 
-export function withNewestPage(cached: CachedTranscript | null, page: HistoryPage): CachedTranscript {
-  if (!cached) return page;
+function hasSameEvents(first: readonly LineEvent[], second: readonly LineEvent[]): boolean {
+  if (first.length !== second.length) return false;
+  return first.every((event, index) => {
+    const other = second[index];
+    return event === other || JSON.stringify(event) === JSON.stringify(other);
+  });
+}
+
+function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
   const pageLineIds = lineIdsOf(page.events);
   const overlapAt = cached.events.findIndex((event) => event.lineId !== undefined && pageLineIds.has(event.lineId));
   if (overlapAt <= 0) return page;
   const events = [...cached.events.slice(0, overlapAt), ...page.events];
   if (events.length > MAX_CACHED_EVENTS) return page;
   return { events, beforeCursor: cached.beforeCursor };
+}
+
+export function withNewestPage(cached: CachedTranscript | null, page: HistoryPage): CachedTranscript {
+  if (!cached) return page;
+  const latest = joined(cached, page);
+  return hasSameEvents(cached.events, latest.events) ? cached : latest;
 }
 
 export function isSavedEvent(event: LineEvent): boolean {

@@ -13,6 +13,7 @@ import {
   type ChatFeed,
 } from "@desktop/feed";
 import type { Chat, ImageAttachment } from "@desktop/types";
+import type { ChatPage } from "./board";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
 import { readCached, writeCached } from "./deviceCache";
@@ -28,24 +29,22 @@ import {
 import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
 import { persistLater } from "./persistLater";
-import { saveTranscript, savedTranscript } from "./savedTranscripts";
+import { knownChat, saveChat } from "./savedChats";
+import { readyChat, saveTranscript } from "./savedTranscripts";
 import { fetchChat, isChat } from "./singleChat";
 import { withLiveEvents, withNewestPage, type CachedTranscript } from "./transcriptCache";
 
 const LIVE_FLUSH_MS = 40;
-const CHAT_LIST_SAVE_DELAY_MS = 5000;
 const TRANSCRIPT_SAVE_DELAY_MS = 3000;
+const RECENT_CHATS = { limit: 30 };
+const NO_CHATS: readonly Chat[] = [];
 
 function isChatList(value: unknown): value is Chat[] {
-  return Array.isArray(value);
+  return Array.isArray(value) && value.every(isChat);
 }
 
-function chatListKey(cacheKey: string): string {
+function recentChatsKey(cacheKey: string): string {
   return `${cacheKey}:chats`;
-}
-
-function chatKey(cacheKey: string, chatId: string): string {
-  return `${cacheKey}:chat:${chatId}`;
 }
 
 function olderPagesBefore(transcript: CachedTranscript | null): OlderPages {
@@ -54,44 +53,27 @@ function olderPagesBefore(transcript: CachedTranscript | null): OlderPages {
   return pages;
 }
 
-function upsert(chats: Chat[] | null, updated: Chat): Chat[] {
-  const current = chats ?? [];
-  return current.some((chat) => chat.id === updated.id)
-    ? current.map((chat) => (chat.id === updated.id ? updated : chat))
-    : [updated, ...current];
-}
-
-export function useChats(client: HiveClient) {
+export function useRecentChats(client: HiveClient): readonly Chat[] {
   const [cacheKey] = useState(() => cacheKeyOf(client));
-  const [saved] = useState(() => readCached(chatListKey(cacheKey), isChatList));
-  const { data, error, setData } = useHiveQuery<Chat[]>(client, "list_chats");
-  const [saver] = useState(() =>
-    persistLater<Chat[]>({
-      write: (chats) => writeCached(chatListKey(cacheKey), JSON.stringify(chats)),
-      delayMs: CHAT_LIST_SAVE_DELAY_MS,
-      timer: TIMEOUT_FLUSH_TIMER,
-    }),
-  );
+  const [saved] = useState(() => readCached(recentChatsKey(cacheKey), isChatList));
+  const chats = useHiveQuery<ChatPage>(client, "list_chats_page", RECENT_CHATS).data?.chats;
   useEffect(() => {
-    if (data) saver.push(data);
-  }, [data, saver]);
-  useEffect(() => () => saver.flush(), [saver]);
-  const upsertChat = (chat: Chat) => setData((current) => upsert(current ?? saved, chat));
-  useHiveEvent<Chat>(client, CHAT_UPDATED, upsertChat);
-  return { chats: data ?? saved ?? [], isLoaded: data !== null, error, upsertChat };
+    if (chats) writeCached(recentChatsKey(cacheKey), JSON.stringify(chats));
+  }, [cacheKey, chats]);
+  return chats ?? saved ?? NO_CHATS;
 }
 
 export function useChat(client: HiveClient, chatId: string) {
   const status = useHiveStatus(client);
   const [cacheKey] = useState(() => cacheKeyOf(client));
-  const [chat, setChat] = useState(() => readCached(chatKey(cacheKey, chatId), isChat));
+  const [chat, setChat] = useState(() => knownChat(cacheKey, chatId));
 
   const updateChat = useCallback(
     (latest: Chat) => {
-      setChat(latest);
-      writeCached(chatKey(cacheKey, chatId), JSON.stringify(latest));
+      setChat((current) => (JSON.stringify(current) === JSON.stringify(latest) ? current : latest));
+      saveChat(cacheKey, latest);
     },
-    [cacheKey, chatId],
+    [cacheKey],
   );
 
   useEffect(() => {
@@ -126,17 +108,17 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   "use no memo";
   const status = useHiveStatus(client);
   const [cacheKey] = useState(() => cacheKeyOf(client));
-  const [saved] = useState(() => savedTranscript(cacheKey, chatId));
-  const transcript = useRef(saved);
-  const [isShowingSaved, setIsShowingSaved] = useState(saved !== null);
-  const [feed, setFeed] = useState<ChatFeed>(() => (saved ? feedFromHistory(saved.events) : EMPTY_FEED));
+  const [opened] = useState(() => readyChat(cacheKey, chatId));
+  const transcript = useRef(opened?.transcript ?? null);
+  const [isShowingSaved, setIsShowingSaved] = useState(opened !== null);
+  const [feed, setFeed] = useState<ChatFeed>(opened?.feed ?? EMPTY_FEED);
   const [error, setError] = useState<string | null>(null);
   const [liveDuringLoad] = useState(() => new LoadBuffer<LineEvent>());
   const [loadedHistory] = useState(() => new LoadedHistory());
-  const [olderPages] = useState(() => olderPagesBefore(saved));
+  const [olderPages] = useState(() => olderPagesBefore(opened?.transcript ?? null));
   const [saver] = useState(() =>
     persistLater<CachedTranscript>({
-      write: (latest) => saveTranscript(cacheKey, chatId, latest),
+      write: (latest) => saveTranscript(cacheKey, { chatId, transcript: latest }),
       delayMs: TRANSCRIPT_SAVE_DELAY_MS,
       timer: TIMEOUT_FLUSH_TIMER,
     }),
@@ -190,7 +172,9 @@ export function useChatFeed(client: HiveClient, chatId: string) {
         saver.push(merged);
         loadedHistory.record(merged.events);
         olderPages.reset(merged.beforeCursor);
-        settleLoad(() => feedFromHistory(merged.events));
+        settleLoad((current) =>
+          merged === opened?.transcript && current === opened.feed ? current : feedFromHistory(merged.events),
+        );
         saver.flush();
         setIsShowingSaved(false);
       },
@@ -205,7 +189,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       liveBatch.discard();
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive]);
+  }, [client, chatId, status, opened, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive]);
 
   const loadOlder = useCallback(() => {
     if (status !== "online") return;
