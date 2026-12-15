@@ -141,6 +141,7 @@ export const motion = {
 } as const;
 
 export const TOUCH_TARGET = 48;
+export const BACK_GESTURE_EDGE = 24;
 
 export const sizes = {
   compactControl: 36,

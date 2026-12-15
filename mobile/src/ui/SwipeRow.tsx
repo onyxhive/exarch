@@ -13,7 +13,7 @@ import { lightHaptic } from "./haptics";
 import { Icon, type IconName } from "./Icon";
 import { timings } from "./motion";
 import { isPastThreshold, shouldCommitSwipe } from "./swipeDecision";
-import { colors, radii, space, type } from "./theme";
+import { BACK_GESTURE_EDGE, colors, radii, space, type } from "./theme";
 
 interface SwipeAction {
   readonly label: string;
@@ -29,7 +29,6 @@ interface SwipeRowProps {
 }
 
 const START_DISTANCE = 8;
-const BACK_GESTURE_EDGE = 24;
 const SLIDE_OFF_RATIO = 1.04;
 const RETURN_DELAY_MS = 600;
 const ICON_STROKE = 2.2;
