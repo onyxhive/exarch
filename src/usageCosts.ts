@@ -37,7 +37,7 @@ export const SPEND_WINDOW_LABEL: Record<SpendWindow, string> = {
 };
 
 export const COST_SOURCE_NOTE =
-  "Estimated at API list prices from the Claude session files of chats started in Onyx Hive.";
+  "Estimated at API list prices from the Claude session files of chats started in Exarch.";
 
 export const NO_SPEND: Spend = {
   inputTokens: 0,

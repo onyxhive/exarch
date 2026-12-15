@@ -7,8 +7,8 @@ import { cn, FOCUS_RING, GHOST_BUTTON, MENU_POPUP, MenuLabel, MenuSeparator } fr
 import { usePopup } from "./usePopup";
 
 const BADGE_LIMIT = 9;
-const UNGROUPED_KEY = "onyx";
-const UNGROUPED_TITLE = "Onyx";
+const UNGROUPED_KEY = "exarch";
+const UNGROUPED_TITLE = "Exarch";
 
 export interface NotificationCenterActions {
   onOpen: (entry: NotificationEntry) => void;

@@ -12,7 +12,7 @@ export const PHONE_NOTIFICATIONS_URL_SETTING = "phoneNotificationsUrl";
 export const PHONE_NOTIFICATIONS_TOKEN_SETTING = "phoneNotificationsToken";
 export const BRANCH_PREFIX_SETTING = "worktreeBranchPrefix";
 export const START_FROM_REMOTE_SETTING = "worktreesStartFromRemote";
-export const DEFAULT_BRANCH_PREFIX = "onyx/";
+export const DEFAULT_BRANCH_PREFIX = "exarch/";
 
 export const COLOR_SCHEMES = ["system", "light", "dark"] as const;
 export const CHAT_WIDTHS = ["comfortable", "wide", "full"] as const;

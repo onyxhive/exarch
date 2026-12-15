@@ -16,7 +16,7 @@ const PULL_REQUEST_MENTION = new RegExp(`${PULL_REQUEST_SOURCE}(?!\\w)`, "gi");
 const WEB_URL = /^https?:\/\//i;
 const IN_PAGE_HREF_PREFIX = "#";
 
-let openPullRequestInOnyx: PullRequestOpener | null = null;
+let openPullRequestInExarch: PullRequestOpener | null = null;
 
 function pullRequestLinkFrom([, owner, repo, number]: RegExpMatchArray): PullRequestLink {
   return { owner, repo, number: Number(number), url: `https://github.com/${owner}/${repo}/pull/${number}` };
@@ -33,7 +33,7 @@ export function pullRequestLinksIn(texts: string[]): PullRequestLink[] {
 }
 
 export function setPullRequestOpener(opener: PullRequestOpener | null) {
-  openPullRequestInOnyx = opener;
+  openPullRequestInExarch = opener;
 }
 
 async function projectsOfRepository(link: PullRequestLink): Promise<string[]> {
@@ -44,8 +44,8 @@ export async function openLink(url: string) {
   if (!WEB_URL.test(url)) return;
   const link = pullRequestLinkOf(url);
   const projectIds = link ? await projectsOfRepository(link) : [];
-  if (link && openPullRequestInOnyx && projectIds.length > 0) {
-    openPullRequestInOnyx(projectIds, link.number);
+  if (link && openPullRequestInExarch && projectIds.length > 0) {
+    openPullRequestInExarch(projectIds, link.number);
     return;
   }
   await openUrl(url);
@@ -59,6 +59,6 @@ function routeLinkClick(event: MouseEvent) {
   void openLink(href);
 }
 
-export function keepLinksInsideOnyx() {
+export function keepLinksInsideExarch() {
   window.addEventListener("click", routeLinkClick, { capture: true });
 }

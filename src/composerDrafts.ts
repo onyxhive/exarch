@@ -1,6 +1,6 @@
 import type { ImageAttachment } from "./types";
 
-const STORAGE_PREFIX = "onyx-composer-draft.";
+const STORAGE_PREFIX = "exarch-composer-draft.";
 
 export interface ComposerDraft {
   text: string;

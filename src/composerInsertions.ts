@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-const COMPOSER_INSERT = "onyx-composer-insert";
+const COMPOSER_INSERT = "exarch-composer-insert";
 
 export function insertIntoComposer(text: string) {
   window.dispatchEvent(new CustomEvent<string>(COMPOSER_INSERT, { detail: text }));

@@ -42,7 +42,7 @@ import { MERGE_METHOD_LABELS, MERGE_METHODS, useMergeMethod } from "../useMergeM
 import { useEditors } from "../useProjectTools";
 import { canSendSystemNotifications } from "../systemNotifications";
 import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls";
-import { OnyxMark } from "./OnyxMark";
+import { ExarchMark } from "./ExarchMark";
 import { PhoneNotificationsSection } from "./PhoneNotificationsSection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { SchedulesSection } from "./SchedulesSection";
@@ -98,9 +98,10 @@ const MERGE_METHOD_OPTIONS = MERGE_METHODS.map((method) => ({ value: method, lab
 const SYSTEM_NOTIFICATIONS_DESCRIPTION =
   "Show a macOS notification when a chat finishes, fails, or needs input or approval while this app is in the background.";
 const SYSTEM_NOTIFICATIONS_BLOCKED =
-  "macOS blocked notifications from Onyx Hive. Allow them in System Settings > Notifications.";
+  "macOS blocked notifications from Exarch. Allow them in System Settings > Notifications.";
 
 const BRANCH_PREFIX_RULE = "Use up to 32 letters, digits, dashes, underscores, dots or slashes.";
+const BRANCH_PREFIX_HINT = "For example, exarch or exarch/ produces exarch/add-search. Leave empty for no prefix.";
 
 interface DefaultAgentRowProps {
   choice: AgentChoice;
@@ -198,9 +199,7 @@ function BranchPrefixRow({ settings, onRemember }: SettingsGroupProps) {
   return (
     <SettingsRow
       title="Branch prefix"
-      description={
-        isValid ? "For example, onyx or onyx/ produces onyx/add-search. Leave empty for no prefix." : BRANCH_PREFIX_RULE
-      }
+      description={isValid ? BRANCH_PREFIX_HINT : BRANCH_PREFIX_RULE}
       control={
         <input
           type="text"
@@ -255,7 +254,7 @@ function VersionRow() {
     <SettingsRow
       title={
         <span className="inline-flex items-center gap-2">
-          <OnyxMark className="size-4" />
+          <ExarchMark className="size-4" />
           <span>Version</span>
           <code className="text-2xs font-medium text-muted-foreground">{version.data ?? "unknown"}</code>
         </span>

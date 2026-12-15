@@ -32,7 +32,7 @@ const UNIT_OPTIONS: SelectOption<RepeatUnit>[] = [
   { value: "hours", label: "Hours" },
 ];
 const SECTION_DESCRIPTION =
-  "Start a session on a timer in this Mac's time zone while Onyx Hive is open. New ones use the default agent.";
+  "Start a session on a timer in this Mac's time zone while Exarch is open. New ones use the default agent.";
 const FIELD_LABEL = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
 
 type Editing = Schedule | typeof NEW_SCHEDULE | null;

@@ -13,7 +13,7 @@ import { suggestionSources, useCapabilities, useUltracodeAvailability } from "..
 import { usePresets } from "../usePresets";
 import { useProjectFiles } from "../useProjectFiles";
 import { Composer, COMPOSER_PLACEHOLDER, type VoiceTarget } from "./Composer";
-import { OnyxMark } from "./OnyxMark";
+import { ExarchMark } from "./ExarchMark";
 import { AgentPicker } from "./AgentPicker";
 import { PresetPicker } from "./PresetPicker";
 import { CONTROL_CLASS, type AgentChoice } from "./ComposerControls";
@@ -260,7 +260,7 @@ export function NewChat(props: NewChatProps) {
             </h1>
           ) : (
             <div className="flex flex-col items-center gap-4">
-              <OnyxMark className="size-12" />
+              <ExarchMark className="size-12" />
               <h1 className="text-center text-3xl font-normal tracking-tight text-foreground">
                 Add a project to start
               </h1>
