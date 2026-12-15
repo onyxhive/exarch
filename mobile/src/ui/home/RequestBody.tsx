@@ -92,6 +92,7 @@ export function RequestBody({ chat, project, request, isOnline, onOpen, onDecide
       {!item && <UnknownBody isOnline={isOnline} onOpen={openChat} />}
       {item?.kind === "permission" && (
         <PermissionBody
+          key={item.requestId}
           item={item}
           isEnabled={isOnline}
           onOpen={openChat}

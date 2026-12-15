@@ -229,7 +229,7 @@ export function AskPanel(props: AskPanelProps) {
           {asker}
         </Text>
       )}
-      {!isSlim && item.kind === "permission" && <ApprovalBody {...props} item={item} />}
+      {!isSlim && item.kind === "permission" && <ApprovalBody key={item.requestId} {...props} item={item} />}
       {!isSlim && item.kind === "question" && !isTyping && (
         <QuestionBody key={item.requestId} {...props} item={item} />
       )}
