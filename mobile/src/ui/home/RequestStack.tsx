@@ -55,7 +55,7 @@ const DRAG_TILT = 0.012;
 const LEAVING_OPACITY = 0.6;
 const WAITING_SCALE = 0.955;
 const WAITING_OFFSET = 9;
-const BACK_CARD_HEIGHT = 60;
+const BACK_CARD_TOP = 14;
 const MIDDLE_INSET = 14;
 const BACK_INSET = 28;
 const DEEP_STACK = 3;
@@ -247,8 +247,8 @@ const styles = StyleSheet.create({
   ghost: { position: "absolute", top: 0, left: 0, right: 0 },
   behind: {
     position: "absolute",
+    top: BACK_CARD_TOP,
     bottom: 0,
-    height: BACK_CARD_HEIGHT,
     borderRadius: radii.request,
     boxShadow: shadows.raised,
   },

@@ -8,6 +8,7 @@ import type { Place } from "@/hive/lastPlace";
 import { machineKindOf } from "@/hive/machineKind";
 import { refreshMachines, useDiscovery } from "@/hive/machines";
 import { useSavedHives, type SavedHive } from "@/hive/savedHives";
+import { useOnlineHiveId } from "@/hive/useOnlineHiveId";
 import { useUnsavedMachines } from "@/hive/unsavedMachines";
 import { Icon } from "@/ui/Icon";
 import { PressableScale } from "@/ui/PressableScale";
@@ -62,8 +63,8 @@ function SavedMachine({ hive, system, current, onPick, onNewWorkspace, ...sectio
   );
 }
 
-function CurrentUsage({ hiveId }: { hiveId: string }) {
-  const connection = useHive(hiveId);
+function AccountUsage({ preferredHiveId }: { preferredHiveId: string }) {
+  const connection = useHive(useOnlineHiveId(preferredHiveId));
   return connection && <UsageCards key={connection.connectionId} client={connection.client} />;
 }
 
@@ -142,7 +143,7 @@ function SwitcherContent({
 
   return (
     <>
-      <CurrentUsage hiveId={current.hiveId} />
+      <AccountUsage preferredHiveId={current.hiveId} />
       <View style={styles.machines}>
         {hives.map((hive) => (
           <SavedMachine

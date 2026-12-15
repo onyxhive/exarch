@@ -23,9 +23,8 @@ export function NewChatDock({ hiveId, workspaceId }: NewChatDockProps) {
   const { bottom } = useDockLayout();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const hasSeveralMachines = useSavedHives().length >= MIN_MACHINES;
-  const startChat = () => openNewChat(hiveId, { workspaceId });
   const actions: readonly MenuAction[] = [
-    { label: "Use a preset", icon: "bookmark", onPress: startChat },
+    { label: "Use a preset", icon: "bookmark", onPress: () => openNewChat(hiveId, { workspaceId, start: "preset" }) },
     { label: "Run on a schedule", icon: "clock", onPress: () => openNewSchedule(hiveId) },
     ...(hasSeveralMachines
       ? [{ label: "Run on several machines", icon: "stack", onPress: () => router.push("/runs/new") } as const]
@@ -43,7 +42,7 @@ export function NewChatDock({ hiveId, workspaceId }: NewChatDockProps) {
       >
         <Icon name="plus" size={PLUS_SIZE} color={colors.bright} />
       </PressableScale>
-      <PressableScale style={styles.field} onPress={startChat} accessibilityLabel="New chat">
+      <PressableScale style={styles.field} onPress={() => openNewChat(hiveId, { workspaceId })} accessibilityLabel="New chat">
         <Text style={styles.placeholder} numberOfLines={1} maxFontSizeMultiplier={CHROME_FONT_SCALE}>
           New chat
         </Text>
@@ -53,7 +52,7 @@ export function NewChatDock({ hiveId, workspaceId }: NewChatDockProps) {
         color={colors.bright}
         pressedColor={colors.brightPressed}
         pressedScale={BUTTON_PRESSED_SCALE}
-        onPress={startChat}
+        onPress={() => openNewChat(hiveId, { workspaceId, start: "voice" })}
         accessibilityLabel="New chat by voice"
       >
         <Icon name="mic" size={MIC_SIZE} color={colors.ink} />

@@ -43,7 +43,7 @@ export function HomeHeader({ machine, status, title, onSwitch, onSearch, onAddPr
         accessibilityLabel={`${title} on ${machine}, ${MACHINE_STATUS_LABEL[status]}`}
         accessibilityHint="Opens usage, machines and workspaces"
       >
-        <Animated.View key={`${machine}/${title}`} entering={appearing}>
+        <Animated.View key={`${machine}/${title}`} entering={appearing} style={styles.names}>
           <View style={styles.machine}>
             <StatusDot isOnline={isOnline} />
             <Text style={styles.machineName} numberOfLines={1} maxFontSizeMultiplier={CHROME_FONT_SCALE}>
@@ -80,6 +80,7 @@ const styles = StyleSheet.create({
     paddingRight: space.md,
   },
   where: { flex: 1, alignItems: "flex-start" },
+  names: { maxWidth: "100%" },
   machine: { flexDirection: "row", alignItems: "center", gap: 7 },
   machineName: { flexShrink: 1, ...type.label, lineHeight: 18, color: colors.soft },
   workspace: { flexDirection: "row", alignItems: "center", gap: 5 },

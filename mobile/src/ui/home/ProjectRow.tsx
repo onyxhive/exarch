@@ -15,6 +15,7 @@ interface ProjectRowProps {
   path: string;
   counts: ChatCounts | undefined;
   isFresh: boolean;
+  onFresh: () => void;
   onPress: () => void;
 }
 
@@ -30,7 +31,7 @@ function signalOf(counts: ChatCounts | undefined): { status: "permission" | "run
   return null;
 }
 
-export function ProjectRow({ project, path, counts, isFresh, onPress }: ProjectRowProps) {
+export function ProjectRow({ project, path, counts, isFresh, onFresh, onPress }: ProjectRowProps) {
   const signal = signalOf(counts);
   const freshness = useSharedValue(isFresh ? 1 : 0);
   const glow = useAnimatedStyle(() => ({
@@ -42,7 +43,7 @@ export function ProjectRow({ project, path, counts, isFresh, onPress }: ProjectR
   }, [freshness]);
 
   return (
-    <Animated.View style={glow}>
+    <Animated.View style={glow} onLayout={isFresh ? onFresh : undefined}>
       <PressableScale
         style={styles.row}
         pressedColor={colors.raisedPressed}

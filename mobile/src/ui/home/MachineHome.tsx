@@ -44,7 +44,7 @@ function statusNotice(status: HiveStatus, machine: string, onSwitch: () => void,
   if (status === "offline") {
     return {
       title: `${machine} is offline`,
-      detail: "These are the saved chats",
+      detail: "Showing what this phone saved",
       action: { label: "Switch", onPress: onSwitch },
     };
   }
@@ -78,7 +78,7 @@ export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace 
         title={workspace?.name ?? hive.name}
         onSwitch={onSwitch}
         onSearch={() => openSearch(hive.id)}
-        onAddProject={shownId ? addProject : null}
+        onAddProject={shownId && status !== "offline" ? addProject : null}
       />
       {shownId ? (
         <Animated.View key={shownId} entering={arriving} style={styles.body}>
@@ -122,5 +122,5 @@ export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace 
 
 const styles = StyleSheet.create({
   body: { flex: 1 },
-  loading: { paddingTop: space.xl * 2 },
+  loading: { paddingTop: space.xl },
 });

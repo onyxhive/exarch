@@ -1,5 +1,5 @@
 import { StyleSheet, View } from "react-native";
-import Animated, { FadeIn, useAnimatedStyle, withTiming } from "react-native-reanimated";
+import Animated, { FadeIn, LayoutAnimationConfig, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { scopeKey, type Scope } from "@/hive/board";
 import { isRefused } from "@/hive/client";
 import type { HiveConnection } from "@/hive/connections";
@@ -114,22 +114,24 @@ export function MachineSection({
             <Icon name="more" color={colors.soft} />
           </PressableScale>
         </View>
-        {isShown && (
-          <Animated.View entering={appearing}>
-            {workspaces?.map((workspace) => (
-              <WorkspaceRow
-                key={workspace.id}
-                workspace={workspace}
-                counts={countsIn(workspace.id)}
-                isCurrent={workspace.id === currentId}
-                isOnline={isOnline}
-                onPress={() => onPick(workspace.id)}
-                onManage={() => onLeave(() => onManage(workspace.id))}
-              />
-            ))}
-            {isOnline && <NewWorkspaceRow onPress={onNewWorkspace} />}
-          </Animated.View>
-        )}
+        <LayoutAnimationConfig skipEntering>
+          {isShown && (
+            <Animated.View entering={appearing}>
+              {workspaces?.map((workspace) => (
+                <WorkspaceRow
+                  key={workspace.id}
+                  workspace={workspace}
+                  counts={countsIn(workspace.id)}
+                  isCurrent={workspace.id === currentId}
+                  isOnline={isOnline}
+                  onPress={() => onPick(workspace.id)}
+                  onManage={() => onLeave(() => onManage(workspace.id))}
+                />
+              ))}
+              {isOnline && <NewWorkspaceRow onPress={onNewWorkspace} />}
+            </Animated.View>
+          )}
+        </LayoutAnimationConfig>
       </View>
     </HiveClientContext>
   );

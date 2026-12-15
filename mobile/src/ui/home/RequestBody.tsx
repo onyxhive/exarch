@@ -68,7 +68,7 @@ function UnknownBody({ isOnline, onOpen }: { isOnline: boolean; onOpen: () => vo
     <View>
       <View style={styles.command}>
         <Text style={[styles.commandText, styles.waiting]}>
-          {isOnline ? "Getting the request" : "Shown when the machine is back online"}
+          {isOnline ? "Open the chat to see the request" : "Shown when the machine is back online"}
         </Text>
       </View>
       <View style={styles.actions}>

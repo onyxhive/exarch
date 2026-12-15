@@ -234,7 +234,11 @@ export function WorkspaceBoard({
           <HomeEmpty title="Add a project to start" action={{ label: "Add project", onPress: onAddProject }} />
         )}
         {isEmpty && !hasNoProjects && isLoaded && <HomeEmpty title="No chats yet" />}
-        {isEmpty && !hasNoProjects && !isLoaded && isOnline && <SkeletonRows label="Loading chats" />}
+        {isEmpty && !hasNoProjects && !isLoaded && (isOnline || !notice) && (
+          <View style={styles.loading}>
+            <SkeletonRows label="Loading chats" />
+          </View>
+        )}
         {isEmpty && !hasNoProjects && !isLoaded && !isOnline && notice && (
           <HomeEmpty title="No saved chats here" detail="They show up when the machine is back online." />
         )}
@@ -281,5 +285,6 @@ export function WorkspaceBoard({
 
 const styles = StyleSheet.create({
   body: { flex: 1 },
+  loading: { paddingTop: space.xl },
   gap: { height: space.sm },
 });
