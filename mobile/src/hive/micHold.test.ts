@@ -34,9 +34,15 @@ test("press and hold records and releasing sends, then waits for the hive", () =
   assert.deepEqual(nextMicHold(hold, { kind: "sent" }).hold, IDLE_MIC);
 });
 
-test("a release sooner than the minimum is discarded as an accidental tap", () => {
-  const { hold, effects } = play([press(), release(MIN_VOICE_MS - 1)]);
-  assert.deepEqual(effects, ["startRecording", "discardRecording"]);
+test("a tap keeps recording without a finger, and the next tap sends", () => {
+  const { hold, effects } = play([press(), release(MIN_VOICE_MS - 1), slide(-200), press(5000), release(5050)]);
+  assert.deepEqual(effects, ["startRecording", "none", "none", "sendRecording", "none"]);
+  assert.deepEqual(hold, { phase: "sending" });
+});
+
+test("cancelling a recording that was started with a tap discards it", () => {
+  const { hold, effects } = play([press(), release(10), { kind: "cancel" }]);
+  assert.deepEqual(effects, ["startRecording", "none", "discardRecording"]);
   assert.deepEqual(hold, IDLE_MIC);
 });
 

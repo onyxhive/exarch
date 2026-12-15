@@ -5,7 +5,7 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
-  useAudioRecorderState,
+  type AudioRecorder,
   type RecordingOptions,
 } from "expo-audio";
 import { File } from "expo-file-system";
@@ -17,7 +17,6 @@ import { VOICE_STATUS_EVENT, type VoiceStatus } from "@desktop/voice";
 const VOICE_MIME_TYPE = "audio/mp4";
 const VOICE_SAMPLE_RATE = 16_000;
 const VOICE_BIT_RATE = 32_000;
-const ELAPSED_REFRESH_MS = 250;
 const MICROPHONE_DENIED = "Allow microphone access in Settings to send voice messages";
 
 const VOICE_RECORDING: RecordingOptions = {
@@ -25,6 +24,7 @@ const VOICE_RECORDING: RecordingOptions = {
   sampleRate: VOICE_SAMPLE_RATE,
   numberOfChannels: 1,
   bitRate: VOICE_BIT_RATE,
+  isMeteringEnabled: true,
   android: { outputFormat: "mpeg4", audioEncoder: "aac" },
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MEDIUM },
   web: { mimeType: "audio/webm", bitsPerSecond: VOICE_BIT_RATE },
@@ -38,7 +38,7 @@ export interface VoiceUpload {
 export interface VoiceMessage {
   isSupported: boolean;
   hold: MicHold;
-  elapsedMs: number;
+  recorder: AudioRecorder;
   status: VoiceStatus | null;
   apply: (input: MicInput) => void;
 }
@@ -60,7 +60,6 @@ interface VoiceMessageOptions {
 
 export function useVoiceMessage({ client, isOnline, onError, deliver }: VoiceMessageOptions): VoiceMessage {
   const recorder = useAudioRecorder(VOICE_RECORDING);
-  const recorderState = useAudioRecorderState(recorder, ELAPSED_REFRESH_MS);
   const [hold, setHold] = useState<MicHold>(IDLE_MIC);
   const [status, setStatus] = useState<VoiceStatus | null>(null);
   const [isSupported, setIsSupported] = useState(false);
@@ -153,5 +152,5 @@ export function useVoiceMessage({ client, isOnline, onError, deliver }: VoiceMes
     }
   }
 
-  return { isSupported, hold, elapsedMs: recorderState.durationMillis, status, apply };
+  return { isSupported, hold, recorder, status, apply };
 }
