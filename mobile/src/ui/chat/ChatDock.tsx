@@ -1,5 +1,6 @@
-import { useState } from "react";
-import { Keyboard, StyleSheet, View } from "react-native";
+import { useCallback, useState } from "react";
+import { BackHandler, Keyboard, StyleSheet, View } from "react-native";
+import { useFocusEffect } from "expo-router";
 import type { Chat, ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "@/hive/client";
 import {
@@ -78,8 +79,20 @@ export function ChatDock({
   useBlurWithKeyboard();
   const isRunning = chat?.state === "running";
   const hasCrew = busyCount(crew) > 0;
+  const isCrewShown = isCrewOpen && hasCrew && !isFocused;
   const isSlim = ask !== null && isReadingBack && !isFocused;
   const shownProblem = ownProblem ?? request.problem ?? problem;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!isCrewShown) return;
+      const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+        setIsCrewOpen(false);
+        return true;
+      });
+      return () => subscription.remove();
+    }, [isCrewShown]),
+  );
 
   function changeFocus(next: boolean) {
     setIsFocused(next);
@@ -130,7 +143,7 @@ export function ChatDock({
         {hasCrew && (
           <CrewStrip
             crew={crew}
-            isOpen={isCrewOpen && !isFocused}
+            isOpen={isCrewShown}
             isAsking={ask !== null}
             onToggle={toggleCrew}
             onOpenAgent={onOpenAgent}
