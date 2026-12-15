@@ -1,10 +1,12 @@
 import { createContext, forwardRef, useCallback, useContext } from "react";
 import type { LayoutChangeEvent, ScrollViewProps } from "react-native";
-import Animated, { useAnimatedScrollHandler } from "react-native-reanimated";
+import Animated, { useEvent } from "react-native-reanimated";
 import { KeyboardChatScrollView, type KeyboardChatScrollViewRef } from "react-native-keyboard-controller";
 import type { ThreadScroller } from "./useThreadScroll";
 
 export const ThreadScrollerContext = createContext<ThreadScroller | null>(null);
+
+const DRAG_START_ONLY = ["onScrollBeginDrag"];
 
 function useThreadScroller(): ThreadScroller {
   const scroller = useContext(ThreadScrollerContext);
@@ -18,7 +20,10 @@ export const ThreadScrollView = forwardRef<KeyboardChatScrollViewRef, ScrollView
 ) {
   const thread = useThreadScroller();
   const { scroller, holdFromDrag } = thread;
-  const onScrollBeginDrag = useAnimatedScrollHandler({ onBeginDrag: () => holdFromDrag() });
+  const onScrollBeginDrag = useEvent(() => {
+    "worklet";
+    holdFromDrag();
+  }, DRAG_START_ONLY) as unknown as ScrollViewProps["onScrollBeginDrag"];
 
   const attach = useCallback(
     (node: KeyboardChatScrollViewRef | null) => {
