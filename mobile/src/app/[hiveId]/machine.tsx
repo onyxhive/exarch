@@ -10,18 +10,23 @@ import {
   RESTART_HIVE,
   toneOfPercent,
   volumeUsedPercent,
+  type HealthTone,
   type MachineHealth,
   type VolumeRole,
 } from "@/hive/machineHealth";
 import { useMachineHealth } from "@/hive/machineHooks";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
-import { HEALTH_TONE_COLOR } from "@/ui/HealthCard";
 import { HiveGate } from "@/ui/HiveGate";
 import { InfoGroup, InfoRow } from "@/ui/InfoRows";
 import { colors, space, type } from "@/ui/theme";
 
 const ROLE_LABEL: Record<VolumeRole, string> = { data: "hive data", projects: "projects" };
+const HEALTH_TONE_COLOR: Record<HealthTone, string> = {
+  ok: colors.success,
+  warning: colors.warning,
+  critical: colors.error,
+};
 const REFRESH_HINT = "Pull down to check again.";
 
 function percentColor(percent: number): string | undefined {

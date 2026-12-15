@@ -4,6 +4,8 @@ import { scopeKey, type Scope } from "@/hive/board";
 import { isRefused } from "@/hive/client";
 import type { HiveConnection } from "@/hive/connections";
 import { workspaceToShow } from "@/hive/lastPlace";
+import { healthSummary, healthTone } from "@/hive/machineHealth";
+import { useMachineHealth } from "@/hive/machineHooks";
 import { machineKindOf } from "@/hive/machineKind";
 import { useWorkspaces } from "@/hive/sessionBoard";
 import { blockedCount, useScopeCounts } from "@/hive/useScopeCounts";
@@ -63,6 +65,8 @@ export function MachineSection({
   const { hive, client, connectionId } = connection;
   const status = useSettledStatus(client);
   const isOnline = status === "online";
+  const health = useMachineHealth(client).data;
+  const isStrained = isOnline && health !== null && healthTone(health) === "critical";
   const { workspaces } = useWorkspaces(connectionId, client);
   const currentId = isCurrent ? workspaceToShow({ workspaceId: openedWorkspaceId, listWhenOpened: null }, workspaces) : null;
   const scopes = (workspaces ?? []).map((workspace): Scope => ({ workspaceId: workspace.id, projectId: null }));
@@ -90,7 +94,7 @@ export function MachineSection({
           <SheetRow
             icon={machineKindOf(hive.name, system)}
             title={hive.name}
-            detail={MACHINE_STATUS_LABEL[status]}
+            detail={isStrained ? healthSummary(health) : MACHINE_STATUS_LABEL[status]}
             isOnline={isOnline}
             isQuiet={!isOnline}
             isExpanded={isShown}

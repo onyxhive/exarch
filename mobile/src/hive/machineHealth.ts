@@ -90,11 +90,6 @@ export function formatUptime(seconds: number): string {
   return `${minutes}m`;
 }
 
-export function agentsLabel(count: number): string {
-  if (count === 0) return "No agents working";
-  return count === 1 ? "1 agent working" : `${count} agents working`;
-}
-
 export function healthSummary(health: MachineHealth): string {
   const fullest = fullestVolume(health);
   const parts = [`CPU ${Math.round(health.cpuPercent)}%`, `Memory ${memoryPercent(health)}%`];

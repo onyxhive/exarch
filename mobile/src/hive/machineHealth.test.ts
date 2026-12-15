@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  agentsLabel,
   formatBytes,
   formatUptime,
   fullestVolume,
@@ -54,7 +53,6 @@ test("formats sizes, uptime and agent counts in plain words", () => {
     "3.0 TB",
   ]);
   assert.deepEqual([59, 3_700, 90_000].map(formatUptime), ["0m", "1h 1m", "1d 1h"]);
-  assert.deepEqual([0, 1, 3].map(agentsLabel), ["No agents working", "1 agent working", "3 agents working"]);
 });
 
 test("asks for a forced restart only while agents are mid-turn", () => {
