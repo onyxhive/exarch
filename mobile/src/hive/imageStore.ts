@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, useHiveStatus } from "./connections";
-import { forgetCached, readCached, writeCached } from "./deviceCache";
+import { forgetCached, forgetMemoryWithHive, readCached, writeCached } from "./deviceCache";
 import {
   CHAT_IMAGE_COMMAND,
   imageKey,
@@ -17,6 +17,10 @@ import {
 
 const recentByHive = new Map<string, CachedImage[]>();
 const loadsInFlight = new Map<string, Promise<ImageAttachment>>();
+
+forgetMemoryWithHive((isForgotten) => {
+  [...recentByHive.keys()].filter(isForgotten).forEach((key) => recentByHive.delete(key));
+});
 
 function recentKey(cacheKey: string): string {
   return `${cacheKey}:images`;

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
-import { hiveCacheKey } from "./deviceCache";
-import { useSavedHives, type SavedHive } from "./savedHives";
+import { forgetHiveCache, hiveCacheKey } from "./deviceCache";
+import { removeHive, useSavedHives, type SavedHive } from "./savedHives";
 
 interface Connection {
   key: string;
@@ -47,15 +47,22 @@ export function clientFor(hive: SavedHive): HiveClient {
   return connectionFor(hive).client;
 }
 
+export function openConnection(hive: SavedHive): HiveConnection {
+  const { client, connectionId } = connectionFor(hive);
+  return { hive, client, connectionId };
+}
+
 export function cacheKeyOf(client: HiveClient): string {
   const cacheKey = cacheKeysByClient.get(client);
   if (cacheKey === undefined) throw new Error("This hive connection was not opened from a saved hive");
   return cacheKey;
 }
 
-export function disconnect(hiveId: string): void {
+export async function removeMachine(hiveId: string): Promise<void> {
+  await removeHive(hiveId);
   connections.get(hiveId)?.client.stop();
   connections.delete(hiveId);
+  await forgetHiveCache(hiveId);
 }
 
 export function errorMessage(error: unknown): string {
@@ -64,9 +71,7 @@ export function errorMessage(error: unknown): string {
 
 export function useHive(hiveId: string): HiveConnection | null {
   const hive = useSavedHives().find((saved) => saved.id === hiveId);
-  if (!hive) return null;
-  const { client, connectionId } = connectionFor(hive);
-  return { hive, client, connectionId };
+  return hive ? openConnection(hive) : null;
 }
 
 export function useHiveStatus(client: HiveClient): HiveStatus {

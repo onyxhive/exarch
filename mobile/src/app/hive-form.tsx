@@ -4,8 +4,8 @@ import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DEFAULT_PORT } from "@/hive/client";
-import { disconnect } from "@/hive/connections";
-import { newHiveId, removeHive, saveHive, useSavedHives } from "@/hive/savedHives";
+import { removeMachine } from "@/hive/connections";
+import { newHiveId, saveHive, useSavedHives } from "@/hive/savedHives";
 import { Button } from "@/ui/Button";
 import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
@@ -38,8 +38,7 @@ export default function HiveFormScreen() {
         text: "Remove",
         style: "destructive",
         onPress: async () => {
-          disconnect(existing.id);
-          await removeHive(existing.id);
+          await removeMachine(existing.id);
           router.back();
         },
       },

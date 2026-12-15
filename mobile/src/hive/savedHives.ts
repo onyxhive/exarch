@@ -62,5 +62,4 @@ export async function saveHive(hive: SavedHive): Promise<void> {
 
 export async function removeHive(hiveId: string): Promise<void> {
   await replaceHives(hives.filter((saved) => saved.id !== hiveId));
-  await forgetHiveCache(hiveId);
 }
