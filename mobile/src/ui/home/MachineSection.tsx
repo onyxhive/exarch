@@ -7,9 +7,10 @@ import { workspaceToShow } from "@/hive/lastPlace";
 import { healthSummary, healthTone } from "@/hive/machineHealth";
 import { useMachineHealth } from "@/hive/machineHooks";
 import { machineKindOf } from "@/hive/machineKind";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { isOldReading } from "@/hive/usageReadings";
 import { blockedCount, useScopeCounts } from "@/hive/useScopeCounts";
 import { useSettledStatus } from "@/hive/useSettledStatus";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { HiveClientContext } from "@/ui/HiveClientContext";
 import { Icon } from "@/ui/Icon";
 import { useMenu } from "@/ui/Menu";
@@ -17,6 +18,7 @@ import { timings } from "@/ui/motion";
 import { PressableScale } from "@/ui/PressableScale";
 import { StatusGlyph } from "@/ui/StatusGlyph";
 import { colors, motion, radii, space, TOUCH_TARGET } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 import { openHiveForm, openMachinePage } from "./links";
 import { SheetRow } from "./SheetRow";
 import { MACHINE_STATUS_LABEL } from "./StatusDot";
@@ -70,7 +72,8 @@ export function MachineSection({
   const { workspaces } = useWorkspaces(connectionId, client);
   const currentId = isCurrent ? workspaceToShow({ workspaceId: openedWorkspaceId, listWhenOpened: null }, workspaces) : null;
   const scopes = (workspaces ?? []).map((workspace): Scope => ({ workspaceId: workspace.id, projectId: null }));
-  const counts = useScopeCounts(client, scopes);
+  const { counts, countedAt } = useScopeCounts(client, scopes);
+  const hasOldCounts = isOldReading(countedAt, useNow());
   const countsIn = (workspaceId: string) => counts.get(scopeKey({ workspaceId, projectId: null }));
   const isShown = isUnfolded ?? (isOnline || status === "connecting" || isCurrent);
   const isBlocked = scopes.some(({ workspaceId }) => {
@@ -78,7 +81,7 @@ export function MachineSection({
     return known && blockedCount(known) > 0;
   });
   const edit = () => onLeave(() => openHiveForm({ hiveId: hive.id }));
-  const menu = useMenu([
+  const { anchor, open, openFromLongPress } = useMenu([
     { label: "Health", icon: "pulse", onPress: () => onLeave(() => openMachinePage(hive.id, "machine")) },
     { label: "Usage", icon: "chart", onPress: () => onLeave(() => openMachinePage(hive.id, "usage")) },
     { label: "Schedules", icon: "clock", onPress: () => onLeave(() => openMachinePage(hive.id, "schedules")) },
@@ -99,7 +102,7 @@ export function MachineSection({
             isQuiet={!isOnline}
             isExpanded={isShown}
             onPress={() => (isRefused(status) ? edit() : onFold(!isShown))}
-            onLongPress={menu.openFromLongPress}
+            onLongPress={openFromLongPress}
             trailing={
               <>
                 {!isShown && isOnline && isBlocked && <StatusGlyph status="permission" size={SIGNAL_SIZE} />}
@@ -109,10 +112,10 @@ export function MachineSection({
             }
           />
           <PressableScale
-            ref={menu.anchor}
+            ref={anchor}
             style={styles.menuButton}
             pressedColor={colors.float}
-            onPress={menu.open}
+            onPress={open}
             accessibilityLabel={`${hive.name} actions`}
           >
             <Icon name="more" color={colors.soft} />
@@ -128,6 +131,7 @@ export function MachineSection({
                   counts={countsIn(workspace.id)}
                   isCurrent={workspace.id === currentId}
                   isOnline={isOnline}
+                  hasOldCounts={hasOldCounts}
                   onPress={() => onPick(workspace.id)}
                   onManage={() => onLeave(() => onManage(workspace.id))}
                 />

@@ -15,6 +15,7 @@ interface WorkspaceRowProps {
   counts: ChatCounts | undefined;
   isCurrent: boolean;
   isOnline: boolean;
+  hasOldCounts: boolean;
   onPress: () => void;
   onManage: () => void;
 }
@@ -42,7 +43,15 @@ function signalOf(counts: ChatCounts | undefined): { label: string; content: Rea
   return null;
 }
 
-export function WorkspaceRow({ workspace, counts, isCurrent, isOnline, onPress, onManage }: WorkspaceRowProps) {
+export function WorkspaceRow({
+  workspace,
+  counts,
+  isCurrent,
+  isOnline,
+  hasOldCounts,
+  onPress,
+  onManage,
+}: WorkspaceRowProps) {
   const signal = isOnline ? signalOf(counts) : null;
 
   function manage() {
@@ -72,7 +81,7 @@ export function WorkspaceRow({ workspace, counts, isCurrent, isOnline, onPress, 
       >
         {workspace.name}
       </Text>
-      {signal && <View style={styles.signal}>{signal.content}</View>}
+      {signal && <View style={[styles.signal, hasOldCounts && styles.oldSignal]}>{signal.content}</View>}
     </PressableScale>
   );
 }
@@ -120,5 +129,6 @@ const styles = StyleSheet.create({
     borderColor: colors.outline,
   },
   signal: { flexDirection: "row", alignItems: "center", gap: space.sm, borderRadius: radii.pill },
+  oldSignal: { opacity: 0.5 },
   count: { ...type.label, color: colors.bright, fontWeight: "500", fontVariant: ["tabular-nums"] },
 });

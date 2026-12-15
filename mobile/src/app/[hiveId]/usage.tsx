@@ -7,6 +7,7 @@ import type { HiveClient } from "@/hive/client";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
 import { usePlanUsage, useUsageCosts } from "@/hive/machineHooks";
 import { costliestFirst, costNote, machineTotal } from "@/hive/usageCosts";
+import { checkedLabel, isOldReading } from "@/hive/usageReadings";
 import { Banner } from "@/ui/Banner";
 import { HiveGate } from "@/ui/HiveGate";
 import { InfoGroup, InfoRow } from "@/ui/InfoRows";
@@ -40,6 +41,8 @@ function Usage({ hive, client }: HiveConnection) {
   const now = useNow();
   const data = costs.data;
   const chats = data ? costliestFirst(data.topChats, window) : [];
+  const isOld = data !== null && (status !== "online" || isOldReading(data.generatedAt, now));
+  const ageNote = isOld ? checkedLabel(data.generatedAt, now) : null;
 
   return (
     <>
@@ -85,7 +88,7 @@ function Usage({ hive, client }: HiveConnection) {
                 ))
               )}
             </InfoGroup>
-            <Text style={styles.hint}>{costNote(data.unpricedModels)}</Text>
+            <Text style={styles.hint}>{[ageNote, costNote(data.unpricedModels)].filter(Boolean).join(" ")}</Text>
           </>
         )}
       </ScrollView>

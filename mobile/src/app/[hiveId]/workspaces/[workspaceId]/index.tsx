@@ -6,7 +6,7 @@ import type { Project, Workspace } from "@desktop/types";
 import { scopeKey, type Scope } from "@/hive/board";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
 import { shortPath } from "@/hive/folderCrumbs";
-import { useWorkspaces } from "@/hive/sessionBoard";
+import { useWorkspaces } from "@/hive/workspaceList";
 import { useHomeFolder } from "@/hive/useHomeFolder";
 import { useScopeCounts } from "@/hive/useScopeCounts";
 import { useSettledStatus } from "@/hive/useSettledStatus";
@@ -48,7 +48,7 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
   const [projectMenu, setProjectMenu] = useState<ProjectMenu | null>(null);
   const workspaceId = workspace.id;
   const scopes = workspace.projects.map((project): Scope => ({ workspaceId, projectId: project.id }));
-  const counts = useScopeCounts(client, scopes);
+  const { counts } = useScopeCounts(client, scopes);
 
   function changeLogo() {
     void run(async () => {
@@ -150,7 +150,7 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
                 key={project.id}
                 project={project}
                 path={shortPath(project.path, home)}
-                counts={counts.get(scopeKey({ workspaceId, projectId: project.id }))}
+                counts={isOnline ? counts.get(scopeKey({ workspaceId, projectId: project.id })) : undefined}
                 isFresh={project.path === fresh}
                 onFresh={() => page.current?.scrollToEnd({ animated: false })}
                 onPress={() => setProjectMenu({ project, isOpen: true })}

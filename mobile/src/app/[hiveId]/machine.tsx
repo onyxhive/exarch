@@ -16,6 +16,7 @@ import {
   type VolumeRole,
 } from "@/hive/machineHealth";
 import { useMachineHealth } from "@/hive/machineHooks";
+import { checkedLabel } from "@/hive/usageReadings";
 import { Banner } from "@/ui/Banner";
 import { Button } from "@/ui/Button";
 import { HiveGate } from "@/ui/HiveGate";
@@ -36,9 +37,7 @@ function percentColor(percent: number): string | undefined {
 }
 
 function checkedNote(health: MachineHealth | null): string {
-  if (!health) return REFRESH_HINT;
-  const time = new Date(health.checkedAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  return `Checked ${time}. ${REFRESH_HINT}`;
+  return health ? `${checkedLabel(health.checkedAt, Date.now())} ${REFRESH_HINT}` : REFRESH_HINT;
 }
 
 function HealthRows({ health }: { health: MachineHealth }) {
