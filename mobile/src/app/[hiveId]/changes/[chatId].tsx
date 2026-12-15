@@ -13,7 +13,17 @@ function fileCount(count: number): string {
   return `${count} file${count === 1 ? "" : "s"} changed`;
 }
 
-function ChangedFiles({ files, bottomInset }: { files: FileEdits[]; bottomInset: number }) {
+function withFirst(files: FileEdits[], path: string | undefined): FileEdits[] {
+  return [...files.filter((file) => file.path === path), ...files.filter((file) => file.path !== path)];
+}
+
+interface ChangedFilesProps {
+  files: FileEdits[];
+  openedPath?: string;
+  bottomInset: number;
+}
+
+function ChangedFiles({ files, openedPath, bottomInset }: ChangedFilesProps) {
   const totals = totalsOf(files);
   const summary = (
     <View style={styles.summary}>
@@ -23,18 +33,18 @@ function ChangedFiles({ files, bottomInset }: { files: FileEdits[]; bottomInset:
   );
   return (
     <FlatList
-      data={files}
+      data={withFirst(files, openedPath)}
       keyExtractor={(file) => file.path}
       contentContainerStyle={[styles.list, { paddingBottom: bottomInset + space.lg }]}
       ListHeaderComponent={files.length > 0 ? summary : undefined}
-      renderItem={({ item }) => <FileEditRow file={item} />}
-      ListEmptyComponent={<Text style={styles.empty}>The agent has not edited any files in this session.</Text>}
+      renderItem={({ item }) => <FileEditRow file={item} startsOpen={item.path === openedPath} />}
+      ListEmptyComponent={<Text style={styles.empty}>The agent has not edited any files in this chat.</Text>}
     />
   );
 }
 
 function SessionChanges({ client }: HiveConnection) {
-  const { chatId } = useLocalSearchParams<{ chatId: string }>();
+  const { chatId, file } = useLocalSearchParams<{ chatId: string; file?: string }>();
   const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
   const { files, error } = useChatChanges(client, chatId);
@@ -47,7 +57,7 @@ function SessionChanges({ client }: HiveConnection) {
       {isLoading && (
         <ActivityIndicator style={styles.loading} color={colors.mutedForeground} accessibilityLabel="Loading changes" />
       )}
-      {files && <ChangedFiles files={files} bottomInset={insets.bottom} />}
+      {files && <ChangedFiles files={files} openedPath={file} bottomInset={insets.bottom} />}
     </View>
   );
 }

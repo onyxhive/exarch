@@ -9,12 +9,10 @@ import {
 import {
   EMPTY_FEED,
   feedFromHistory,
-  reduceFeed,
   reduceLiveFeed,
-  withSentMessage,
   type ChatFeed,
 } from "@desktop/feed";
-import type { Chat, ImageAttachment, PermissionDecision, RuleScope } from "@desktop/types";
+import type { Chat, ImageAttachment } from "@desktop/types";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, errorMessage, useHiveEvent, useHiveQuery, useHiveStatus } from "./connections";
 import { readCached, writeCached } from "./deviceCache";
@@ -209,7 +207,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     };
   }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive]);
 
-  function loadOlder() {
+  const loadOlder = useCallback(() => {
     if (status !== "online") return;
     const request = olderPages.nextRequest();
     if (!request) return;
@@ -229,7 +227,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
         setIsLoadingOlder(false);
       },
     );
-  }
+  }, [client, chatId, status, olderPages]);
 
   useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
     if (payload.chatId !== chatId) return;
@@ -253,39 +251,24 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     [client, chatId],
   );
 
-  async function send(text: string, attachments: ImageAttachment[]) {
-    try {
+  const send = useCallback(
+    async (text: string, attachments: readonly ImageAttachment[]) => {
       await client.call("send_message", { chatId, text, attachments });
-    } catch (failure) {
-      const message = errorMessage(failure);
-      const unsent = (current: ChatFeed) => withSentMessage(current, text, attachments);
-      setFeed((current) => reduceFeed(unsent(current), { kind: "processExited", message }));
-      setError(message);
-    }
-  }
-
-  const stop = () => perform("interrupt_chat", {});
-
-  const decide = useCallback(
-    (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) =>
-      perform("answer_permission", { requestId, decision, suggestion }),
-    [perform],
+    },
+    [client, chatId],
   );
 
-  const answer = useCallback(
-    (requestId: string, answers: Record<string, string>) => perform("answer_question", { requestId, answers }),
-    [perform],
-  );
+  const stop = useCallback(() => perform("interrupt_chat", {}), [perform]);
+
+  const dismissError = useCallback(() => setError(null), []);
 
   return {
     feed,
     error,
     isShowingSaved,
-    dismissError: () => setError(null),
+    dismissError,
     send,
     stop,
-    decide,
-    answer,
     loadOlder,
     isLoadingOlder,
     isLoadingLatest,

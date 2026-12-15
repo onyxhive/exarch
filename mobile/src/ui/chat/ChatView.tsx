@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { isTurnActiveStatus } from "@desktop/status";
+import { displayTitle } from "@desktop/tasks";
+import type { FeedItem } from "@desktop/types";
+import { useChat, useChatFeed } from "@/hive/chats";
+import { useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useMessageJump } from "@/hive/messageJumpHooks";
+import { pendingRequestIn } from "@/hive/pendingRequests";
+import { useWorkspaces } from "@/hive/sessionBoard";
+import { useChatAgents } from "@/hive/useChatAgents";
+import { QuietMark } from "../ExarchMark";
+import { ScreenHeader } from "../ScreenHeader";
+import { colors, radii, shadows, space, type } from "../theme";
+import { ChatDock } from "./ChatDock";
+import { ChatMenu } from "./ChatMenu";
+import { chatSubtitle } from "./chatStatus";
+import { crewOf, waitingLabel } from "./crew";
+import { useDockMotion } from "./dockMotion";
+import { Thread, useThreadList } from "./Thread";
+import { lastUserRow, rowIndexOf, ThreadRows } from "./threadRows";
+import type { RowActions } from "./ThreadRowView";
+import { outboxKey, useOutbox } from "./useOutbox";
+import { ChatImageSource } from "./UserBubble";
+import { useStableList } from "./useStableList";
+import { useThreadScroll } from "./useThreadScroll";
+import { WorkingLine } from "./WorkingLine";
+import { workingLabel } from "./workingLabel";
+
+const JUMP_POSITION = 0.2;
+const NO_FOLDS: ReadonlySet<string> = new Set();
+const OFFLINE_EMPTY = "This chat is not saved on the phone yet. It opens when the machine is back.";
+const EMPTY = "Nothing here yet. Write below to start.";
+
+function isTurnItem(item: FeedItem): boolean {
+  return item.kind === "user" || item.kind === "subagent" || item.kind === "permission" || item.kind === "question";
+}
+
+function toggled(folds: ReadonlySet<string>, itemId: string): ReadonlySet<string> {
+  const next = new Set(folds);
+  if (!next.delete(itemId)) next.add(itemId);
+  return next;
+}
+
+function EmptyThread({ isLoading, isOnline }: { isLoading: boolean; isOnline: boolean }) {
+  if (isLoading && isOnline) {
+    return (
+      <View style={styles.empty} accessible accessibilityLabel="Loading the chat">
+        <QuietMark />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.empty}>
+      <Text style={styles.emptyText}>{isOnline ? EMPTY : OFFLINE_EMPTY}</Text>
+    </View>
+  );
+}
+
+export function ChatView({ hive, client, connectionId }: HiveConnection) {
+  const { chatId, lineId } = useLocalSearchParams<{ chatId: string; lineId?: string }>();
+  const connection = useHiveStatus(client);
+  const { chat, updateChat } = useChat(client, chatId);
+  const { feed, error, send, stop, dismissError, loadOlder, hasOlder, isLoadingOlder, isLoadingLatest } = useChatFeed(
+    client,
+    chatId,
+  );
+  const { workspaces } = useWorkspaces(connectionId, client);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [openFolds, setOpenFolds] = useState(NO_FOLDS);
+  const [threadRows] = useState(() => new ThreadRows());
+  const motion = useDockMotion();
+  const scroll = useThreadScroll(motion);
+  const { toLatest, leaveLatest } = scroll;
+  const list = useThreadList();
+
+  const isOnline = connection === "online";
+  const isRunning = chat?.state === "running";
+  const isTurnActive = chat !== null && isTurnActiveStatus(chat.state);
+  const isBlocked = chat?.state === "permission" || chat?.state === "question";
+  const { items } = feed;
+
+  const { delivery, post, retry, discard } = useOutbox(outboxKey(client, chatId), items, send);
+  const { waiting, rowKeys } = delivery;
+  const rows = useMemo(
+    () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, isTurnActive }),
+    [threadRows, items, waiting, rowKeys, openFolds, isTurnActive],
+  );
+
+  const turnItems = useStableList(useMemo(() => items.filter(isTurnItem), [items]));
+  const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);
+  const crew = useMemo(() => crewOf(agents, turnItems, isTurnActive), [agents, turnItems, isTurnActive]);
+  const ask = useMemo(() => (isBlocked ? (pendingRequestIn(turnItems)?.item ?? null) : null), [isBlocked, turnItems]);
+
+  const latest = useRef({ rows, items });
+  useEffect(() => {
+    latest.current = { rows, items };
+  }, [rows, items]);
+
+  const jump = useMessageJump({
+    lineId,
+    items,
+    history: { isLoading: !isOnline || isLoadingLatest || isLoadingOlder, hasOlder },
+    loadOlder,
+    reveal: (itemId) => {
+      const index = rowIndexOf(rows, items, itemId);
+      if (index === -1) return;
+      leaveLatest();
+      void list.current?.scrollToIndex({ index, animated: true, viewPosition: JUMP_POSITION });
+    },
+  });
+
+  const isAtRest = chat?.state === "review" || chat?.state === "done";
+  const startsAtLatest = !isAtRest || lineId !== undefined;
+  const isReady = rows.length > 0 && (chat !== null || !isOnline || !isLoadingLatest);
+
+  const openedAtRow = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isReady || startsAtLatest) return;
+    const shown = latest.current.rows;
+    const index = lastUserRow(shown);
+    const key = shown[index]?.key ?? null;
+    if (openedAtRow.current !== null && openedAtRow.current !== key && !isLoadingLatest) {
+      void list.current?.scrollToIndex({ index, animated: false, viewPosition: 0 });
+    }
+    openedAtRow.current = key;
+  }, [isReady, isLoadingLatest, startsAtLatest, list]);
+
+  const postMessage = useCallback<typeof post>(
+    (text, images) => {
+      post(text, images);
+      toLatest();
+    },
+    [post, toLatest],
+  );
+
+  const openAgent = useCallback(
+    (agentId: string) =>
+      router.push({ pathname: "/[hiveId]/agents/[chatId]/[agentId]", params: { hiveId: hive.id, chatId, agentId } }),
+    [hive.id, chatId],
+  );
+
+  const actions = useMemo(
+    (): RowActions => ({
+      toggleFold: (itemId) => {
+        leaveLatest();
+        setOpenFolds((current) => toggled(current, itemId));
+      },
+      openFile: (file) =>
+        router.push({ pathname: "/[hiveId]/changes/[chatId]", params: { hiveId: hive.id, chatId, file } }),
+      openCrew: () => router.push({ pathname: "/[hiveId]/agents/[chatId]", params: { hiveId: hive.id, chatId } }),
+      retry: (id) => {
+        retry(id);
+        toLatest();
+      },
+      discard,
+    }),
+    [hive.id, chatId, leaveLatest, toLatest, retry, discard],
+  );
+
+  const imageSource = useMemo(() => ({ client, chatId }), [client, chatId]);
+  const projects = workspaces?.flatMap((workspace) => workspace.projects) ?? [];
+  const projectName = projects.find((project) => project.id === chat?.projectId)?.name ?? null;
+  const label = workingLabel(feed, waitingLabel(crew));
+  const startedAt = feed.turnStartedAt ?? (chat?.lastUserMessageAt || null);
+
+  return (
+    <View style={styles.screen}>
+      <ScreenHeader
+        title={chat ? displayTitle(chat.title) : "Chat"}
+        subtitle={chatSubtitle(chat, projectName, connection)}
+        onMore={() => setIsMenuOpen(true)}
+      />
+      <View style={styles.thread}>
+        {isReady ? (
+          <ChatImageSource value={imageSource}>
+            <Thread
+              ref={list}
+              rows={rows}
+              scroll={scroll}
+              startsAtLatest={startsAtLatest}
+              highlightedId={jump.highlightedId}
+              actions={actions}
+              hasOlder={hasOlder}
+              isLoadingOlder={isLoadingOlder}
+              onLoadOlder={loadOlder}
+              footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} />}
+            />
+          </ChatImageSource>
+        ) : (
+          <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
+        )}
+        <View style={styles.topFade} pointerEvents="none" />
+        {jump.note && (
+          <View style={styles.note} accessibilityRole="alert" accessibilityLiveRegion="polite">
+            <Text style={styles.noteText}>{jump.note}</Text>
+          </View>
+        )}
+      </View>
+      <ChatDock
+        client={client}
+        chatId={chatId}
+        chat={chat}
+        ask={ask}
+        crew={crew}
+        motion={motion}
+        isOnline={isOnline}
+        isAtLatest={scroll.isAtLatest}
+        isReadingBack={scroll.isReadingBack}
+        problem={error}
+        onChatChanged={updateChat}
+        onSend={postMessage}
+        onStop={stop}
+        onLatest={toLatest}
+        onOpenAgent={openAgent}
+        onDismissProblem={dismissError}
+      />
+      <ChatMenu
+        client={client}
+        hiveId={hive.id}
+        chatId={chatId}
+        chat={chat}
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+      />
+    </View>
+  );
+}
+
+const TOP_FADE = 14;
+
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: colors.background },
+  thread: { flex: 1 },
+  topFade: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    height: TOP_FADE,
+    experimental_backgroundImage: `linear-gradient(to bottom, ${colors.background}, ${colors.backgroundClear})`,
+  },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 48, paddingBottom: 140 },
+  emptyText: { ...type.rowTitle, color: colors.soft, textAlign: "center" },
+  note: {
+    position: "absolute",
+    top: space.md,
+    alignSelf: "center",
+    maxWidth: "90%",
+    paddingHorizontal: space.lg,
+    paddingVertical: space.gutter,
+    borderRadius: radii.card,
+    backgroundColor: colors.float,
+    boxShadow: shadows.floating,
+  },
+  noteText: { ...type.label, color: colors.bright },
+});

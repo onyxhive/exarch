@@ -60,8 +60,8 @@ export function DiffHunks({ hunks, isClipped = false }: { hunks: readonly EditHu
   );
 }
 
-export function FileEditRow({ file }: { file: FileEdits }) {
-  const [isOpen, setIsOpen] = useState(false);
+export function FileEditRow({ file, startsOpen = false }: { file: FileEdits; startsOpen?: boolean }) {
+  const [isOpen, setIsOpen] = useState(startsOpen);
   return (
     <View>
       <Pressable
