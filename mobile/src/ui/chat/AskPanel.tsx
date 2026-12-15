@@ -239,7 +239,7 @@ export function AskPanel(props: AskPanelProps) {
 
 const styles = StyleSheet.create({
   panel: { paddingTop: 20, paddingHorizontal: 16, paddingBottom: 6 },
-  slimPanel: { padding: 0 },
+  slimPanel: { paddingTop: 0, paddingHorizontal: 0, paddingBottom: 0 },
   header: { flexDirection: "row", alignItems: "center", gap: 11, paddingHorizontal: 4 },
   slimHeader: { minHeight: 58, paddingHorizontal: 20 },
   title: { flex: 1, ...type.subhead, color: colors.bright, fontWeight: "600" },

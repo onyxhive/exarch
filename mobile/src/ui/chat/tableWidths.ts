@@ -8,9 +8,10 @@ interface TableText {
 }
 
 const FONT_SIZE = 15;
-const NARROW = 0.32;
-const REGULAR = 0.56;
-const WIDE = 0.74;
+const NARROW = 0.36;
+const REGULAR = 0.6;
+const DIGIT = 0.63;
+const WIDE = 0.8;
 const FULL = 1;
 const SLACK = 4;
 const MIN_WIDTH = 24;
@@ -18,7 +19,9 @@ export const MAX_CELL_WIDTH = 236;
 
 function characterWidth(character: string): number {
   if (/[\s.,:;|!'"()[\]{}iljtfrI]/.test(character)) return NARROW;
-  if (/[A-Zmw@%&]/.test(character)) return WIDE;
+  if (/[mMW@]/.test(character)) return FULL;
+  if (/[0-9]/.test(character)) return DIGIT;
+  if (/[A-Zw%&]/.test(character)) return WIDE;
   return character.charCodeAt(0) > 0x2e80 ? FULL : REGULAR;
 }
 
