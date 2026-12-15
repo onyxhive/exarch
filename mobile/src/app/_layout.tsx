@@ -8,6 +8,12 @@ import { MenuProvider } from "@/ui/Menu";
 import { colors, fonts, type } from "@/ui/theme";
 
 const OWN_HEADER = { headerShown: false };
+const OVER_HOME = {
+  headerShown: false,
+  presentation: "transparentModal",
+  animation: "fade",
+  contentStyle: { backgroundColor: "transparent" },
+} as const;
 
 export default function RootLayout() {
   useShareIntoHive();
@@ -32,6 +38,12 @@ export default function RootLayout() {
             <Stack.Screen name="[hiveId]/workspaces/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/folders" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/[chatId]" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/agents/[chatId]/index" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/agents/[chatId]/[agentId]" options={OWN_HEADER} />
+            <Stack.Screen name="viewer/code" options={OWN_HEADER} />
+            <Stack.Screen name="viewer/photo" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/new" options={OVER_HOME} />
             <Stack.Screen name="hive-form" options={{ presentation: "modal" }} />
           </Stack>
         </MenuProvider>
