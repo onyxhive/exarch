@@ -26,7 +26,7 @@ const HEAD_PRESSED_SCALE = 0.985;
 const appearing = FadeIn.duration(motion.durations.fadeIn);
 
 export function RequestCard({ chat, client, project, now, isOnline, isOpen, onToggle, ...actions }: RequestCardProps) {
-  const request = usePendingRequest(client, chat);
+  const { request, isCurrent } = usePendingRequest(client, chat);
   const title = displayTitle(chat.title);
   const isCommand = request?.isCommand ?? false;
   return (
@@ -57,7 +57,14 @@ export function RequestCard({ chat, client, project, now, isOnline, isOpen, onTo
       </PressableScale>
       {isOpen && (
         <Animated.View entering={appearing}>
-          <RequestBody chat={chat} project={project} request={request} isOnline={isOnline} {...actions} />
+          <RequestBody
+            chat={chat}
+            project={project}
+            request={request}
+            isCurrent={isCurrent}
+            isOnline={isOnline}
+            {...actions}
+          />
         </Animated.View>
       )}
     </View>

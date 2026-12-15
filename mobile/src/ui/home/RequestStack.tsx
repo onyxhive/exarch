@@ -75,7 +75,7 @@ function StackCard({
   ...actions
 }: StackCardProps) {
   const { width } = useWindowDimensions();
-  const pending = usePendingRequest(client, chat);
+  const { request: pending, isCurrent } = usePendingRequest(client, chat);
   const [shownRequest, setShownRequest] = useState(pending);
   const request = exit === null ? pending : shownRequest;
   const offset = useSharedValue(0);
@@ -145,7 +145,14 @@ function StackCard({
         aria-hidden={exit !== null}
       >
         <RequestTitle chat={chat} now={now} onOpen={actions.onOpen} />
-        <RequestBody chat={chat} project={project} request={request} isOnline={isOnline} {...actions} />
+        <RequestBody
+          chat={chat}
+          project={project}
+          request={request}
+          isCurrent={isCurrent || exit !== null}
+          isOnline={isOnline}
+          {...actions}
+        />
       </Animated.View>
     </GestureDetector>
   );

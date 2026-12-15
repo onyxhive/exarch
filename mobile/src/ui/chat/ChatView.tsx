@@ -62,10 +62,18 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const { chatId, lineId } = useLocalSearchParams<{ chatId: string; lineId?: string }>();
   const connection = useHiveStatus(client);
   const { chat, updateChat } = useChat(client, chatId);
-  const { feed, error, send, stop, dismissError, loadOlder, hasOlder, isLoadingOlder, isLoadingLatest } = useChatFeed(
-    client,
-    chatId,
-  );
+  const {
+    feed,
+    error,
+    send,
+    stop,
+    dismissError,
+    loadOlder,
+    hasOlder,
+    isLoadingOlder,
+    isLoadingLatest,
+    confirmedAskId,
+  } = useChatFeed(client, chatId);
   const { workspaces } = useWorkspaces(connectionId, client);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [openFolds, setOpenFolds] = useState(NO_FOLDS);
@@ -92,6 +100,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);
   const crew = useMemo(() => crewOf(agents, turnItems, isTurnActive), [agents, turnItems, isTurnActive]);
   const ask = useMemo(() => (isBlocked ? (pendingRequestIn(turnItems)?.item ?? null) : null), [isBlocked, turnItems]);
+  const isAskCurrent = !isLoadingLatest || ask?.requestId === confirmedAskId;
 
   const latest = useRef({ rows, items });
   useEffect(() => {
@@ -203,6 +212,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         chatId={chatId}
         chat={chat}
         ask={ask}
+        isAskCurrent={isAskCurrent}
         crew={crew}
         motion={motion}
         isOnline={isOnline}

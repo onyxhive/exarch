@@ -14,6 +14,7 @@ interface RequestBodyProps extends RequestActions {
   chat: Chat;
   project: string;
   request: PendingRequest | null;
+  isCurrent: boolean;
   isOnline: boolean;
 }
 
@@ -78,8 +79,18 @@ function UnknownBody({ isOnline, onOpen }: { isOnline: boolean; onOpen: () => vo
   );
 }
 
-export function RequestBody({ chat, project, request, isOnline, onOpen, onDecide, onAnswer }: RequestBodyProps) {
+export function RequestBody({
+  chat,
+  project,
+  request,
+  isCurrent,
+  isOnline,
+  onOpen,
+  onDecide,
+  onAnswer,
+}: RequestBodyProps) {
   const item = request?.item;
+  const canAnswer = isOnline && isCurrent;
   const openChat = () => onOpen(chat);
   return (
     <View>
@@ -94,7 +105,7 @@ export function RequestBody({ chat, project, request, isOnline, onOpen, onDecide
         <PermissionBody
           key={item.requestId}
           item={item}
-          isEnabled={isOnline}
+          isEnabled={canAnswer}
           onOpen={openChat}
           onDecide={(decision) => onDecide(chat, item.requestId, decision)}
         />
@@ -103,7 +114,7 @@ export function RequestBody({ chat, project, request, isOnline, onOpen, onDecide
         <QuestionBody
           key={item.requestId}
           item={item}
-          isEnabled={isOnline}
+          isEnabled={canAnswer}
           onOpen={openChat}
           onAnswer={(answers) => onAnswer(chat, item.requestId, answers)}
         />

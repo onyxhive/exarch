@@ -30,6 +30,7 @@ interface ChatDockProps {
   chatId: string;
   chat: Chat | null;
   ask: AskItem | null;
+  isAskCurrent: boolean;
   crew: readonly CrewMate[];
   motion: DockMotion;
   isOnline: boolean;
@@ -57,6 +58,7 @@ export function ChatDock({
   chatId,
   chat,
   ask,
+  isAskCurrent,
   crew,
   motion,
   isOnline,
@@ -80,6 +82,7 @@ export function ChatDock({
   const isRunning = chat?.state === "running";
   const hasCrew = busyCount(crew) > 0;
   const isCrewShown = isCrewOpen && hasCrew && !isFocused;
+  const canPost = isOnline && (ask === null || isAskCurrent);
   const isSlim = ask !== null && isReadingBack && !isFocused;
   const shownProblem = ownProblem ?? request.problem ?? problem;
 
@@ -156,7 +159,7 @@ export function ChatDock({
             isSlim={isSlim}
             isTyping={isFocused}
             isSending={request.sendingId === ask.requestId}
-            isOnline={isOnline}
+            canAnswer={canPost}
             onUnfold={onLatest}
             onDecide={decide}
             onAnswer={(item, answers) => void answer(item, answers)}
@@ -169,6 +172,7 @@ export function ChatDock({
             ask={ask}
             isFocused={isFocused}
             isOnline={isOnline}
+            canPost={canPost}
             isRunning={isRunning}
             setupLabel={setup.options ? setupLabel(setup.options, setup.lists) : "Agent"}
             onFocusChange={changeFocus}

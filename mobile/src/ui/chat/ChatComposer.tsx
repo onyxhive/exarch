@@ -15,6 +15,7 @@ interface ChatComposerProps {
   ask: AskItem | null;
   isFocused: boolean;
   isOnline: boolean;
+  canPost: boolean;
   isRunning: boolean;
   setupLabel: string;
   onFocusChange: (isFocused: boolean) => void;
@@ -38,6 +39,7 @@ export function ChatComposer({
   ask,
   isFocused,
   isOnline,
+  canPost,
   isRunning,
   setupLabel,
   onFocusChange,
@@ -60,7 +62,7 @@ export function ChatComposer({
   const mainAction: MainAction = canStop ? (isStopping ? "busy" : "stop") : "send";
 
   async function submit() {
-    if (!hasDraft || !isOnline || attachments.isPreparing) return;
+    if (!hasDraft || !canPost || attachments.isPreparing) return;
     const message = text.trim();
     lightHaptic();
     setText("");
@@ -84,7 +86,7 @@ export function ChatComposer({
       attachments={attachments}
       voice={voice}
       mainAction={mainAction}
-      canSend={hasDraft && isOnline && !attachments.isPreparing}
+      canSend={hasDraft && canPost && !attachments.isPreparing}
       isOnline={isOnline}
       onText={setText}
       onFocus={() => onFocusChange(true)}

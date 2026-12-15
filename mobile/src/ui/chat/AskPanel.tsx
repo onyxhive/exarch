@@ -26,7 +26,7 @@ interface AskPanelProps {
   isSlim: boolean;
   isTyping: boolean;
   isSending: boolean;
-  isOnline: boolean;
+  canAnswer: boolean;
   onUnfold: () => void;
   onDecide: (item: ApprovalItem, choice: ApprovalChoice) => void;
   onAnswer: (item: QuestionItem, answers: Record<string, string>) => void;
@@ -65,11 +65,11 @@ function AskHeader({ title, isSlim, onUnfold }: { title: string; isSlim: boolean
   );
 }
 
-function ApprovalBody({ item, isTyping, isSending, isOnline, onDecide }: Omit<AskPanelProps, "item"> & { item: ApprovalItem }) {
+function ApprovalBody({ item, isTyping, isSending, canAnswer, onDecide }: Omit<AskPanelProps, "item"> & { item: ApprovalItem }) {
   const { height } = useWindowDimensions();
   const [isChoosing, setIsChoosing] = useState(false);
   const choices = allowChoices(item);
-  const isBlocked = isSending || !isOnline;
+  const isBlocked = isSending || !canAnswer;
   const lasting = choices.slice(1);
   return (
     <>
@@ -159,10 +159,10 @@ function Choice({ option, isPicked, isMulti, onPress }: ChoiceProps) {
   );
 }
 
-function QuestionBody({ item, isSending, isOnline, onAnswer }: Omit<AskPanelProps, "item"> & { item: QuestionItem }) {
+function QuestionBody({ item, isSending, canAnswer, onAnswer }: Omit<AskPanelProps, "item"> & { item: QuestionItem }) {
   const { height } = useWindowDimensions();
   const { picks, toggle, isComplete, answers } = useQuestionPicks(item);
-  const isBlocked = !isComplete || isSending || !isOnline;
+  const isBlocked = !isComplete || isSending || !canAnswer;
   const isSingle = item.questions.length === 1;
   const pickIn = (question: Question, option: QuestionOption) => () => toggle(question, option.label);
   return (

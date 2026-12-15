@@ -1,59 +1,95 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CHAT_EVENT, type ChatEventPayload } from "@desktop/agentEvents";
 import { feedFromHistory } from "@desktop/feed";
 import type { Chat } from "@desktop/types";
 import { newestHistoryPage } from "./chats";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, useHiveEvent, useHiveStatus } from "./connections";
-import { forgetMemoryWithHive } from "./deviceCache";
 import { isBlocked } from "./homeSections";
-import { changesRequests, pendingRequestIn, type PendingRequest } from "./pendingRequests";
+import {
+  afterEvent,
+  afterFailedLoad,
+  changesRequests,
+  isCurrentReading,
+  pendingRequestIn,
+  unconfirmed,
+  unwatched,
+  type PendingRequest,
+  type RequestReading,
+} from "./pendingRequests";
+import { forgetRequestReading, keepRequestReading, requestKey, requestReading } from "./requestShelf";
 import { saveNewestPage } from "./savedTranscripts";
 
-interface KnownRequest {
+interface KnownReading {
   readonly key: string;
-  readonly request: PendingRequest | null;
+  readonly reading: RequestReading;
 }
 
-const requestsByChat = new Map<string, PendingRequest | null>();
+export interface ShownRequest {
+  readonly request: PendingRequest | null;
+  readonly isCurrent: boolean;
+}
 
-forgetMemoryWithHive((isForgotten) => {
-  [...requestsByChat.keys()].filter(isForgotten).forEach((key) => requestsByChat.delete(key));
-});
+const NOTHING_ASKED: ShownRequest = { request: null, isCurrent: false };
 
-export function usePendingRequest(client: HiveClient, chat: Chat): PendingRequest | null {
+export function usePendingRequest(client: HiveClient, chat: Chat): ShownRequest {
   const status = useHiveStatus(client);
   const { id: chatId, updatedAt: chatUpdatedAt } = chat;
-  const key = `${cacheKeyOf(client)}:${chatId}`;
+  const key = requestKey(cacheKeyOf(client), chatId);
   const needsRequest = isBlocked(chat);
-  const [known, setKnown] = useState<KnownRequest | null>(null);
+  const [known, setKnown] = useState<KnownReading | null>(null);
   const [revision, setRevision] = useState(0);
 
-  useEffect(() => (needsRequest ? client.watchChat(chatId) : undefined), [client, chatId, needsRequest]);
+  const changeReading = useCallback(
+    (change: (current: RequestReading) => RequestReading) => {
+      const reading = change(requestReading(key));
+      keepRequestReading(key, reading);
+      setKnown({ key, reading });
+    },
+    [key],
+  );
 
   useEffect(() => {
-    if (!needsRequest) requestsByChat.delete(key);
-    if (!needsRequest || status !== "online") return;
+    if (!needsRequest) return;
+    const stopWatching = client.watchChat(chatId);
+    return () => {
+      stopWatching();
+      keepRequestReading(key, unwatched(requestReading(key)));
+    };
+  }, [client, chatId, key, needsRequest]);
+
+  useEffect(() => {
+    if (!needsRequest) {
+      forgetRequestReading(key);
+      setKnown(null);
+      return;
+    }
+    if (status !== "online") return changeReading(unconfirmed);
     let isCurrent = true;
     newestHistoryPage(client, chatId).then(
       (page) => {
         if (!isCurrent) return;
         const request = pendingRequestIn(feedFromHistory(page.events).items);
-        requestsByChat.set(key, request);
         saveNewestPage(cacheKeyOf(client), { chatId, page, chatUpdatedAt });
-        setKnown({ key, request });
+        changeReading(() => ({ request, chatUpdatedAt, isWatched: true }));
       },
-      () => undefined,
+      () => {
+        if (!isCurrent || client.currentStatus() !== "online") return;
+        changeReading((reading) => afterFailedLoad(reading, chatUpdatedAt));
+      },
     );
     return () => {
       isCurrent = false;
     };
-  }, [client, chatId, key, needsRequest, chatUpdatedAt, status, revision]);
+  }, [client, chatId, key, needsRequest, chatUpdatedAt, status, revision, changeReading]);
 
-  useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
-    if (payload.chatId === chatId && changesRequests(payload.event.kind)) setRevision((current) => current + 1);
+  useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, ({ chatId: changedId, event }) => {
+    if (changedId !== chatId || !changesRequests(event.kind)) return;
+    changeReading((reading) => afterEvent(reading, event));
+    setRevision((current) => current + 1);
   });
 
-  if (!needsRequest) return null;
-  return known?.key === key ? known.request : (requestsByChat.get(key) ?? null);
+  if (!needsRequest) return NOTHING_ASKED;
+  const reading = known?.key === key ? known.reading : requestReading(key);
+  return { request: reading.request, isCurrent: isCurrentReading(reading, chatUpdatedAt) };
 }

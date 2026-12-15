@@ -29,6 +29,7 @@ import {
 import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
 import { persistLater } from "./persistLater";
+import { confirmedRequestId } from "./requestShelf";
 import { knownChat, saveChat } from "./savedChats";
 import { readyChat, saveTranscript } from "./savedTranscripts";
 import { fetchChat, isChat } from "./singleChat";
@@ -125,6 +126,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   );
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [isLoadingLatest, setIsLoadingLatest] = useState(true);
+  const [confirmedAskId, setConfirmedAskId] = useState(() => confirmedRequestId(cacheKey, chatId));
   const [liveBatch] = useState(
     () =>
       new LiveBatch<LineEvent>({
@@ -150,7 +152,11 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   useEffect(() => client.watchChat(chatId), [client, chatId]);
 
   useEffect(() => {
-    if (status !== "online") return;
+    if (status !== "online") {
+      setIsLoadingLatest(true);
+      setConfirmedAskId(null);
+      return;
+    }
     let isCurrent = true;
     liveBatch.discard();
     liveDuringLoad.begin();
@@ -256,6 +262,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     loadOlder,
     isLoadingOlder,
     isLoadingLatest,
+    confirmedAskId,
     hasOlder: olderPages.hasOlder(),
   };
 }
