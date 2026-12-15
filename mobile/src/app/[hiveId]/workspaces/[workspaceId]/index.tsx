@@ -7,6 +7,7 @@ import { scopeKey, type Scope } from "@/hive/board";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
 import { shortPath } from "@/hive/folderCrumbs";
 import { useWorkspaces } from "@/hive/workspaceList";
+import { isOldReading } from "@/hive/usageReadings";
 import { useHomeFolder } from "@/hive/useHomeFolder";
 import { useScopeCounts } from "@/hive/useScopeCounts";
 import { useSettledStatus } from "@/hive/useSettledStatus";
@@ -24,6 +25,7 @@ import { MACHINE_STATUS_LABEL, StatusDot } from "@/ui/home/StatusDot";
 import { useMenu } from "@/ui/Menu";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, shadows, space, type } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 
 interface WorkspaceViewProps extends HiveConnection {
   workspace: Workspace;
@@ -49,6 +51,7 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
   const workspaceId = workspace.id;
   const scopes = workspace.projects.map((project): Scope => ({ workspaceId, projectId: project.id }));
   const counts = useScopeCounts(client, scopes);
+  const now = useNow();
 
   function changeLogo() {
     void run(async () => {
@@ -145,17 +148,21 @@ function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
         </View>
         {workspace.projects.length > 0 ? (
           <View style={styles.projects}>
-            {workspace.projects.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                path={shortPath(project.path, home)}
-                counts={isOnline ? counts.get(scopeKey({ workspaceId, projectId: project.id }))?.counts : undefined}
-                isFresh={project.path === fresh}
-                onFresh={() => page.current?.scrollToEnd({ animated: false })}
-                onPress={() => setProjectMenu({ project, isOpen: true })}
-              />
-            ))}
+            {workspace.projects.map((project) => {
+              const known = isOnline ? counts.get(scopeKey({ workspaceId, projectId: project.id })) : undefined;
+              return (
+                <ProjectRow
+                  key={project.id}
+                  project={project}
+                  path={shortPath(project.path, home)}
+                  counts={known?.counts}
+                  hasOldCounts={known !== undefined && isOldReading(known.countedAt, now)}
+                  isFresh={project.path === fresh}
+                  onFresh={() => page.current?.scrollToEnd({ animated: false })}
+                  onPress={() => setProjectMenu({ project, isOpen: true })}
+                />
+              );
+            })}
           </View>
         ) : (
           <HomeEmpty

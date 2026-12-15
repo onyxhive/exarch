@@ -14,6 +14,7 @@ interface ProjectRowProps {
   project: Project;
   path: string;
   counts: ChatCounts | undefined;
+  hasOldCounts: boolean;
   isFresh: boolean;
   onFresh: () => void;
   onPress: () => void;
@@ -31,7 +32,15 @@ function signalOf(counts: ChatCounts | undefined): { status: "permission" | "run
   return null;
 }
 
-export function ProjectRow({ project, path, counts, isFresh, onFresh, onPress }: ProjectRowProps) {
+export function ProjectRow({
+  project,
+  path,
+  counts,
+  hasOldCounts,
+  isFresh,
+  onFresh,
+  onPress,
+}: ProjectRowProps) {
   const signal = signalOf(counts);
   const freshness = useSharedValue(isFresh ? 1 : 0);
   const glow = useAnimatedStyle(() => ({
@@ -61,7 +70,11 @@ export function ProjectRow({ project, path, counts, isFresh, onFresh, onPress }:
             {path}
           </Text>
         </View>
-        {signal && <StatusGlyph status={signal.status} size={GLYPH_SIZE} />}
+        {signal && (
+          <View style={hasOldCounts && styles.oldSignal}>
+            <StatusGlyph status={signal.status} size={GLYPH_SIZE} />
+          </View>
+        )}
       </PressableScale>
     </Animated.View>
   );
@@ -77,6 +90,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   text: { flex: 1 },
+  oldSignal: { opacity: 0.5 },
   name: { ...type.rowTitle, color: colors.bright, fontWeight: "600" },
   path: { fontFamily: fonts.mono, fontSize: 13, lineHeight: 19, color: colors.soft },
 });
