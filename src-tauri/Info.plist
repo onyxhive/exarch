@@ -3,6 +3,6 @@
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Onyx Hive listens while you hold Space so you can talk to your agents. Speech is turned into text on this Mac.</string>
+  <string>Exarch listens while you hold Space so you can talk to your agents. Speech is turned into text on this Mac.</string>
 </dict>
 </plist>

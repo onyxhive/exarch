@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    onyx_hive_lib::run()
+    exarch_lib::run()
 }

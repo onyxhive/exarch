@@ -78,7 +78,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
-          releaseName: Onyx Hive v__VERSION__
+          releaseName: Exarch v__VERSION__
           releaseDraft: false
           prerelease: false
           generateReleaseNotes: true
