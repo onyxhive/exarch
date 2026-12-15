@@ -25,7 +25,7 @@ exarch serve
 
 A tagged machine (one added with an auth key, like most servers) has no owner, so Tailscale sign-in stays off until you name the logins to let in, with `--allow-login you@example.com` (repeatable) or `EXARCH_ALLOW_LOGIN=you@example.com,other@example.com`. `serve` prints the machine name and who can sign in.
 
-To keep it running on Linux, install the systemd user unit, and fill in `EXARCH_ALLOW_LOGIN=` in it if the machine is tagged:
+To keep it running on Linux, install the systemd user unit. If the machine is tagged, put `EXARCH_ALLOW_LOGIN=you@example.com` in `~/.config/exarch/env`, which the unit reads:
 
 ```sh
 mkdir -p ~/.config/systemd/user
@@ -67,7 +67,7 @@ Exarch was called Onyx Hive. On first start it moves the old data into its own f
 
 - Mac: `~/Library/Application Support/ai.onyxhive.app` moves to `~/Library/Application Support/dev.zbib.exarch`. Delete `/Applications/Onyx Hive.app` after the first Exarch launch.
 - Server: `~/.local/share/onyx-hive` moves to `~/.local/share/exarch`. Files already in the new folder are never overwritten.
-- `ONYXHIVE_*` variables and `~/.config/onyxhive/env` still work; `EXARCH_*` and `~/.config/exarch/env` win when both are set.
+- `ONYXHIVE_*` variables and `~/.config/onyxhive/env` still work. A set `EXARCH_*` variable wins, even when set to empty; the `ONYXHIVE_*` one only counts while the `EXARCH_*` one is unset.
 - Swap the systemd unit: `systemctl --user disable --now onyxhive`, remove `~/.config/systemd/user/onyxhive.service`, run `cargo uninstall onyxhive`, then install `exarch` and `exarch.service` as above.
 - The phone app has a new app id, so install Exarch and pair each hive again. Old `onyxhive://` notification links still open it.
 

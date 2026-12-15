@@ -4,7 +4,6 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-Environment=EXARCH_ALLOW_LOGIN=
 EnvironmentFile=-%h/.config/onyxhive/env
 EnvironmentFile=-%h/.config/exarch/env
 ExecStart=%h/.cargo/bin/exarch serve

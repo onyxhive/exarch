@@ -62,12 +62,16 @@ struct Variable {
 
 impl Variable {
     fn value(&self) -> Option<String> {
-        preferred_value([std::env::var(self.name).ok(), std::env::var(self.legacy_name).ok()])
+        self.value_from(environment_value)
+    }
+
+    fn value_from(&self, lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
+        lookup(self.name).or_else(|| lookup(self.legacy_name))
     }
 }
 
-fn preferred_value(values: [Option<String>; 2]) -> Option<String> {
-    values.into_iter().flatten().find(|value| !value.trim().is_empty())
+fn environment_value(name: &str) -> Option<String> {
+    std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
 }
 
 enum Stop {
@@ -154,7 +158,11 @@ fn adopt_legacy_data(options: &Options, data_dir: &Path) -> Outcome {
 }
 
 fn allowed_logins(options: &Options, node: Option<&TailnetNode>) -> BTreeSet<String> {
-    let from_environment = ALLOW_LOGIN_VARIABLE.value().unwrap_or_default();
+    logins_from(ALLOW_LOGIN_VARIABLE.value().as_deref(), options, node)
+}
+
+fn logins_from(from_environment: Option<&str>, options: &Options, node: Option<&TailnetNode>) -> BTreeSet<String> {
+    let from_environment = from_environment.unwrap_or_default();
     let explicit = from_environment.split(LOGIN_SEPARATOR).chain(options.allowed_logins.iter().map(String::as_str));
     let owner = node.and_then(|node| node.owner_login.as_deref());
     owner.into_iter().chain(explicit).map(str::trim).filter(|login| !login.is_empty()).map(str::to_string).collect()
@@ -373,6 +381,8 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
     use super::*;
 
     const UNIT: &str = include_str!("../exarch.service");
@@ -385,12 +395,31 @@ mod tests {
         assert!(UNIT.lines().any(|line| RESTARTING_POLICIES.contains(&line.trim())), "{UNIT}");
     }
 
+    fn value_with(environment: &[(&str, &str)]) -> Option<String> {
+        let environment: HashMap<&str, &str> = environment.iter().copied().collect();
+        ALLOW_LOGIN_VARIABLE.value_from(|name| environment.get(name).map(|value| value.to_string()))
+    }
+
     #[test]
-    fn prefers_the_exarch_variable_and_falls_back_to_the_onyx_hive_one() {
-        assert_eq!(preferred_value([Some("new".into()), Some("old".into())]).as_deref(), Some("new"));
-        assert_eq!(preferred_value([Some(" ".into()), Some("old".into())]).as_deref(), Some("old"));
-        assert_eq!(preferred_value([None, Some("old".into())]).as_deref(), Some("old"));
-        assert_eq!(preferred_value([None, None]), None);
+    fn prefers_any_set_exarch_variable_and_falls_back_only_when_it_is_unset() {
+        let both = [("EXARCH_ALLOW_LOGIN", "new"), ("ONYXHIVE_ALLOW_LOGIN", "old")];
+        assert_eq!(value_with(&both).as_deref(), Some("new"));
+        let emptied = [("EXARCH_ALLOW_LOGIN", ""), ("ONYXHIVE_ALLOW_LOGIN", "old")];
+        assert_eq!(value_with(&emptied).as_deref(), Some(""));
+        assert_eq!(value_with(&[("ONYXHIVE_ALLOW_LOGIN", "old")]).as_deref(), Some("old"));
+        assert_eq!(value_with(&[]), None);
+    }
+
+    #[test]
+    fn an_emptied_exarch_variable_turns_the_onyx_hive_logins_off() {
+        let options = parsed_options(std::iter::empty()).unwrap();
+        let emptied = value_with(&[("EXARCH_ALLOW_LOGIN", ""), ("ONYXHIVE_ALLOW_LOGIN", "old@example.com")]);
+        assert!(logins_from(emptied.as_deref(), &options, None).is_empty());
+    }
+
+    #[test]
+    fn the_unit_leaves_exarch_variables_unset_so_onyx_hive_ones_still_apply() {
+        assert!(!UNIT.lines().any(|line| line.starts_with("Environment=EXARCH_")), "{UNIT}");
     }
 
     #[test]
