@@ -283,7 +283,7 @@ export class HiveClient {
     this.setStatus("online");
   }
 
-  private emit(name: string, payload: unknown): void {
+  emit(name: string, payload: unknown): void {
     this.eventListeners.get(name)?.forEach((listener) => listener(payload));
   }
 

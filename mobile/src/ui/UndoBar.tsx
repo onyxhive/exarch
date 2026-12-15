@@ -8,7 +8,7 @@ import { colors, motion, shadows, space, type } from "./theme";
 export interface UndoNotice {
   readonly id: number;
   readonly text: string;
-  readonly undo: () => void;
+  readonly undo?: () => void;
 }
 
 interface UndoBarProps {
@@ -41,7 +41,7 @@ export function UndoBar({ notice, bottom, onHide }: UndoBarProps) {
 
   function undo() {
     onHide();
-    notice?.undo();
+    notice?.undo?.();
   }
 
   return (
@@ -55,15 +55,17 @@ export function UndoBar({ notice, bottom, onHide }: UndoBarProps) {
       <Text style={styles.text} numberOfLines={1}>
         {notice.text}
       </Text>
-      <PressableScale
-        style={styles.button}
-        color={colors.bright}
-        pressedColor={colors.brightPressed}
-        accessibilityLabel={`Undo, ${notice.text}`}
-        onPress={undo}
-      >
-        <Text style={styles.undo}>Undo</Text>
-      </PressableScale>
+      {notice.undo && (
+        <PressableScale
+          style={styles.button}
+          color={colors.bright}
+          pressedColor={colors.brightPressed}
+          accessibilityLabel={`Undo, ${notice.text}`}
+          onPress={undo}
+        >
+          <Text style={styles.undo}>Undo</Text>
+        </PressableScale>
+      )}
     </Animated.View>
   );
 }
