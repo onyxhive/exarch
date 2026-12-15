@@ -85,11 +85,11 @@ npm run tauri dev
 Bump the version in `package.json`, `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, then push a matching tag:
 
 ```sh
-git tag v0.11.1
-git push origin v0.11.1
+git tag v0.12.0
+git push origin v0.12.0
 ```
 
-The `Release` workflow builds the universal `.dmg` and `.app.tar.gz` and publishes them on the GitHub release `Exarch v0.11.1`.
+The `Release` workflow builds the universal `.dmg` and `.app.tar.gz` and publishes them on the GitHub release `Exarch v0.12.0`.
 
 ## License notices
 
