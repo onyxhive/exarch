@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Keyboard, KeyboardAvoidingView, StyleSheet, TextInput, View } from "react-native";
 import { FlashList } from "@shopify/flash-list";
-import { router } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AwakeContext } from "@/hive/AwakeContext";
 import { MAX_SEARCH_CHARS, snippetOf, type ChatSearchHit } from "@/hive/chatSearch";
 import { useChatSearch } from "@/hive/chatSearchHooks";
 import type { HiveConnection } from "@/hive/connections";
@@ -40,13 +41,18 @@ function Search({ hive, client, connectionId }: HiveConnection) {
     return isLoading || page === null ? null : { title: "No chats found", detail: "Try a shorter word." };
   }
 
+  function openHit({ lineId }: ChatSearchHit, chat: ChatSearchHit["chat"]) {
+    Keyboard.dismiss();
+    openChat(hive.id, chat, lineId);
+  }
+
   function renderHit({ item }: { item: ChatSearchHit }) {
     return (
       <ChatRowContent
         chat={item.chat}
         note={snippetOf(item) ?? workspaceNames.get(item.chat.workspaceId) ?? ""}
         now={now}
-        onOpen={(chat) => openChat(hive.id, chat, item.lineId)}
+        onOpen={(chat) => openHit(item, chat)}
       />
     );
   }
@@ -101,7 +107,11 @@ function Search({ hive, client, connectionId }: HiveConnection) {
 }
 
 export default function SearchScreen() {
-  return <HiveGate render={(connection) => <Search {...connection} />} />;
+  return (
+    <AwakeContext value={useIsFocused()}>
+      <HiveGate render={(connection) => <Search {...connection} />} />
+    </AwakeContext>
+  );
 }
 
 const styles = StyleSheet.create({

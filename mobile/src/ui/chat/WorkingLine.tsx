@@ -1,5 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
+import { useIsFocused } from "expo-router";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { AwakeContext } from "@/hive/AwakeContext";
 import { WorkingMark } from "../ExarchMark";
 import { colors, fonts, motion, type } from "../theme";
 import { useNow } from "../useNow";
@@ -26,15 +28,19 @@ function Elapsed({ startedAt }: { startedAt: number }) {
 }
 
 export function WorkingLine({ isWorking, label, startedAt, reply }: WorkingLineProps) {
+  const isAwake = useIsFocused();
+
   return (
     <View style={styles.line}>
-      <WorkingMark isWorking={isWorking} width={MARK_WIDTH} />
+      <WorkingMark isWorking={isWorking && isAwake} width={MARK_WIDTH} />
       {isWorking && (
         <Animated.View style={styles.words} entering={appearing} exiting={leaving}>
           <Text style={styles.label} numberOfLines={1} accessibilityLiveRegion="polite">
             {label}
           </Text>
-          {startedAt !== null && <Elapsed startedAt={startedAt} />}
+          <AwakeContext value={isAwake}>
+            {startedAt !== null && <Elapsed startedAt={startedAt} />}
+          </AwakeContext>
         </Animated.View>
       )}
       {reply !== null && (
