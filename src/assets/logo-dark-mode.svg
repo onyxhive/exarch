@@ -1,5 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
-  <title id="title">Onyx Hive mark for dark backgrounds</title>
-  <defs><mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="256" height="256"><path fill="#fff" d="M128 27 C217 27 234 43.2 234 128 C234 212.8 217 229 128 229 C39 229 22 212.8 22 128 C22 43.2 39 27 128 27Z"/><path fill="none" stroke="#000" stroke-width="4.5" stroke-linejoin="round" d="M80 62 L176 62 L200 86 L200 172 L176 196 L80 196 L56 172 L56 86 Z M80 62 L24 6 M176 62 L232 6 M200 86 L258.8 27.2 M200 172 L258.8 230.8 M176 196 L232 252 M80 196 L24 252 M56 172 L-2.8 230.8 M56 86 L-2.8 27.2"/><path fill="#000" d="M101 157 H155 A9 9 0 0 1 155 175 H101 A9 9 0 0 1 101 157Z"/></mask></defs>
-  <rect width="256" height="256" fill="#FFFFFF" mask="url(#cut)"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img"><title>Exarch</title><path fill="#FFFFFF" d="M8.4 12L18.4 12L23.4 22L28.4 12L38.4 12L58.4 52L48.4 52L33.4 22L28.4 32L38.4 52L28.4 52L23.4 42L18.4 52L8.4 52L18.4 32Z"/></svg>
