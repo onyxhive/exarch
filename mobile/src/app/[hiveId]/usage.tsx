@@ -12,6 +12,7 @@ import { HiveGate } from "@/ui/HiveGate";
 import { InfoGroup, InfoRow } from "@/ui/InfoRows";
 import { PlanLimits, SpendRow, WindowPicker } from "@/ui/SpendViews";
 import { colors, space, type } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 
 interface AccountSectionProps {
   client: HiveClient;
@@ -36,7 +37,7 @@ function Usage({ hive, client }: HiveConnection) {
   const insets = useSafeAreaInsets();
   const costs = useUsageCosts(client);
   const [window, setWindow] = useState<SpendWindow>("today");
-  const now = Date.now();
+  const now = useNow();
   const data = costs.data;
   const chats = data ? costliestFirst(data.topChats, window) : [];
 

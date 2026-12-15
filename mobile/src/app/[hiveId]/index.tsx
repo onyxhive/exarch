@@ -35,6 +35,7 @@ import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
 import { colors, radii, SMALL_ICON_SIZE, space, STATUS_COLOR, STATUS_TEXT_COLOR, type } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 
 interface SessionCardProps {
   task: Task;
@@ -253,7 +254,7 @@ interface SearchResultsProps {
 }
 
 function SearchResults({ search, projectNames, bottomInset, onOpenHit }: SearchResultsProps) {
-  const now = Date.now();
+  const now = useNow();
   const hits = search.page?.hits ?? [];
   const openHitOf = (chatId: string) => {
     const hit = hits.find((candidate) => candidate.chat.id === chatId);
@@ -311,7 +312,8 @@ function Sessions({ hive, client, connectionId }: HiveConnection) {
   const [query, setQuery] = useState("");
   const search = useChatSearch(client, query, status === "online");
   const projectNames = projectNamesOf(workspaces.workspaces);
-  const sections = boardSectionsOf(board, fetchingSections, Date.now());
+  const now = useNow();
+  const sections = boardSectionsOf(board, fetchingSections, now);
   const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
   const currentScopeKey = scopeKey(board.scope);
   const openSession = useCallback(

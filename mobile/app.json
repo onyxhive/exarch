@@ -116,6 +116,9 @@
       ],
       ["expo-navigation-bar", { "enforceContrast": false, "style": "light" }],
       "expo-image"
-    ]
+    ],
+    "experiments": {
+      "reactCompiler": true
+    }
   }
 }

@@ -27,6 +27,7 @@ import { HiveGate } from "@/ui/HiveGate";
 import { Icon } from "@/ui/Icon";
 import { TextField } from "@/ui/TextField";
 import { colors, fonts, radii, SMALL_ICON_SIZE, space, TOUCH_TARGET, type } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 
 type GitAction = "commit" | "push" | "pullRequest";
 
@@ -246,7 +247,7 @@ function GitPage({ client }: HiveConnection) {
       setPullRequest(await client.call<PullRequestDetail>("pr_create", { target, draft: { title } }));
     });
 
-  const now = Date.now();
+  const now = useNow();
   const error = actionError ?? status.error ?? commits.error;
 
   return (

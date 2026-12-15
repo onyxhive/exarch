@@ -18,6 +18,7 @@ import { Button, IconButton } from "@/ui/Button";
 import { HiveGate } from "@/ui/HiveGate";
 import { ScheduleSwitch } from "@/ui/ScheduleControls";
 import { colors, radii, space, type } from "@/ui/theme";
+import { useNow } from "@/ui/useNow";
 
 const OUTCOME_COLOR: Record<RunOutcome, string> = {
   started: colors.secondaryLabel,
@@ -90,7 +91,7 @@ function Schedules({ hive, client, connectionId }: HiveConnection) {
   const action = useHiveAction();
   const [problem, setProblem] = useState<string | null>(null);
   const isDisabled = status !== "online" || action.isBusy;
-  const now = Date.now();
+  const now = useNow();
   const projectNames = new Map(
     workspaces.flatMap((workspace) => workspace.projects).map((project) => [project.id, project.name]),
   );

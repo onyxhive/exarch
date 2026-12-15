@@ -125,6 +125,7 @@ export async function newestHistoryPage(client: HiveClient, chatId: string): Pro
 }
 
 export function useChatFeed(client: HiveClient, chatId: string) {
+  "use no memo";
   const status = useHiveStatus(client);
   const [cacheKey] = useState(() => cacheKeyOf(client));
   const [saved] = useState(() => savedTranscript(cacheKey, chatId));
