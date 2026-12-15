@@ -1,6 +1,7 @@
 import { createContext, useContext } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { Image } from "expo-image";
+import { ScrollView } from "react-native-gesture-handler";
 import { imageSourceOf } from "@desktop/imageAttachments";
 import type { ImageAttachment } from "@desktop/types";
 import { isImageAttachment, isReferencedImage, type ReferencedImage } from "@/hive/chatImages";

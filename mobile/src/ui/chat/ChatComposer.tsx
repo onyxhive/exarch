@@ -5,6 +5,7 @@ import type { HiveClient } from "@/hive/client";
 import { usePhotoAttachments } from "@/hive/photoAttachments";
 import { useChatDraft } from "@/hive/useChatDraft";
 import { lightHaptic } from "../haptics";
+import { useHoldSlide } from "../slideContext";
 import type { AskItem } from "./AskPanel";
 import { Composer, type ComposerLayout, type MainAction } from "./Composer";
 import { useSpokenText } from "./useSpokenText";
@@ -51,6 +52,7 @@ export function ChatComposer({
   const { text, setText } = useChatDraft(client, chatId);
   const attachments = usePhotoAttachments(onProblem);
   const voice = useSpokenText({ client, isOnline, text, setText, onError: onProblem });
+  useHoldSlide(voice.hold.phase === "recording");
   const [isStopping, setIsStopping] = useState(false);
   if (isStopping && !isRunning) setIsStopping(false);
 

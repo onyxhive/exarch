@@ -14,6 +14,7 @@ import { AwakeContext } from "@/hive/AwakeContext";
 import { runWhenIdle } from "@/hive/idle";
 import { Icon } from "./Icon";
 import { PressableScale } from "./PressableScale";
+import { useHoldSlide } from "./slideContext";
 import { colors, radii, sizes, space, type } from "./theme";
 
 interface SheetProps {
@@ -93,6 +94,7 @@ export function Sheet({
   const isAwake = useDeferredValue(isOpen);
   const sheet = useRef<TrueSheet>(null);
   const top = useRef(0);
+  useHoldSlide(isOpen);
 
   useLayoutEffect(() => {
     const presented = sheet.current;

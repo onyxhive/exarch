@@ -6,6 +6,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useQuietAppUpdates } from "@/hive/appUpdates";
 import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { MenuProvider } from "@/ui/Menu";
+import { SLIDES_AWAY } from "@/ui/slideContext";
 import { colors, fonts, type } from "@/ui/theme";
 
 export const unstable_settings = { anchor: "index" };
@@ -17,6 +18,15 @@ const OVER_HOME = {
   animation: "fade",
   contentStyle: { backgroundColor: "transparent" },
 } as const;
+const OVER_LIST = {
+  headerShown: false,
+  presentation: "transparentModal",
+  animationTypeForReplace: "pop",
+  contentStyle: { backgroundColor: "transparent" },
+} as const;
+const CHAT = SLIDES_AWAY ? OVER_LIST : OWN_HEADER;
+const CHAT_LINK = SLIDES_AWAY ? OVER_HOME : {};
+const PAGE_OVER_CHAT = SLIDES_AWAY ? ({ presentation: "card" } as const) : {};
 
 export default function RootLayout() {
   useShareIntoHive();
@@ -29,6 +39,7 @@ export default function RootLayout() {
         <MenuProvider>
           <Stack
             screenOptions={{
+              ...PAGE_OVER_CHAT,
               headerStyle: { backgroundColor: colors.background },
               headerTintColor: colors.foreground,
               headerTitleStyle: { fontFamily: fonts.sans, fontSize: type.title.fontSize, fontWeight: "600" },
@@ -42,11 +53,12 @@ export default function RootLayout() {
             <Stack.Screen name="[hiveId]/workspaces/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/folders" options={OWN_HEADER} />
-            <Stack.Screen name="[hiveId]/[chatId]" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/[chatId]" options={CHAT} />
             <Stack.Screen name="[hiveId]/agents/[chatId]/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/agents/[chatId]/[agentId]" options={OWN_HEADER} />
             <Stack.Screen name="viewer/code" options={OWN_HEADER} />
             <Stack.Screen name="viewer/photo" options={OWN_HEADER} />
+            <Stack.Screen name="open" options={CHAT_LINK} />
             <Stack.Screen name="[hiveId]/new" options={OVER_HOME} />
             <Stack.Screen name="hive-form" options={{ presentation: "modal" }} />
           </Stack>

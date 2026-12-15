@@ -48,6 +48,8 @@ const closing = FadeOut.duration(motion.durations.menuClose);
 
 const MenuContext = createContext<(menu: OpenMenu) => void>(() => undefined);
 
+export const MenuOpenContext = createContext(false);
+
 export function useMenu(actions: readonly MenuAction[]): MenuControls {
   const showMenu = use(MenuContext);
   const sheetTop = use(SheetTopContext);
@@ -72,7 +74,7 @@ export function MenuProvider({ children }: { children: ReactNode }) {
 
   return (
     <MenuContext value={setMenu}>
-      {children}
+      <MenuOpenContext value={menu !== null}>{children}</MenuOpenContext>
       <TrueSheetOverlay>{menu && <MenuPopover menu={menu} onClose={() => setMenu(null)} />}</TrueSheetOverlay>
     </MenuContext>
   );

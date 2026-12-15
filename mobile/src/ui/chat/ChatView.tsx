@@ -13,6 +13,7 @@ import { useWorkspaces } from "@/hive/workspaceList";
 import { useChatAgents } from "@/hive/useChatAgents";
 import { QuietMark } from "../ExarchMark";
 import { ScreenHeader } from "../ScreenHeader";
+import { SlideArea } from "../SlideArea";
 import { colors, radii, shadows, space, type } from "../theme";
 import { ChatDock } from "./ChatDock";
 import { ChatMenu } from "./ChatMenu";
@@ -163,6 +164,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const projectName = projects.find((project) => project.id === chat?.projectId)?.name ?? null;
   const label = workingLabel(feed, waitingLabel(crew));
   const startedAt = feed.turnStartedAt ?? (chat?.lastUserMessageAt || null);
+  const footer = <WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} reply={restingReply} />;
 
   return (
     <View style={styles.screen}>
@@ -171,34 +173,36 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         subtitle={chatSubtitle(chat, projectName, connection)}
         onMore={() => setIsMenuOpen(true)}
       />
-      <View style={styles.thread} {...tapToCloseKeyboard}>
-        {isReady ? (
-          <ChatImageSource value={imageSource}>
-            <KeyboardOpenContext value={isKeyboardOpen}>
-              <Thread
-                ref={list}
-                rows={rows}
-                scroll={scroll}
-                isLoadingLatest={isLoadingLatest}
-                highlightedId={jump.highlightedId}
-                actions={actions}
-                hasOlder={hasOlder}
-                isLoadingOlder={isLoadingOlder}
-                onLoadOlder={loadOlder}
-                footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} reply={restingReply} />}
-              />
-            </KeyboardOpenContext>
-          </ChatImageSource>
-        ) : (
-          <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
-        )}
-        <View style={styles.topFade} pointerEvents="none" />
-        {jump.note && (
-          <View style={styles.note} accessibilityRole="alert" accessibilityLiveRegion="polite">
-            <Text style={styles.noteText}>{jump.note}</Text>
-          </View>
-        )}
-      </View>
+      <SlideArea>
+        <View style={styles.thread} {...tapToCloseKeyboard}>
+          {isReady ? (
+            <ChatImageSource value={imageSource}>
+              <KeyboardOpenContext value={isKeyboardOpen}>
+                <Thread
+                  ref={list}
+                  rows={rows}
+                  scroll={scroll}
+                  isLoadingLatest={isLoadingLatest}
+                  highlightedId={jump.highlightedId}
+                  actions={actions}
+                  hasOlder={hasOlder}
+                  isLoadingOlder={isLoadingOlder}
+                  onLoadOlder={loadOlder}
+                  footer={footer}
+                />
+              </KeyboardOpenContext>
+            </ChatImageSource>
+          ) : (
+            <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
+          )}
+          <View style={styles.topFade} pointerEvents="none" />
+          {jump.note && (
+            <View style={styles.note} accessibilityRole="alert" accessibilityLiveRegion="polite">
+              <Text style={styles.noteText}>{jump.note}</Text>
+            </View>
+          )}
+        </View>
+      </SlideArea>
       <ChatDock
         client={client}
         chatId={chatId}
