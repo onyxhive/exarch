@@ -115,7 +115,7 @@ export function useChat(client: HiveClient, chatId: string) {
   return { chat, updateChat };
 }
 
-async function newestHistoryPage(client: HiveClient, chatId: string): Promise<HistoryPage> {
+export async function newestHistoryPage(client: HiveClient, chatId: string): Promise<HistoryPage> {
   try {
     return await client.call<HistoryPage>(HISTORY_PAGE_COMMAND, { chatId });
   } catch (failure) {
