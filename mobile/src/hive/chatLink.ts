@@ -13,6 +13,14 @@ export interface ChatLinkTarget {
   chatId: string;
 }
 
+interface StackScreen {
+  readonly key: string;
+  readonly name: string;
+  readonly params?: Partial<ChatLinkTarget>;
+}
+
+const CHAT_SCREEN = "[hiveId]/[chatId]";
+
 function firstOf(param: LinkParam): string {
   const value = Array.isArray(param) ? param[0] : param;
   return value?.trim() ?? "";
@@ -34,4 +42,10 @@ export function chatLinkTarget(params: ChatLinkParams, hives: SavedHive[]): Chat
   if (!host || !chatId) return null;
   const hive = hiveAt(host, hives);
   return hive ? { hiveId: hive.id, chatId } : null;
+}
+
+export function isChatUnder(linkKey: string, target: ChatLinkTarget, screens: readonly StackScreen[]): boolean {
+  const under = screens[screens.findIndex(({ key }) => key === linkKey) - 1];
+  if (under?.name !== CHAT_SCREEN) return false;
+  return under.params?.hiveId === target.hiveId && under.params.chatId === target.chatId;
 }

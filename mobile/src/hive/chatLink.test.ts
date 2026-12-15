@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chatLinkTarget } from "./chatLink.ts";
+import { chatLinkTarget, isChatUnder } from "./chatLink.ts";
 import type { SavedHive } from "./savedHives.ts";
 
 const hives: SavedHive[] = [
@@ -41,4 +41,24 @@ test("finds nothing for an unknown host or a link without a chat", () => {
   assert.equal(chatLinkTarget({ host: "exarch" }, hives), null);
   assert.equal(chatLinkTarget({ chat: "c" }, hives), null);
   assert.equal(chatLinkTarget({ host: " ", chat: "c" }, []), null);
+});
+
+const home = { key: "home", name: "index" };
+const link = { key: "link", name: "open" };
+const target = { hiveId: "mac", chatId: "c" };
+
+test("stays on the chat right under the link, whatever line it was opened at", () => {
+  const chat = { key: "chat", name: "[hiveId]/[chatId]", params: { ...target, lineId: "l1" } };
+  assert.equal(isChatUnder("link", target, [home, chat, link]), true);
+  assert.equal(isChatUnder("link", target, [home, chat, link, { key: "ready", name: "index" }]), true);
+});
+
+test("opens the chat when another screen is right under the link", () => {
+  const chat = { key: "chat", name: "[hiveId]/[chatId]", params: target };
+  const changes = { key: "changes", name: "[hiveId]/changes/[chatId]", params: target };
+  assert.equal(isChatUnder("link", target, [home, link]), false);
+  assert.equal(isChatUnder("link", target, [link]), false);
+  assert.equal(isChatUnder("link", target, [home, chat, changes, link]), false);
+  assert.equal(isChatUnder("link", { hiveId: "server", chatId: "c" }, [home, chat, link]), false);
+  assert.equal(isChatUnder("link", { hiveId: "mac", chatId: "d" }, [home, chat, link]), false);
 });

@@ -1,7 +1,7 @@
 import { useCallback } from "react";
 import { Keyboard } from "react-native";
-import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { chatLinkTarget, type ChatLinkTarget } from "@/hive/chatLink";
+import { useFocusEffect, useLocalSearchParams, useNavigation, useRoute, useRouter } from "expo-router";
+import { chatLinkTarget, isChatUnder, type ChatLinkTarget } from "@/hive/chatLink";
 import { useSavedHives } from "@/hive/savedHives";
 import { closeOpenSheets } from "@/ui/Sheet";
 
@@ -13,11 +13,18 @@ function ReturnHome() {
 
 function OpenChat({ hiveId, chatId }: ChatLinkTarget) {
   const router = useRouter();
+  const navigation = useNavigation();
+  const { key } = useRoute();
   useFocusEffect(
     useCallback(() => {
-      void closeOpenSheets().then(Keyboard.dismiss);
+      const sheetsClosed = closeOpenSheets();
+      if (isChatUnder(key, { hiveId, chatId }, navigation.getState()?.routes ?? [])) {
+        router.back();
+        return;
+      }
+      void sheetsClosed.then(Keyboard.dismiss);
       router.replace({ pathname: "/[hiveId]/[chatId]", params: { hiveId, chatId } });
-    }, [router, hiveId, chatId]),
+    }, [router, navigation, key, hiveId, chatId]),
   );
   return null;
 }
