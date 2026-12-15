@@ -32,7 +32,7 @@ export default function HiveFormScreen() {
 
   function confirmRemove() {
     if (!existing) return;
-    Alert.alert(`Remove ${existing.name}?`, "The phone forgets this hive.", [
+    Alert.alert(`Remove ${existing.name}?`, "This phone forgets the machine. Nothing on it changes.", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
@@ -48,7 +48,7 @@ export default function HiveFormScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
-      <Stack.Screen options={{ title: existing ? "Edit hive" : "Add hive" }} />
+      <Stack.Screen options={{ title: existing ? "Edit machine" : "Add machine" }} />
       <ScrollView
         contentContainerStyle={[styles.form, { paddingBottom: insets.bottom + space.xl }]}
         keyboardShouldPersistTaps="handled"
@@ -97,14 +97,14 @@ export default function HiveFormScreen() {
           />
         )}
         <Button
-          label={existing ? "Save changes" : "Add hive"}
+          label={existing ? "Save changes" : "Add machine"}
           tone="primary"
           isDisabled={!isComplete}
           isBusy={isSaving}
           style={styles.save}
           onPress={save}
         />
-        {existing && <Button label="Remove hive" tone="danger" onPress={confirmRemove} />}
+        {existing && <Button label="Remove machine" tone="danger" onPress={confirmRemove} />}
       </ScrollView>
     </KeyboardAvoidingView>
   );
