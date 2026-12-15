@@ -4,12 +4,14 @@ import { WorkingMark } from "../ExarchMark";
 import { colors, fonts, motion, type } from "../theme";
 import { useNow } from "../useNow";
 import { chatSizes } from "./chatTheme";
+import { CopyReply } from "./CopyReply";
 import { elapsedWords } from "./words";
 
 interface WorkingLineProps {
   isWorking: boolean;
   label: string;
   startedAt: number | null;
+  reply: string | null;
 }
 
 const SECOND_MS = 1000;
@@ -23,7 +25,7 @@ function Elapsed({ startedAt }: { startedAt: number }) {
   return <Text style={styles.time}>{elapsedWords(now - startedAt)}</Text>;
 }
 
-export function WorkingLine({ isWorking, label, startedAt }: WorkingLineProps) {
+export function WorkingLine({ isWorking, label, startedAt, reply }: WorkingLineProps) {
   return (
     <View style={styles.line}>
       <WorkingMark isWorking={isWorking} width={MARK_WIDTH} />
@@ -33,6 +35,11 @@ export function WorkingLine({ isWorking, label, startedAt }: WorkingLineProps) {
             {label}
           </Text>
           {startedAt !== null && <Elapsed startedAt={startedAt} />}
+        </Animated.View>
+      )}
+      {reply !== null && (
+        <Animated.View entering={appearing}>
+          <CopyReply text={reply} />
         </Animated.View>
       )}
     </View>

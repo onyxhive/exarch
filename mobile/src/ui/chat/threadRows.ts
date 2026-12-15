@@ -4,6 +4,7 @@ import { crewEnded, settledState } from "./crew.ts";
 import type { Leaf } from "./markdown/leaves.ts";
 import { LiveMarkdown } from "./markdown/liveMarkdown.ts";
 import type { Outgoing } from "./outbox.ts";
+import { turnReplies, type Reply } from "./turnReplies.ts";
 import type { IconName } from "../Icon";
 import { counted } from "./words.ts";
 
@@ -31,11 +32,12 @@ export type ThreadRow = RowPlace &
     | { readonly kind: "note"; readonly icon: IconName; readonly text: string; readonly detail: string | null }
     | { readonly kind: "problem"; readonly text: string }
     | { readonly kind: "crew"; readonly text: string }
+    | { readonly kind: "copy"; readonly text: string }
   );
 
 type RowBody = ThreadRow extends infer Row ? (Row extends RowPlace ? Omit<Row, keyof RowPlace> : never) : never;
 
-type Role = "user" | "reply" | "fold" | "note" | "problem";
+type Role = "user" | "reply" | "fold" | "note" | "problem" | "copy";
 
 interface Section {
   readonly key: string;
@@ -67,8 +69,8 @@ export interface ThreadInput {
   readonly isTurnActive: boolean;
 }
 
-const GAP_BEFORE: Readonly<Record<Role, number>> = { user: 6, reply: 0, fold: 0, note: 8, problem: 20 };
-const GAP_AFTER: Readonly<Record<Role, number>> = { user: 24, reply: 0, fold: 20, note: 8, problem: 20 };
+const GAP_BEFORE: Readonly<Record<Role, number>> = { user: 6, reply: 0, fold: 0, note: 8, problem: 20, copy: 10 };
+const GAP_AFTER: Readonly<Record<Role, number>> = { user: 24, reply: 0, fold: 20, note: 8, problem: 20, copy: 20 };
 const NEXT_TURN_GAP = 26;
 const NEXT_REPLY_GAP = 22;
 const NOTE_GAP = GAP_BEFORE.note;
@@ -165,6 +167,12 @@ function gapBetween(previous: Role, next: Role): number {
   return Math.max(GAP_AFTER[previous], GAP_BEFORE[next]);
 }
 
+function copySections(reply: Reply | null | undefined): Section[] {
+  if (!reply) return [];
+  const { itemId, text } = reply;
+  return [{ key: `${itemId}:copy`, itemId, source: text, role: "copy", build: () => single({ kind: "copy", text }) }];
+}
+
 export class ThreadRows {
   private readonly documents = new Map<string, LiveMarkdown>();
   private built = new Map<string, BuiltSection>();
@@ -199,13 +207,17 @@ export class ThreadRows {
 
   private sectionsOf(input: ThreadInput): Section[] {
     const notes = crewNotes(input.items, input.isTurnActive);
-    const sections = input.items.flatMap((item) => this.sectionOf(item, input, notes) ?? []);
+    const replies = turnReplies(input.items, input.isTurnActive);
+    const sections = input.items.flatMap((item) => {
+      const section = this.sectionOf(item, input, notes);
+      return [...copySections(replies.beforeUser.get(item.id)), ...(section ? [section] : [])];
+    });
     const unsent = input.waiting.map((outgoing): Section => {
       const { id, text, images, isFailed } = outgoing;
       const body: RowBody = { kind: "user", text, images, sendState: isFailed ? "failed" : "sending" };
       return { key: id, itemId: id, source: outgoing, role: "user", build: () => single(body) };
     });
-    return [...sections, ...unsent];
+    return [...sections, ...(unsent.length > 0 ? copySections(replies.latest) : []), ...unsent];
   }
 
   private sectionOf(item: FeedItem, input: ThreadInput, crew: ReadonlyMap<string, string>): Section | null {

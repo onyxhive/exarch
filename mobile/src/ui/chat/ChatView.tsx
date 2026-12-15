@@ -26,6 +26,7 @@ import type { RowActions } from "./ThreadRowView";
 import { outboxKey, useOutbox } from "./useOutbox";
 import { ChatImageSource } from "./UserBubble";
 import { useStableList } from "./useStableList";
+import { turnReplies } from "./turnReplies";
 import { useTapToCloseKeyboard } from "./useTapToCloseKeyboard";
 import { useThreadScroll } from "./useThreadScroll";
 import { WorkingLine } from "./WorkingLine";
@@ -100,6 +101,9 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
     () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, isTurnActive }),
     [threadRows, items, waiting, rowKeys, openFolds, isTurnActive],
   );
+
+  const latestReply = useMemo(() => turnReplies(items, isTurnActive).latest, [items, isTurnActive]);
+  const restingReply = waiting.length === 0 ? (latestReply?.text ?? null) : null;
 
   const turnItems = useStableList(useMemo(() => items.filter(isTurnItem), [items]));
   const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);
@@ -181,7 +185,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
                 hasOlder={hasOlder}
                 isLoadingOlder={isLoadingOlder}
                 onLoadOlder={loadOlder}
-                footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} />}
+                footer={<WorkingLine isWorking={isRunning} label={label} startedAt={startedAt} reply={restingReply} />}
               />
             </KeyboardOpenContext>
           </ChatImageSource>

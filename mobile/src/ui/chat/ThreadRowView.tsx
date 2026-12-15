@@ -9,6 +9,7 @@ import { PressableScale } from "../PressableScale";
 import { StatusGlyph } from "../StatusGlyph";
 import { colors, fonts, radii, sizes, space, type } from "../theme";
 import { chatSizes, exactMono, tones } from "./chatTheme";
+import { CopyReply } from "./CopyReply";
 import { LeafView } from "./LeafView";
 import { SelectableText } from "./SelectableText";
 import { editedFilesOf, type ThreadRow } from "./threadRows";
@@ -189,6 +190,8 @@ function RowBody({ row, actions }: Omit<RowProps, "isHighlighted">) {
       return <ProblemRow text={row.text} />;
     case "crew":
       return <CrewRow text={row.text} onPress={actions.openCrew} />;
+    case "copy":
+      return <CopyReply key={row.key} text={row.text} />;
   }
 }
 

@@ -6,6 +6,7 @@ import type { Step } from "@desktop/types";
 import { agentElapsedMs } from "@/hive/chatAgents";
 import type { HiveConnection } from "@/hive/connections";
 import { chatSizes } from "@/ui/chat/chatTheme";
+import { CopyReply } from "@/ui/chat/CopyReply";
 import { stateLabel, type CrewMate } from "@/ui/chat/crew";
 import { useFoot } from "@/ui/chat/dockMotion";
 import { LeafView } from "@/ui/chat/LeafView";
@@ -23,7 +24,8 @@ import { useNow } from "@/ui/useNow";
 
 type AgentRow =
   | { readonly key: string; readonly kind: "step"; readonly step: Step; readonly isNow: boolean }
-  | { readonly key: string; readonly kind: "leaf"; readonly leaf: Leaf; readonly isFirst: boolean };
+  | { readonly key: string; readonly kind: "leaf"; readonly leaf: Leaf; readonly isFirst: boolean }
+  | { readonly key: string; readonly kind: "copy"; readonly text: string };
 
 const SECOND_MS = 1000;
 const ASK_SIZE = 20;
@@ -44,6 +46,7 @@ function rowsOf({ agent, state }: CrewMate): AgentRow[] {
       leaf,
       isFirst: index === 0 && steps.length > 0,
     })),
+    ...(agent.summary && leaves.length > 0 ? [{ key: "copy", kind: "copy", text: agent.summary } as const] : []),
   ];
 }
 
@@ -52,6 +55,13 @@ function renderRow({ item }: ListRenderItemInfo<AgentRow>) {
     return (
       <View style={styles.row}>
         <StepLine step={item.step} isNow={item.isNow} />
+      </View>
+    );
+  }
+  if (item.kind === "copy") {
+    return (
+      <View style={[styles.row, styles.copy]}>
+        <CopyReply text={item.text} />
       </View>
     );
   }
@@ -128,6 +138,7 @@ const styles = StyleSheet.create({
   },
   summaryStart: { paddingTop: 22 },
   divider: { height: 1, marginBottom: 22, backgroundColor: colors.border },
+  copy: { paddingTop: 10 },
   asking: {
     flexDirection: "row",
     alignItems: "center",

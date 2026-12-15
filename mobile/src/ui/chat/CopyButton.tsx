@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Text } from "react-native";
+import { StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 import { setStringAsync } from "expo-clipboard";
 import { lightHaptic } from "../haptics";
 import { Icon } from "../Icon";
@@ -10,7 +10,13 @@ const COPIED_MS = 1600;
 const ICON_SIZE = 19;
 const CHECK_STROKE = 2.2;
 
-export function CopyButton({ text, label }: { text: string; label: string }) {
+interface CopyButtonProps {
+  text: string;
+  label: string;
+  style?: StyleProp<ViewStyle>;
+}
+
+export function CopyButton({ text, label, style }: CopyButtonProps) {
   const [copied, setCopied] = useState<string | null>(null);
   const isCopied = copied === text;
 
@@ -27,7 +33,11 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
   }
 
   return (
-    <PressableScale style={styles.button} onPress={() => void copy()} accessibilityLabel={isCopied ? "Copied" : label}>
+    <PressableScale
+      style={[styles.button, style]}
+      onPress={() => void copy()}
+      accessibilityLabel={isCopied ? "Copied" : label}
+    >
       {isCopied && <Text style={styles.copied}>Copied</Text>}
       <Icon
         name={isCopied ? "check" : "copy"}

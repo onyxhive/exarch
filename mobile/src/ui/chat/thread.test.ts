@@ -5,6 +5,7 @@ import type { ChatAgent } from "@/hive/chatAgents";
 import { crewEnded, crewOf, crewSummary, doingNow, waitingLabel } from "./crew.ts";
 import { deliveryOf, type Outgoing } from "./outbox.ts";
 import { rowIndexOf, ThreadRows, type ThreadInput } from "./threadRows.ts";
+import { turnReplies } from "./turnReplies.ts";
 import { workingLabel } from "./workingLabel.ts";
 import { elapsedWords, foldLabel, presentTool } from "./words.ts";
 
@@ -130,8 +131,43 @@ test("finds a row for a message, or the one just before when it has none", () =>
   const items = [user("u"), reply("a", "One.\n\nTwo."), hidden, user("last")];
   const rows = new ThreadRows().rowsFor(input(items));
   assert.equal(rowIndexOf(rows, items, "a"), 1);
-  assert.equal(rowIndexOf(rows, items, "hidden"), 2);
+  assert.equal(rowIndexOf(rows, items, "hidden"), 3);
   assert.equal(rowIndexOf(rows, items, "gone"), -1);
+});
+
+test("collects the whole reply of a turn without its steps", () => {
+  const items = [
+    user("1"),
+    reply("a", "# One"),
+    steps("s", step("1")),
+    reply("blank", " "),
+    reply("b", "- two\n- three"),
+    user("2"),
+    steps("t", step("2")),
+    user("3"),
+    reply("c", "Last"),
+  ];
+  const { beforeUser, latest } = turnReplies(items, false);
+  assert.deepEqual([...beforeUser], [["2", { itemId: "b", text: "# One\n\n- two\n- three" }]]);
+  assert.deepEqual(latest, { itemId: "c", text: "Last" });
+});
+
+test("offers no copy of a reply that is still being written", () => {
+  const writing = [user("1"), reply("a", "One", false)];
+  assert.equal(turnReplies(writing, true).latest, null);
+  assert.equal(turnReplies([user("1"), reply("a", "One")], true).latest, null);
+  assert.equal(turnReplies([...writing, user("2")], true).beforeUser.size, 0);
+  assert.deepEqual(turnReplies(writing, false).latest, { itemId: "a", text: "One" });
+});
+
+test("puts one copy row at the end of every turn but the last", () => {
+  const items = [user("1"), reply("a", "One"), steps("s", step("1")), reply("b", "Two"), user("2"), reply("c", "Three")];
+  const thread = new ThreadRows();
+  const kindsOf = (change: Partial<ThreadInput>) => thread.rowsFor(input(items, change)).map((row) => row.kind);
+  const settled = ["user", "leaf", "fold", "leaf", "copy", "user", "leaf"];
+  assert.deepEqual(kindsOf({}), settled);
+  assert.deepEqual(kindsOf({ isTurnActive: false }), settled);
+  assert.deepEqual(kindsOf({ isTurnActive: false, waiting: [outgoing("go", [])] }), [...settled, "copy", "user"]);
 });
 
 test("sorts the crew by who needs you first and drops earlier turns", () => {
