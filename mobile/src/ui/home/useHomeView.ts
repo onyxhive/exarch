@@ -1,10 +1,15 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Chat } from "@desktop/types";
 import type { SectionId } from "@/hive/board";
 import { FULL_HOME, type HomeView } from "@/hive/homeSections";
+import { RecentMap } from "@/hive/recentMap";
 
-export function useHomeView() {
-  const [view, setView] = useState<HomeView>(FULL_HOME);
+const KEPT_VIEWS = { maxEntries: 12, maxBytes: Infinity };
+const views = new RecentMap<HomeView>(KEPT_VIEWS);
+
+export function useHomeView(boardKey: string) {
+  const [view, setView] = useState<HomeView>(() => views.get(boardKey) ?? FULL_HOME);
+  useEffect(() => views.keep({ key: boardKey, value: view, bytes: 0 }), [boardKey, view]);
   const skipCount = Math.max(0, ...view.skips.values());
 
   const toggleFilter = useCallback(

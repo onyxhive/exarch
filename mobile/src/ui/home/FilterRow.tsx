@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { SectionId } from "@/hive/board";
 import type { HomeSection } from "@/hive/homeSections";
@@ -12,40 +13,39 @@ interface FilterRowProps {
   onFilter: (id: SectionId) => void;
 }
 
-interface FilterChipProps {
-  section: HomeSection;
+interface FilterChipProps extends Pick<HomeSection, "id" | "title" | "count"> {
   isPicked: boolean;
   hasSignal: boolean;
-  onPress: () => void;
+  onFilter: (id: SectionId) => void;
 }
 
 const PILL_HEIGHT = 32;
 const SIGNAL_SIZE = 6;
 
-function FilterChip({ section, isPicked, hasSignal, onPress }: FilterChipProps) {
+const FilterChip = memo(function FilterChip({ id, title, count, isPicked, hasSignal, onFilter }: FilterChipProps) {
   const textStyle = [styles.label, isPicked && styles.pickedLabel];
   return (
     <PressableScale
       style={styles.target}
-      onPress={onPress}
-      accessibilityLabel={`${section.title}, ${section.count}`}
+      onPress={() => onFilter(id)}
+      accessibilityLabel={`${title}, ${count}`}
       accessibilityHint={isPicked ? "Shows every chat again" : "Shows only these chats"}
       accessibilityState={{ selected: isPicked }}
     >
       <View style={[styles.pill, isPicked && styles.pickedPill]}>
         {hasSignal && <View style={[styles.signal, isPicked && styles.pickedSignal]} />}
         <Text style={textStyle} maxFontSizeMultiplier={CHROME_FONT_SCALE}>
-          {section.title}
+          {title}
         </Text>
-        {section.id !== "done" && (
+        {id !== "done" && (
           <Text style={[textStyle, styles.count]} maxFontSizeMultiplier={CHROME_FONT_SCALE}>
-            {section.count}
+            {count}
           </Text>
         )}
       </View>
     </PressableScale>
   );
-}
+});
 
 export function FilterRow({ sections, filter, hasRequests, onFilter }: FilterRowProps) {
   if (sections.length === 0) return null;
@@ -60,10 +60,12 @@ export function FilterRow({ sections, filter, hasRequests, onFilter }: FilterRow
       {sections.map((section) => (
         <FilterChip
           key={section.id}
-          section={section}
+          id={section.id}
+          title={section.title}
+          count={section.count}
           isPicked={section.id === filter}
           hasSignal={section.id === "waiting" && hasRequests}
-          onPress={() => onFilter(section.id)}
+          onFilter={onFilter}
         />
       ))}
     </ScrollView>

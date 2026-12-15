@@ -8,14 +8,15 @@ import type { Chat, Project } from "@desktop/types";
 import { ACTIVE_SECTION_IDS, FINISHED_SECTION_IDS, sectionCount, type Scope, type SectionId } from "@/hive/board";
 import type { HiveClient } from "@/hive/client";
 import { useHiveStatus } from "@/hive/connections";
-import { homeRows, homeSections, isBlocked, type HomeRow, type HomeSection } from "@/hive/homeSections";
+import { homeSections, isBlocked, StableHomeRows, type HomeRow, type HomeSection } from "@/hive/homeSections";
 import { useSessionBoard } from "@/hive/sessionBoard";
+import { useReadyChats } from "@/hive/useReadyChats";
 import { useChatDone } from "@/hive/useChatDone";
 import { isAnswered, useQuickAnswers } from "@/hive/useQuickAnswers";
 import { ActionSheet } from "@/ui/ActionSheet";
 import { useNow } from "@/ui/useNow";
 import { motion, space } from "@/ui/theme";
-import { AwakeContext } from "./AwakeContext";
+import { AwakeContext } from "@/hive/AwakeContext";
 import { ChatRow, doneChangeOf } from "./ChatRow";
 import { FilterRow } from "./FilterRow";
 import { HomeEmpty } from "./HomeEmpty";
@@ -76,8 +77,9 @@ export function WorkspaceBoard({
   const { board, fetchingSections, error, toggleSection, loadMore } = useSessionBoard(connectionId, client, scope);
   const { markDone, reopen } = useChatDone(client);
   const { answered, decide, answer, error: answerError, dismissError } = useQuickAnswers(client);
-  const { view, skipCount, toggleFilter, showAll, skip, toggleRequest } = useHomeView();
+  const { view, skipCount, toggleFilter, showAll, skip, toggleRequest } = useHomeView(`${connectionId}/${workspaceId}`);
   const [menu, setMenu] = useState<RowMenu | null>(null);
+  const [stableRows] = useState(() => new StableHomeRows());
   const list = useRef<FlashListRef<HomeRow>>(null);
   const offset = useRef(0);
   const offsets = useRef(new Map<SectionId | null, number>());
@@ -90,7 +92,7 @@ export function WorkspaceBoard({
     .map((section) => withoutAnswered(section, answered))
     .filter((section) => section.count > 0 || section.chats.length > 0);
   const filter = sections.some((section) => section.id === view.filter) ? view.filter : null;
-  const rows = homeRows(sections, { ...view, filter });
+  const rows = stableRows.rowsFor(sections, { ...view, filter });
   const projectNames = new Map(projects?.map((project) => [project.id, project.name]));
   const hasRequests = sections.some((section) => section.chats.some(isBlocked));
   const isLoaded = ACTIVE_SECTION_IDS.every((id) => board.sections[id].isLoaded);
@@ -108,6 +110,7 @@ export function WorkspaceBoard({
     LayoutAnimation.configureNext(ROWS_MOVING_UP);
   }, [isReduced]);
 
+  const warm = useReadyChats({ client, rows, isWatching: isFocused });
   const open = useCallback((chat: Chat) => openChat(hiveId, chat), [hiveId]);
 
   const changeDone = useCallback(
@@ -155,9 +158,9 @@ export function WorkspaceBoard({
       case "heading":
         return (
           <SectionHeading
-            title={item.section.title}
+            title={item.title}
             isFirst={index === 0}
-            onSkip={item.canSkip ? () => skipFront() : null}
+            onSkip={item.skippable && (() => item.skippable && skip(item.skippable))}
           />
         );
       case "requests":
@@ -198,21 +201,17 @@ export function WorkspaceBoard({
             project={projectNames.get(item.chat.projectId) ?? ""}
             now={now}
             canChange={isOnline}
+            onTouch={warm}
             onOpen={open}
             onChange={changeDone}
             onMenu={openMenu}
           />
         );
       case "more":
-        return <ShowAllRow section={item.section} onPress={() => showAll(item.section.id)} />;
+        return <ShowAllRow title={item.title} count={item.count} onPress={() => showAll(item.sectionId)} />;
       case "pending":
-        return isOnline ? <SkeletonRows label={`Loading ${item.section.title}`} /> : <UnreachableRow />;
+        return isOnline ? <SkeletonRows label={`Loading ${item.title}`} /> : <UnreachableRow />;
     }
-  }
-
-  function skipFront() {
-    const stack = rows.find((row) => row.kind === "requests");
-    if (stack?.kind === "requests") skip(stack.chats[0]);
   }
 
   const problem: Notice | null = answerError

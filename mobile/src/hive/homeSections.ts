@@ -19,13 +19,19 @@ export interface HomeView {
 }
 
 export type HomeRow =
-  | { readonly kind: "heading"; readonly key: string; readonly section: HomeSection; readonly canSkip: boolean }
+  | { readonly kind: "heading"; readonly key: string; readonly title: string; readonly skippable: Chat | null }
   | { readonly kind: "requests"; readonly key: string; readonly chats: readonly Chat[] }
   | { readonly kind: "request"; readonly key: string; readonly chat: Chat; readonly isOpen: boolean }
   | { readonly kind: "gap"; readonly key: string }
   | { readonly kind: "chat"; readonly key: string; readonly sectionId: SectionId; readonly chat: Chat }
-  | { readonly kind: "more"; readonly key: string; readonly section: HomeSection }
-  | { readonly kind: "pending"; readonly key: string; readonly section: HomeSection };
+  | {
+      readonly kind: "more";
+      readonly key: string;
+      readonly sectionId: SectionId;
+      readonly title: string;
+      readonly count: number;
+    }
+  | { readonly kind: "pending"; readonly key: string; readonly title: string };
 
 export const FIRST_REQUEST = "first";
 
@@ -80,18 +86,44 @@ function sectionRows(section: HomeSection, view: HomeView): HomeRow[] {
   const isFull = view.filter !== null || view.shownInFull.has(section.id);
   const shown = isFull ? others : others.slice(0, ROW_LIMITS[section.id]);
   const isCut = !isFull && (others.length > shown.length || section.hasMore);
+  const { id, title, count } = section;
+  const skippable = blocked.length > 1 ? blocked[0] : null;
   const rows: HomeRow[] = requestRows(blocked, view);
   if (blocked.length > 0 && shown.length > 0) rows.push({ kind: "gap", key: "gap" });
   rows.push(
     ...shown.map((chat): HomeRow => ({ kind: "chat", key: chat.id, sectionId: section.id, chat })),
   );
-  if (isCut) rows.push({ kind: "more", key: `more:${section.id}`, section });
-  if (section.chats.length === 0) rows.push({ kind: "pending", key: `pending:${section.id}`, section });
+  if (isCut) rows.push({ kind: "more", key: `more:${id}`, sectionId: id, title, count });
+  if (section.chats.length === 0) rows.push({ kind: "pending", key: `pending:${id}`, title });
   if (view.filter !== null) return rows;
-  return [{ kind: "heading", key: `heading:${section.id}`, section, canSkip: blocked.length > 1 }, ...rows];
+  return [{ kind: "heading", key: `heading:${id}`, title, skippable }, ...rows];
 }
 
 export function homeRows(sections: readonly HomeSection[], view: HomeView): HomeRow[] {
   const shown = view.filter === null ? sections : sections.filter((section) => section.id === view.filter);
   return shown.flatMap((section) => sectionRows(section, view));
+}
+
+function isSameValue(first: unknown, second: unknown): boolean {
+  if (first === second) return true;
+  if (!Array.isArray(first) || !Array.isArray(second)) return false;
+  return first.length === second.length && first.every((entry, index) => entry === second[index]);
+}
+
+function isSameRow(first: HomeRow, second: HomeRow): boolean {
+  const fields = Object.keys(second) as (keyof HomeRow)[];
+  return fields.length === Object.keys(first).length && fields.every((name) => isSameValue(first[name], second[name]));
+}
+
+export class StableHomeRows {
+  private rowsByKey: ReadonlyMap<string, HomeRow> = new Map();
+
+  rowsFor(sections: readonly HomeSection[], view: HomeView): HomeRow[] {
+    const rows = homeRows(sections, view).map((row) => {
+      const shown = this.rowsByKey.get(row.key);
+      return shown && isSameRow(shown, row) ? shown : row;
+    });
+    this.rowsByKey = new Map(rows.map((row) => [row.key, row]));
+    return rows;
+  }
 }

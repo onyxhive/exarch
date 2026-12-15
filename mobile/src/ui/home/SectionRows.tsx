@@ -1,5 +1,4 @@
 import { StyleSheet, Text, View } from "react-native";
-import type { HomeSection } from "@/hive/homeSections";
 import { PressableScale } from "@/ui/PressableScale";
 import { colors, radii, space, TOUCH_TARGET, type } from "@/ui/theme";
 import { GLYPH_COLUMN } from "./layout";
@@ -11,7 +10,8 @@ interface SectionHeadingProps {
 }
 
 interface ShowAllRowProps {
-  section: HomeSection;
+  title: string;
+  count: number;
   onPress: () => void;
 }
 
@@ -34,14 +34,14 @@ export function SectionHeading({ title, isFirst, onSkip }: SectionHeadingProps) 
   );
 }
 
-export function ShowAllRow({ section, onPress }: ShowAllRowProps) {
+export function ShowAllRow({ title, count, onPress }: ShowAllRowProps) {
   return (
     <PressableScale
       style={styles.showAll}
       pressedColor={colors.raised}
       pressedScale={1}
       onPress={onPress}
-      accessibilityLabel={`Show all ${section.count} in ${section.title}`}
+      accessibilityLabel={`Show all ${count} in ${title}`}
     >
       <Text style={styles.showAllLabel}>Show all</Text>
     </PressableScale>

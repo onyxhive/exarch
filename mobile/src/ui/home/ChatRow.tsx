@@ -23,6 +23,7 @@ interface ChatRowProps {
   project: string;
   now: number;
   canChange: boolean;
+  onTouch: (chat: Chat) => void;
   onOpen: (chat: Chat) => void;
   onChange: (chat: Chat) => void;
   onMenu: (chat: Chat) => void;
@@ -32,6 +33,7 @@ interface ChatRowContentProps {
   chat: Chat;
   note: string;
   now: number;
+  onTouch?: (chat: Chat) => void;
   onOpen: (chat: Chat) => void;
   change?: DoneChange;
   onChange?: (chat: Chat) => void;
@@ -62,7 +64,7 @@ function noteOf(chat: Chat, project: string): string {
   return [project, branch].filter(Boolean).join(" · ");
 }
 
-export function ChatRowContent({ chat, note, now, onOpen, change, onChange, onMenu }: ChatRowContentProps) {
+export function ChatRowContent({ chat, note, now, onTouch, onOpen, change, onChange, onMenu }: ChatRowContentProps) {
   const title = displayTitle(chat.title);
   const isQuiet = chat.state === "done";
   const needsYou = chat.state === "review";
@@ -82,6 +84,7 @@ export function ChatRowContent({ chat, note, now, onOpen, change, onChange, onMe
       color={colors.background}
       pressedColor={colors.raised}
       pressedScale={ROW_PRESSED_SCALE}
+      onPressIn={() => onTouch?.(chat)}
       onPress={() => onOpen(chat)}
       onLongPress={onMenu && openMenu}
       accessibilityLabel={[title, SPOKEN_STATUS[chat.state], note, spokenTime(chat.updatedAt, now)]
@@ -121,12 +124,15 @@ export const ChatRow = memo(function ChatRow({
   project,
   now,
   canChange,
+  onTouch,
   onOpen,
   onChange,
   onMenu,
 }: ChatRowProps) {
   const note = noteOf(chat, project);
-  if (chat.state === "running") return <ChatRowContent chat={chat} note={note} now={now} onOpen={onOpen} />;
+  if (chat.state === "running") {
+    return <ChatRowContent chat={chat} note={note} now={now} onTouch={onTouch} onOpen={onOpen} />;
+  }
   const change = doneChangeOf(chat);
   return (
     <SwipeRow
@@ -139,6 +145,7 @@ export const ChatRow = memo(function ChatRow({
         chat={chat}
         note={note}
         now={now}
+        onTouch={onTouch}
         onOpen={onOpen}
         change={canChange ? change : undefined}
         onChange={onChange}
