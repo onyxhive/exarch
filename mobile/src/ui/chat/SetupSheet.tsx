@@ -24,7 +24,7 @@ const ROW_PRESSED_SCALE = 1;
 
 function Row({ row, isFirst, onChange }: { row: SetupRow; isFirst: boolean; onChange: SetupSheetProps["onChange"] }) {
   const { label, value, isLocked, choices } = row;
-  const menu = useMenu(
+  const { anchor, open } = useMenu(
     choices.map((choice) => ({
       label: choice.label,
       isPicked: choice.isPicked,
@@ -33,12 +33,12 @@ function Row({ row, isFirst, onChange }: { row: SetupRow; isFirst: boolean; onCh
   );
   return (
     <PressableScale
-      ref={menu.anchor}
+      ref={anchor}
       style={[styles.row, !isFirst && styles.divided]}
       pressedColor={colors.control}
       pressedScale={ROW_PRESSED_SCALE}
       disabled={isLocked}
-      onPress={menu.open}
+      onPress={open}
       accessibilityLabel={`${label}, ${value}`}
       accessibilityHint="Opens a list of choices"
       accessibilityState={{ disabled: isLocked }}
@@ -57,7 +57,7 @@ export function SetupSheet({ options, lists, isBusy, isOpen, onChange, onClose }
   const needsRestart = (change: Partial<ChatOptions>) => needsRespawn(options, change);
   const rows = setupRows(options, lists, isBusy ? needsRestart : undefined);
   return (
-    <Sheet title="Agent" isOpen={isOpen} onClose={onClose} scrollableRef={scroller}>
+    <Sheet title="Agent" isKeptReady isOpen={isOpen} onClose={onClose} scrollableRef={scroller}>
       <ScrollView ref={scroller} contentContainerStyle={styles.content}>
         {isBusy && <Text style={styles.note}>Stop the turn to change the rest.</Text>}
         <View style={styles.rows}>

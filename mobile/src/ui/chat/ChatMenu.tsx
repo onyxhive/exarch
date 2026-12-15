@@ -36,6 +36,7 @@ export function ChatMenu({ client, hiveId, chatId, chat, isOpen, onClose }: Chat
 
   return (
     <ActionSheet
+      isKeptReady
       isOpen={isOpen}
       onClose={onClose}
       actions={[

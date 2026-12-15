@@ -57,7 +57,7 @@ export function NewChatDock({ hiveId, workspaceId }: NewChatDockProps) {
       >
         <Icon name="mic" size={MIC_SIZE} color={colors.ink} />
       </PressableScale>
-      <ActionSheet isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} actions={actions} />
+      <ActionSheet isKeptReady isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} actions={actions} />
     </View>
   );
 }

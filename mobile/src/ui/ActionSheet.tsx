@@ -16,12 +16,13 @@ interface ActionSheetProps {
   title?: string;
   actions: readonly MenuAction[];
   isOpen: boolean;
+  isKeptReady?: boolean;
   onClose: () => void;
 }
 
 const ICON_SIZE = 23;
 
-export function ActionSheet({ title, actions, isOpen, onClose }: ActionSheetProps) {
+export function ActionSheet({ title, actions, isOpen, isKeptReady, onClose }: ActionSheetProps) {
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
   function run(action: MenuAction) {
@@ -30,7 +31,7 @@ export function ActionSheet({ title, actions, isOpen, onClose }: ActionSheetProp
   }
 
   return (
-    <Sheet title={title} isOpen={isOpen} onClose={onClose} scrollableRef={scroller}>
+    <Sheet title={title} isOpen={isOpen} isKeptReady={isKeptReady} onClose={onClose} scrollableRef={scroller}>
       <ScrollView ref={scroller}>
         {actions.map((action) => (
           <SheetOption

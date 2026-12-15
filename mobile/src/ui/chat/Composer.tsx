@@ -44,7 +44,7 @@ const BUTTON_PRESSED_SCALE = 0.94;
 const { composerButton } = chatSizes;
 
 function AddButton({ attachments, actions }: { attachments: PhotoAttachments; actions: readonly MenuAction[] }) {
-  const menu = useMenu([
+  const { anchor, open } = useMenu([
     ...(attachments.canAddMore
       ? ([
           { label: "Take photo", icon: "camera", onPress: () => void attachments.addFromCamera() },
@@ -55,12 +55,12 @@ function AddButton({ attachments, actions }: { attachments: PhotoAttachments; ac
   ]);
   return (
     <PressableScale
-      ref={menu.anchor}
+      ref={anchor}
       style={styles.button}
       pressedColor={colors.floatPressed}
       pressedScale={BUTTON_PRESSED_SCALE}
       disabled={attachments.isPreparing || (!attachments.canAddMore && actions.length === 0)}
-      onPress={menu.open}
+      onPress={open}
       accessibilityLabel="Add"
       accessibilityState={{ busy: attachments.isPreparing }}
     >

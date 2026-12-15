@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { use, useEffect, useRef, useState, type ComponentRef } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
+import { AwakeContext } from "@/hive/AwakeContext";
 import { useHive } from "@/hive/connections";
 import { isSameMachine, type MachineState } from "@/hive/discovery";
 import { MIN_MACHINES } from "@/hive/fanOut";
@@ -138,8 +139,11 @@ function SwitcherContent({
 }) {
   const hives = useSavedHives();
   const { machines } = useDiscovery();
+  const isAwake = use(AwakeContext);
 
-  useEffect(() => void refreshMachines(), []);
+  useEffect(() => {
+    if (isAwake) void refreshMachines();
+  }, [isAwake]);
 
   return (
     <>
@@ -188,6 +192,7 @@ export function SwitcherSheet({ current, isOpen, onPick, onNewWorkspace, onClose
   return (
     <Sheet
       title="Usage"
+      isKeptReady
       isOpen={isOpen}
       onClose={onClose}
       scrollableRef={scroller}

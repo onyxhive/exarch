@@ -39,7 +39,7 @@ export function ProjectSheet({ workspaces, current, pickedId, isOpen, onPick, on
   }
 
   return (
-    <Sheet title="Project" isOpen={isOpen} onClose={onClose} scrollableRef={scroller}>
+    <Sheet title="Project" isKeptReady isOpen={isOpen} onClose={onClose} scrollableRef={scroller}>
       <ScrollView ref={scroller}>
         {groups.map((workspace) => (
           <Fragment key={workspace.id}>

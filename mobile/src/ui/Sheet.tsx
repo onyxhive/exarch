@@ -1,6 +1,17 @@
-import { createContext, useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
+import {
+  createContext,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { TrueSheet, type TrueSheetProps } from "@lodev09/react-native-true-sheet";
+import { AwakeContext } from "@/hive/AwakeContext";
+import { runWhenIdle } from "@/hive/idle";
 import { Icon } from "./Icon";
 import { PressableScale } from "./PressableScale";
 import { colors, radii, sizes, space, type } from "./theme";
@@ -9,6 +20,7 @@ interface SheetProps {
   title?: string;
   trailing?: ReactNode;
   isOpen: boolean;
+  isKeptReady?: boolean;
   scrollableRef?: TrueSheetProps["scrollableRef"];
   onClose: () => void;
   children: ReactNode;
@@ -23,6 +35,7 @@ interface SheetOptionProps {
   onPress: () => void;
 }
 
+const SCREEN_FIRST_MS = 700;
 const MAX_HEIGHT_RATIO = 0.8;
 const GRABBER_AREA = 26;
 const GRABBER_HEIGHT = 4;
@@ -42,8 +55,36 @@ export const SheetTopContext = createContext<RefObject<number> | null>(null);
 
 function ignoreMissingView(): void {}
 
-export function Sheet({ title, trailing, isOpen, scrollableRef, onClose, children }: SheetProps) {
+function useBuiltWhenIdle(isKeptReady: boolean): boolean {
+  const [isBuilt, setIsBuilt] = useState(false);
+
+  useEffect(() => {
+    if (!isKeptReady) return;
+    let stopWaiting = () => {};
+    const waiting = setTimeout(() => {
+      stopWaiting = runWhenIdle([() => setIsBuilt(true)]);
+    }, SCREEN_FIRST_MS);
+    return () => {
+      clearTimeout(waiting);
+      stopWaiting();
+    };
+  }, [isKeptReady]);
+
+  return isKeptReady && isBuilt;
+}
+
+export function Sheet({
+  title,
+  trailing,
+  isOpen,
+  isKeptReady = false,
+  scrollableRef,
+  onClose,
+  children,
+}: SheetProps) {
   const { height } = useWindowDimensions();
+  const isBuilt = useBuiltWhenIdle(isKeptReady);
+  const isAwake = useDeferredValue(isOpen);
   const sheet = useRef<TrueSheet>(null);
   const top = useRef(0);
 
@@ -63,6 +104,7 @@ export function Sheet({ title, trailing, isOpen, scrollableRef, onClose, childre
   return (
     <TrueSheet
       ref={sheet}
+      lazy={!isBuilt}
       detents={FIT_CONTENT}
       maxContentHeight={height * MAX_HEIGHT_RATIO}
       dismissThreshold="short"
@@ -88,7 +130,9 @@ export function Sheet({ title, trailing, isOpen, scrollableRef, onClose, childre
       }}
       onDidDismiss={closeWhenOpen}
     >
-      <SheetTopContext value={top}>{children}</SheetTopContext>
+      <AwakeContext value={isAwake}>
+        <SheetTopContext value={top}>{children}</SheetTopContext>
+      </AwakeContext>
     </TrueSheet>
   );
 }
