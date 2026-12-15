@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#000000",
+    "backgroundColor": "#1a1b1e",
     "ios": {
       "bundleIdentifier": "dev.zbib.exarch",
       "supportsTablet": true,
@@ -46,7 +46,7 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 120,
           "resizeMode": "contain",
-          "backgroundColor": "#000000"
+          "backgroundColor": "#1a1b1e"
         }
       ],
       [
@@ -80,7 +80,41 @@
           "disableIOS": true
         }
       ],
-      "expo-font",
+      [
+        "expo-font",
+        {
+          "android": {
+            "fonts": [
+              {
+                "fontFamily": "Mona Sans",
+                "path": "./assets/fonts/MonaSansVF.ttf",
+                "fontDefinitions": [
+                  { "weight": 400, "axes": { "wdth": 97, "opsz": 20 } },
+                  { "weight": 500, "axes": { "wdth": 97, "opsz": 20 } },
+                  { "weight": 600, "axes": { "wdth": 97, "opsz": 20 } },
+                  { "weight": 700, "axes": { "wdth": 97, "opsz": 20 } },
+                  { "weight": 400, "style": "italic", "axes": { "wdth": 97, "opsz": 20, "ital": 1 } },
+                  { "weight": 700, "style": "italic", "axes": { "wdth": 97, "opsz": 20, "ital": 1 } }
+                ]
+              },
+              {
+                "fontFamily": "Mona Sans Display",
+                "path": "./assets/fonts/MonaSansVF.ttf",
+                "fontDefinitions": [{ "weight": 700, "axes": { "wdth": 108, "opsz": 20 } }]
+              },
+              {
+                "fontFamily": "Mona Sans Mono",
+                "path": "./assets/fonts/MonaSansMonoVF.ttf",
+                "fontDefinitions": [{ "weight": 400 }, { "weight": 600 }]
+              }
+            ]
+          },
+          "ios": {
+            "fonts": ["./assets/fonts/MonaSansVF.ttf", "./assets/fonts/MonaSansMonoVF.ttf"]
+          }
+        }
+      ],
+      ["expo-navigation-bar", { "enforceContrast": false, "style": "light" }],
       "expo-image"
     ]
   }
