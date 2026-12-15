@@ -55,6 +55,12 @@ export const SheetTopContext = createContext<RefObject<number> | null>(null);
 
 function ignoreMissingView(): void {}
 
+function scrollToTop(scroller: unknown): void {
+  if (scroller instanceof Object && "scrollTo" in scroller && typeof scroller.scrollTo === "function") {
+    scroller.scrollTo({ y: 0, animated: false });
+  }
+}
+
 function useBuiltWhenIdle(isKeptReady: boolean): boolean {
   const [isBuilt, setIsBuilt] = useState(false);
 
@@ -97,7 +103,8 @@ export function Sheet({
     };
   }, [isOpen]);
 
-  function closeWhenOpen() {
+  function settleClosed() {
+    scrollToTop(scrollableRef?.current);
     if (isOpen) onClose();
   }
 
@@ -128,7 +135,7 @@ export function Sheet({
       onPositionChange={(event) => {
         top.current = event.nativeEvent.position;
       }}
-      onDidDismiss={closeWhenOpen}
+      onDidDismiss={settleClosed}
     >
       <AwakeContext value={isAwake}>
         <SheetTopContext value={top}>{children}</SheetTopContext>
