@@ -7,6 +7,8 @@ import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { MenuProvider } from "@/ui/Menu";
 import { colors, fonts, type } from "@/ui/theme";
 
+export const unstable_settings = { anchor: "index" };
+
 const OWN_HEADER = { headerShown: false };
 const OVER_HOME = {
   headerShown: false,
