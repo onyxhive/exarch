@@ -74,6 +74,10 @@ export class BoardShelf {
     freshBoards.add(this.memoryKey(scope));
   }
 
+  markAllOld(): void {
+    [...freshBoards].filter((key) => key.startsWith(this.memoryPrefix)).forEach((key) => freshBoards.delete(key));
+  }
+
   private memoryKey(scope: Scope): string {
     return `${this.memoryPrefix}${scopeKey(scope)}`;
   }

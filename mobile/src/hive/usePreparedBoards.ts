@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { CHAT_UPDATED } from "@desktop/agentEvents";
 import type { Chat } from "@desktop/types";
 import type { Scope } from "./board";
-import { preparedSnapshot } from "./boardPreparation";
+import { preparationDelay, preparedSnapshot } from "./boardPreparation";
 import { BoardShelf } from "./boardShelf";
 import { openConnection, type HiveConnection } from "./connections";
 import { runWhenIdle } from "./idle";
@@ -10,7 +10,6 @@ import { useSavedHives } from "./savedHives";
 import { loadWorkspaces } from "./workspaceList";
 
 const PREPARED_PER_MACHINE = 4;
-const HOME_FIRST_MS = 1500;
 
 async function prepareBoard({ client }: HiveConnection, shelf: BoardShelf, scope: Scope): Promise<void> {
   if (shelf.isHeld(scope) || shelf.isFresh(scope)) return;
@@ -38,13 +37,19 @@ function keepBoardsReady(connection: HiveConnection): () => void {
   const { client } = connection;
   const shelf = new BoardShelf(connection);
   let stopWaiting = () => {};
+  let preparedAt: number | null = null;
+
+  function prepare() {
+    preparedAt = Date.now();
+    void prepareBoards(connection, shelf).catch(() => undefined);
+  }
 
   function prepareWhenOnline() {
     stopWaiting();
-    if (client.currentStatus() !== "online") return;
+    if (client.currentStatus() !== "online") return shelf.markAllOld();
     const waiting = setTimeout(() => {
-      stopWaiting = runWhenIdle([() => void prepareBoards(connection, shelf).catch(() => undefined)]);
-    }, HOME_FIRST_MS);
+      stopWaiting = runWhenIdle([prepare]);
+    }, preparationDelay(preparedAt, Date.now()));
     stopWaiting = () => clearTimeout(waiting);
   }
 

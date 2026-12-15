@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Chat, TaskStatus } from "@desktop/types";
 import { emptyBoard, type ChatCounts } from "./board.ts";
 import { withUpdateWhileAway, type BoardSnapshot } from "./boardCache.ts";
-import { preparedSnapshot } from "./boardPreparation.ts";
+import { preparationDelay, preparedSnapshot } from "./boardPreparation.ts";
 import type { ChatCaller } from "./singleChat.ts";
 
 const SCOPE = { workspaceId: "w", projectId: null };
@@ -78,4 +78,12 @@ test("a live change to a board out of sight moves the chat but never invents a c
   const added = withUpdateWhileAway(board, chat("unknown", "review", 2));
   assert.equal(added.counts.review, 0);
   assert.equal(withUpdateWhileAway(board, { ...chat("far", "review"), workspaceId: "other" }), board);
+});
+
+test("boards are prepared soon after a long break but not again on every short reconnect", () => {
+  const preparedAt = 1_000_000;
+  const afterShortBreak = preparationDelay(preparedAt, preparedAt + 10_000);
+  const afterLongBreak = preparationDelay(preparedAt, preparedAt + 3_600_000);
+  assert.equal(afterShortBreak, 50_000);
+  assert.equal(afterLongBreak, preparationDelay(null, preparedAt));
 });

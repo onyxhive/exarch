@@ -20,6 +20,14 @@ import {
 import { changedChats, chatsPage, countsIn, everyChatIn } from "./boardCalls.ts";
 import type { ChatCaller } from "./singleChat.ts";
 
+const HOME_FIRST_MS = 1500;
+const PREPARE_AGAIN_AFTER_MS = 60_000;
+
+export function preparationDelay(preparedAt: number | null, now: number): number {
+  if (preparedAt === null) return HOME_FIRST_MS;
+  return Math.max(HOME_FIRST_MS, preparedAt + PREPARE_AGAIN_AFTER_MS - now);
+}
+
 async function withActiveSections(caller: ChatCaller, board: Board): Promise<Board> {
   let loaded = board;
   for (const id of ACTIVE_SECTION_IDS) {
