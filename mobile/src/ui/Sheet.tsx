@@ -56,6 +56,10 @@ export const SheetTopContext = createContext<RefObject<number> | null>(null);
 
 function ignoreMissingView(): void {}
 
+export function closeOpenSheets(): Promise<void> {
+  return TrueSheet.dismissAll().catch(ignoreMissingView);
+}
+
 function scrollToTop(scroller: unknown): void {
   if (scroller instanceof Object && "scrollTo" in scroller && typeof scroller.scrollTo === "function") {
     scroller.scrollTo({ y: 0, animated: false });
