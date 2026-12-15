@@ -81,6 +81,7 @@ const styles = StyleSheet.create({
     minHeight: PILL_HEIGHT,
     paddingHorizontal: 11,
     borderRadius: radii.pill,
+    backgroundColor: colors.background,
   },
   pickedPill: { backgroundColor: colors.bright },
   label: { ...type.label, fontSize: 14.5, lineHeight: 20, color: colors.soft, fontWeight: "500" },
