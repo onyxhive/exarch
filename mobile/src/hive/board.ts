@@ -1,4 +1,4 @@
-import type { Chat, TaskStatus, Workspace } from "@desktop/types";
+import type { Chat, TaskStatus } from "@desktop/types";
 import { STATUS_GROUPS } from "../../../src/status.ts";
 
 export type SectionId = "waiting" | "running" | "failed" | "done";
@@ -91,13 +91,6 @@ export function scopeArgs(scope: Scope): Record<string, string | null> {
 export function isInScope(chat: Chat, scope: Scope): boolean {
   if (scope.workspaceId !== null && chat.workspaceId !== scope.workspaceId) return false;
   return scope.projectId === null || chat.projectId === scope.projectId;
-}
-
-export function scopeWithin(scope: Scope, workspaces: Workspace[]): Scope {
-  const workspace = workspaces.find((candidate) => candidate.id === scope.workspaceId);
-  if (!workspace) return EVERYWHERE;
-  if (workspace.projects.some((project) => project.id === scope.projectId)) return scope;
-  return { workspaceId: workspace.id, projectId: null };
 }
 
 export function sectionCount(board: Board, id: SectionId): number {

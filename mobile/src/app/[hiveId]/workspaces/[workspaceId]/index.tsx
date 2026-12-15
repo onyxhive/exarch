@@ -1,193 +1,202 @@
 import { useState } from "react";
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Project, Workspace } from "@desktop/types";
-import { useHiveAction, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { scopeKey, type Scope } from "@/hive/board";
+import { useHiveAction, type HiveConnection } from "@/hive/connections";
+import { shortPath } from "@/hive/folderCrumbs";
 import { useWorkspaces } from "@/hive/sessionBoard";
+import { useHomeFolder } from "@/hive/useHomeFolder";
+import { useScopeCounts } from "@/hive/useScopeCounts";
+import { useSettledStatus } from "@/hive/useSettledStatus";
 import { pickWorkspaceLogo } from "@/hive/workspaceLogo";
-import { Banner } from "@/ui/Banner";
-import { Button, IconButton } from "@/ui/Button";
+import { ActionSheet, type MenuAction } from "@/ui/ActionSheet";
 import { HiveGate } from "@/ui/HiveGate";
-import { Icon } from "@/ui/Icon";
-import { TextField } from "@/ui/TextField";
+import { HomeEmpty } from "@/ui/home/HomeEmpty";
+import { HomeNotice } from "@/ui/home/HomeNotice";
+import { openFolders, openNewChat } from "@/ui/home/links";
+import { NameSheet } from "@/ui/home/NameSheet";
+import { PageHeader } from "@/ui/home/PageHeader";
+import { ProjectRow } from "@/ui/home/ProjectRow";
+import { SkeletonRows } from "@/ui/home/SectionRows";
+import { MACHINE_STATUS_LABEL, StatusDot } from "@/ui/home/StatusDot";
+import { useMenu } from "@/ui/Menu";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
-import { colors, fonts, radii, sizes, space, type } from "@/ui/theme";
+import { colors, radii, shadows, space, type } from "@/ui/theme";
 
-interface ProjectRowProps {
-  project: Project;
-  isLast: boolean;
-  isDisabled: boolean;
-  onRemove: () => void;
-}
-
-function ProjectRow({ project, isLast, isDisabled, onRemove }: ProjectRowProps) {
-  return (
-    <View style={[styles.projectRow, !isLast && styles.rowDivider]}>
-      <Icon name="folder" color={colors.mutedForeground} />
-      <View style={styles.projectText}>
-        <Text style={styles.projectName} numberOfLines={1}>
-          {project.name}
-        </Text>
-        <Text style={styles.projectPath} numberOfLines={1} ellipsizeMode="head">
-          {project.path}
-        </Text>
-      </View>
-      <IconButton
-        icon="close"
-        label={`Remove ${project.name}`}
-        color={colors.mutedForeground}
-        isDisabled={isDisabled}
-        onPress={onRemove}
-      />
-    </View>
-  );
-}
-
-interface WorkspaceEditorProps extends HiveConnection {
+interface WorkspaceViewProps extends HiveConnection {
   workspace: Workspace;
 }
 
-function WorkspaceEditor({ hive, client, workspace }: WorkspaceEditorProps) {
-  const status = useHiveStatus(client);
-  const insets = useSafeAreaInsets();
-  const logoAction = useHiveAction();
-  const nameAction = useHiveAction();
-  const projectAction = useHiveAction();
-  const [draftName, setDraftName] = useState<string | null>(null);
-  const isOnline = status === "online";
-  const shownName = draftName ?? workspace.name;
-  const canRename = isOnline && shownName.trim() !== "" && shownName.trim() !== workspace.name;
-  const workspaceId = workspace.id;
+interface ProjectMenu {
+  readonly project: Project;
+  readonly isOpen: boolean;
+}
 
-  function chooseLogo() {
-    void logoAction.run(async () => {
+const LIST_RADIUS = radii.request + 2;
+
+function WorkspaceView({ hive, client, workspace }: WorkspaceViewProps) {
+  const { fresh } = useLocalSearchParams<{ fresh?: string }>();
+  const insets = useSafeAreaInsets();
+  const status = useSettledStatus(client);
+  const isOnline = status === "online";
+  const home = useHomeFolder(client);
+  const { error, clearError, run } = useHiveAction();
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [projectMenu, setProjectMenu] = useState<ProjectMenu | null>(null);
+  const workspaceId = workspace.id;
+  const scopes = workspace.projects.map((project): Scope => ({ workspaceId, projectId: project.id }));
+  const counts = useScopeCounts(client, scopes);
+
+  function changeLogo() {
+    void run(async () => {
       const logo = await pickWorkspaceLogo();
       if (logo) await client.call("set_workspace_logo", { workspaceId, logo });
     });
   }
 
   function removeLogo() {
-    void logoAction.run(async () => {
+    void run(async () => {
       await client.call("set_workspace_logo", { workspaceId, logo: null });
-    });
-  }
-
-  function rename() {
-    void nameAction.run(async () => {
-      await client.call("rename_workspace", { workspaceId, name: shownName.trim() });
-      setDraftName(null);
-    });
-  }
-
-  function removeProject(project: Project) {
-    void projectAction.run(async () => {
-      await client.call("remove_project", { projectId: project.id });
     });
   }
 
   function confirmRemoval(project: Project) {
     Alert.alert(
       `Remove ${project.name}?`,
-      `Its sessions in ${workspace.name} are removed too. The folder on ${hive.name} stays as it is.`,
+      `Its chats in ${workspace.name} are removed too. The folder on ${hive.name} stays as it is.`,
       [
         { text: "Cancel", style: "cancel" },
-        { text: "Remove", style: "destructive", onPress: () => removeProject(project) },
+        {
+          text: "Remove",
+          style: "destructive",
+          onPress: () =>
+            void run(async () => {
+              await client.call("remove_project", { projectId: project.id });
+            }),
+        },
       ],
     );
   }
 
-  function addProject() {
-    router.push({ pathname: "/[hiveId]/workspaces/[workspaceId]/folders", params: { hiveId: hive.id, workspaceId } });
-  }
+  const menu = useMenu([
+    { label: "Rename", icon: "pencil", onPress: () => setIsRenaming(true) },
+    { label: workspace.logo ? "Change logo" : "Add logo", icon: "image", onPress: changeLogo },
+    ...(workspace.logo
+      ? [{ label: "Remove logo", icon: "trash", isDestructive: true, onPress: removeLogo } as const]
+      : []),
+  ]);
 
-  function dismissErrors() {
-    logoAction.clearError();
-    nameAction.clearError();
-    projectAction.clearError();
-  }
+  const projectActions = (project: Project): MenuAction[] => [
+    {
+      label: "New chat here",
+      icon: "plus",
+      onPress: () => openNewChat(hive.id, { workspaceId, projectId: project.id }),
+    },
+    ...(isOnline
+      ? [
+          {
+            label: "Remove from workspace",
+            icon: "trash",
+            isDestructive: true,
+            onPress: () => confirmRemoval(project),
+          } as const,
+        ]
+      : []),
+  ];
+
+  const addProject = () => openFolders(hive.id, workspaceId, "workspace");
 
   return (
-    <>
-      <Stack.Screen options={{ title: workspace.name }} />
-      <Banner
-        status={status}
-        error={logoAction.error ?? nameAction.error ?? projectAction.error}
-        onDismiss={dismissErrors}
+    <View style={styles.screen}>
+      <PageHeader
+        buttons={
+          isOnline
+            ? [
+                { icon: "plus", label: "Add project", onPress: addProject },
+                { ref: menu.anchor, icon: "more", label: "Workspace actions", onPress: menu.open },
+              ]
+            : []
+        }
       />
+      {error && (
+        <HomeNotice notice={{ title: "Not saved", detail: error, action: { label: "OK", onPress: clearError } }} />
+      )}
       <ScrollView
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xl }]}
-        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        <View style={styles.logoRow}>
+        <View style={styles.heading}>
           <WorkspaceMark workspace={workspace} size="large" />
-          <View style={styles.logoActions}>
-            <Button
-              label={workspace.logo ? "Replace logo" : "Choose logo"}
-              isDisabled={!isOnline}
-              isBusy={logoAction.isBusy}
-              onPress={chooseLogo}
-            />
-            {workspace.logo ? (
-              <Button label="Remove logo" tone="danger" isDisabled={!isOnline || logoAction.isBusy} onPress={removeLogo} />
-            ) : null}
+          <View style={styles.headingText}>
+            <Text style={styles.name} numberOfLines={2} accessibilityRole="header">
+              {workspace.name}
+            </Text>
+            <View style={styles.machine}>
+              <StatusDot isOnline={isOnline} />
+              <Text style={styles.machineName} numberOfLines={1}>
+                {isOnline || status === "connecting" ? hive.name : `${hive.name} · ${MACHINE_STATUS_LABEL[status]}`}
+              </Text>
+            </View>
           </View>
-        </View>
-        <View style={styles.nameRow}>
-          <View style={styles.nameField}>
-            <TextField
-              label="Name"
-              value={shownName}
-              onChangeText={setDraftName}
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                if (canRename) rename();
-              }}
-            />
-          </View>
-          <Button label="Rename" isDisabled={!canRename} isBusy={nameAction.isBusy} onPress={rename} />
-        </View>
-        <View style={styles.sectionHeader} accessibilityRole="header">
-          <Text style={styles.sectionTitle}>Projects</Text>
-          <Text style={styles.sectionCount}>{workspace.projects.length}</Text>
         </View>
         {workspace.projects.length > 0 ? (
-          <View style={styles.group}>
-            {workspace.projects.map((project, index) => (
+          <View style={styles.projects}>
+            {workspace.projects.map((project) => (
               <ProjectRow
                 key={project.id}
                 project={project}
-                isLast={index === workspace.projects.length - 1}
-                isDisabled={!isOnline || projectAction.isBusy}
-                onRemove={() => confirmRemoval(project)}
+                path={shortPath(project.path, home)}
+                counts={counts.get(scopeKey({ workspaceId, projectId: project.id }))}
+                isFresh={project.path === fresh}
+                onPress={() => setProjectMenu({ project, isOpen: true })}
               />
             ))}
           </View>
         ) : (
-          <Text style={styles.hint}>No projects yet. Add a folder from {hive.name} to start sessions in it.</Text>
+          <HomeEmpty
+            title="No projects yet"
+            detail={`A project is a folder on ${hive.name}.`}
+            action={isOnline ? { label: "Add project", onPress: addProject } : null}
+          />
         )}
-        <Button label="Add project" tone="primary" isDisabled={!isOnline} onPress={addProject} />
       </ScrollView>
-    </>
+      <ActionSheet
+        title={projectMenu?.project.name}
+        isOpen={projectMenu?.isOpen ?? false}
+        onClose={() => setProjectMenu((current) => current && { ...current, isOpen: false })}
+        actions={projectMenu ? projectActions(projectMenu.project) : []}
+      />
+      <NameSheet
+        title="Rename workspace"
+        name={workspace.name}
+        action="Save"
+        isOpen={isRenaming}
+        onClose={() => setIsRenaming(false)}
+        onSave={async (name) => {
+          await client.call("rename_workspace", { workspaceId, name });
+          setIsRenaming(false);
+        }}
+      />
+    </View>
   );
 }
 
 function WorkspaceDetail(connection: HiveConnection) {
   const { workspaceId } = useLocalSearchParams<{ workspaceId: string }>();
-  const status = useHiveStatus(connection.client);
+  const status = useSettledStatus(connection.client);
   const { workspaces, error } = useWorkspaces(connection.connectionId, connection.client);
   const workspace = workspaces?.find((candidate) => candidate.id === workspaceId);
-  if (workspace) return <WorkspaceEditor {...connection} workspace={workspace} />;
+  if (workspace) return <WorkspaceView {...connection} workspace={workspace} />;
   return (
-    <>
-      <Stack.Screen options={{ title: "Workspace" }} />
-      <Banner status={status} error={error} />
-      {workspaces === null ? (
-        <ActivityIndicator style={styles.missing} color={colors.mutedForeground} accessibilityLabel="Loading" />
-      ) : (
-        <Text style={[styles.hint, styles.missing]}>This workspace is no longer on {connection.hive.name}.</Text>
-      )}
-    </>
+    <View style={styles.screen}>
+      <PageHeader buttons={[]} />
+      {error && <HomeNotice notice={{ title: "Workspaces did not load", detail: error, action: null }} />}
+      {workspaces === null && status !== "offline" && <SkeletonRows label="Loading the workspace" />}
+      {workspaces === null && status === "offline" && <HomeEmpty title={`${connection.hive.name} is offline`} />}
+      {workspaces !== null && <HomeEmpty title={`This workspace is no longer on ${connection.hive.name}`} />}
+    </View>
   );
 }
 
@@ -196,33 +205,26 @@ export default function WorkspaceScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: space.lg, padding: space.lg },
-  logoRow: { flexDirection: "row", alignItems: "center", gap: space.lg },
-  logoActions: { flex: 1, gap: space.sm },
-  nameRow: { flexDirection: "row", alignItems: "flex-end", gap: space.sm },
-  nameField: { flex: 1 },
-  sectionHeader: { flexDirection: "row", alignItems: "baseline", gap: space.sm, paddingTop: space.sm },
-  sectionTitle: { ...type.body, color: colors.foreground, fontWeight: "600" },
-  sectionCount: { ...type.label, color: colors.mutedForeground, fontVariant: ["tabular-nums"] },
-  group: {
-    overflow: "hidden",
-    borderRadius: radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  projectRow: {
+  screen: { flex: 1 },
+  content: { flexGrow: 1 },
+  heading: {
     flexDirection: "row",
     alignItems: "center",
-    gap: space.md,
-    minHeight: sizes.listRow,
-    paddingLeft: space.lg,
-    paddingRight: space.xs,
+    gap: 17,
+    paddingTop: 6,
+    paddingBottom: space.xl,
+    paddingHorizontal: 22,
   },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  projectText: { flex: 1, gap: 2 },
-  projectName: { ...type.body, color: colors.foreground, fontWeight: "500" },
-  projectPath: { ...type.caption, fontFamily: fonts.mono, color: colors.secondaryLabel },
-  hint: { ...type.label, color: colors.secondaryLabel },
-  missing: { padding: space.xl, textAlign: "center" },
+  headingText: { flex: 1 },
+  name: { ...type.pageTitle, color: colors.bright },
+  machine: { flexDirection: "row", alignItems: "center", gap: 7 },
+  machineName: { flexShrink: 1, ...type.body, color: colors.soft },
+  projects: {
+    marginHorizontal: space.gutter,
+    borderRadius: LIST_RADIUS,
+    backgroundColor: colors.raised,
+    boxShadow: shadows.raised,
+    paddingVertical: 6,
+    overflow: "hidden",
+  },
 });

@@ -1,0 +1,152 @@
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeIn, useAnimatedStyle, withTiming } from "react-native-reanimated";
+import { scopeKey, type Scope } from "@/hive/board";
+import { isRefused } from "@/hive/client";
+import type { HiveConnection } from "@/hive/connections";
+import { workspaceToShow } from "@/hive/lastPlace";
+import { machineKindOf } from "@/hive/machineKind";
+import { useWorkspaces } from "@/hive/sessionBoard";
+import { blockedCount, useScopeCounts } from "@/hive/useScopeCounts";
+import { useSettledStatus } from "@/hive/useSettledStatus";
+import { HiveClientContext } from "@/ui/HiveClientContext";
+import { Icon } from "@/ui/Icon";
+import { useMenu } from "@/ui/Menu";
+import { timings } from "@/ui/motion";
+import { PressableScale } from "@/ui/PressableScale";
+import { StatusGlyph } from "@/ui/StatusGlyph";
+import { colors, motion, radii, space, TOUCH_TARGET } from "@/ui/theme";
+import { openHiveForm, openMachinePage } from "./links";
+import { SheetRow } from "./SheetRow";
+import { MACHINE_STATUS_LABEL } from "./StatusDot";
+import { NewWorkspaceRow, WorkspaceRow } from "./WorkspaceRow";
+
+interface MachineSectionProps {
+  connection: HiveConnection;
+  system: string | undefined;
+  isCurrent: boolean;
+  openedWorkspaceId: string | null;
+  isUnfolded: boolean | undefined;
+  onFold: (isUnfolded: boolean) => void;
+  onPick: (workspaceId: string) => void;
+  onNewWorkspace: () => void;
+  onManage: (workspaceId: string) => void;
+  onLeave: (go: () => void) => void;
+}
+
+const CHEVRON_SIZE = 22;
+const SIGNAL_SIZE = 17;
+const appearing = FadeIn.duration(motion.durations.fadeIn);
+
+function Chevron({ isUp }: { isUp: boolean }) {
+  const turn = useAnimatedStyle(() => ({
+    transform: [{ rotate: withTiming(isUp ? "180deg" : "0deg", timings.fadeIn) }],
+  }));
+  return (
+    <Animated.View style={turn}>
+      <Icon name="chevronDown" size={CHEVRON_SIZE} strokeWidth={2} color={colors.soft} />
+    </Animated.View>
+  );
+}
+
+export function MachineSection({
+  connection,
+  system,
+  isCurrent,
+  openedWorkspaceId,
+  isUnfolded,
+  onFold,
+  onPick,
+  onNewWorkspace,
+  onManage,
+  onLeave,
+}: MachineSectionProps) {
+  const { hive, client, connectionId } = connection;
+  const status = useSettledStatus(client);
+  const isOnline = status === "online";
+  const { workspaces } = useWorkspaces(connectionId, client);
+  const currentId = isCurrent ? workspaceToShow({ workspaceId: openedWorkspaceId, listWhenOpened: null }, workspaces) : null;
+  const scopes = (workspaces ?? []).map((workspace): Scope => ({ workspaceId: workspace.id, projectId: null }));
+  const counts = useScopeCounts(client, scopes);
+  const countsIn = (workspaceId: string) => counts.get(scopeKey({ workspaceId, projectId: null }));
+  const isShown = isUnfolded ?? (isOnline || status === "connecting" || isCurrent);
+  const isBlocked = scopes.some(({ workspaceId }) => {
+    const known = workspaceId && countsIn(workspaceId);
+    return known && blockedCount(known) > 0;
+  });
+  const edit = () => onLeave(() => openHiveForm({ hiveId: hive.id }));
+  const menu = useMenu([
+    { label: "Health", icon: "pulse", onPress: () => onLeave(() => openMachinePage(hive.id, "machine")) },
+    { label: "Usage", icon: "chart", onPress: () => onLeave(() => openMachinePage(hive.id, "usage")) },
+    { label: "Schedules", icon: "clock", onPress: () => onLeave(() => openMachinePage(hive.id, "schedules")) },
+    { label: "Terminal", icon: "terminal", onPress: () => onLeave(() => openMachinePage(hive.id, "terminal")) },
+    { label: "Workspaces", icon: "stack", onPress: () => onLeave(() => openMachinePage(hive.id, "workspaces")) },
+    { label: "Edit machine", icon: "pencil", onPress: edit },
+  ]);
+
+  return (
+    <HiveClientContext value={client}>
+      <View style={styles.machine}>
+        <View style={styles.header}>
+          <SheetRow
+            icon={machineKindOf(hive.name, system)}
+            title={hive.name}
+            detail={MACHINE_STATUS_LABEL[status]}
+            isOnline={isOnline}
+            isQuiet={!isOnline}
+            isExpanded={isShown}
+            onPress={() => (isRefused(status) ? edit() : onFold(!isShown))}
+            onLongPress={menu.openFromLongPress}
+            trailing={
+              <>
+                {!isShown && isOnline && isBlocked && <StatusGlyph status="permission" size={SIGNAL_SIZE} />}
+                <View style={styles.menuSpace} />
+                <Chevron isUp={isShown} />
+              </>
+            }
+          />
+          <PressableScale
+            ref={menu.anchor}
+            style={styles.menuButton}
+            pressedColor={colors.float}
+            onPress={menu.open}
+            accessibilityLabel={`${hive.name} actions`}
+          >
+            <Icon name="more" color={colors.soft} />
+          </PressableScale>
+        </View>
+        {isShown && (
+          <Animated.View entering={appearing}>
+            {workspaces?.map((workspace) => (
+              <WorkspaceRow
+                key={workspace.id}
+                workspace={workspace}
+                counts={countsIn(workspace.id)}
+                isCurrent={workspace.id === currentId}
+                isOnline={isOnline}
+                onPress={() => onPick(workspace.id)}
+                onManage={() => onLeave(() => onManage(workspace.id))}
+              />
+            ))}
+            {isOnline && <NewWorkspaceRow onPress={onNewWorkspace} />}
+          </Animated.View>
+        )}
+      </View>
+    </HiveClientContext>
+  );
+}
+
+const styles = StyleSheet.create({
+  machine: { marginTop: space.sm },
+  header: { flexDirection: "row" },
+  menuSpace: { width: TOUCH_TARGET - 8 },
+  menuButton: {
+    position: "absolute",
+    top: 4,
+    right: 38,
+    width: TOUCH_TARGET,
+    height: TOUCH_TARGET,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+  },
+});

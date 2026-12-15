@@ -1,90 +1,115 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import Animated, { LinearTransition } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { Workspace } from "@desktop/types";
-import { useHiveAction, useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { useHiveAction, type HiveConnection } from "@/hive/connections";
 import { useWorkspaces } from "@/hive/sessionBoard";
+import { useSettledStatus } from "@/hive/useSettledStatus";
 import { withItemMoved } from "@/hive/workspaceOrder";
-import { Banner } from "@/ui/Banner";
-import { Button, IconButton } from "@/ui/Button";
 import { HiveGate } from "@/ui/HiveGate";
-import { TextField } from "@/ui/TextField";
+import { HomeEmpty } from "@/ui/home/HomeEmpty";
+import { HomeNotice, type Notice } from "@/ui/home/HomeNotice";
+import { openWorkspace } from "@/ui/home/links";
+import { NameSheet } from "@/ui/home/NameSheet";
+import { SkeletonRows } from "@/ui/home/SectionRows";
+import { Icon, type IconName } from "@/ui/Icon";
+import { easings } from "@/ui/motion";
+import { PressableScale } from "@/ui/PressableScale";
+import { RoundButton } from "@/ui/RoundButton";
+import { ScreenHeader } from "@/ui/ScreenHeader";
 import { WorkspaceMark } from "@/ui/WorkspaceMark";
-import { colors, radii, sizes, space, type } from "@/ui/theme";
+import { colors, motion, radii, shadows, space, TOUCH_TARGET, type } from "@/ui/theme";
+
+interface MoveButtonProps {
+  icon: IconName;
+  label: string;
+  isDisabled: boolean;
+  onPress: () => void;
+}
+
+interface WorkspaceCardRowProps {
+  workspace: Workspace;
+  isFirst: boolean;
+  isLast: boolean;
+  canMove: boolean;
+  onOpen: () => void;
+  onMove: (offset: number) => void;
+}
 
 const UP = -1;
 const DOWN = 1;
+const moving = LinearTransition.duration(motion.durations.settle).easing(easings.out);
 
 function projectCountLabel(count: number): string {
   return count === 1 ? "1 project" : `${count} projects`;
 }
 
-interface WorkspaceRowProps {
-  workspace: Workspace;
-  isFirst: boolean;
-  isLast: boolean;
-  isMoveDisabled: boolean;
-  onOpen: () => void;
-  onMove: (offset: number) => void;
+function MoveButton({ icon, label, isDisabled, onPress }: MoveButtonProps) {
+  return (
+    <PressableScale
+      style={[styles.move, isDisabled && styles.disabled]}
+      pressedColor={colors.control}
+      disabled={isDisabled}
+      onPress={onPress}
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: isDisabled }}
+    >
+      <Icon name={icon} color={colors.soft} />
+    </PressableScale>
+  );
 }
 
-function WorkspaceRow({ workspace, isFirst, isLast, isMoveDisabled, onOpen, onMove }: WorkspaceRowProps) {
+function WorkspaceCardRow({ workspace, isFirst, isLast, canMove, onOpen, onMove }: WorkspaceCardRowProps) {
   const projectCount = projectCountLabel(workspace.projects.length);
   return (
-    <View style={[styles.row, !isLast && styles.rowDivider]}>
-      <Pressable
-        style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}
+    <Animated.View layout={moving} style={styles.row}>
+      <PressableScale
+        style={styles.open}
+        pressedColor={colors.raisedPressed}
+        pressedScale={1}
         onPress={onOpen}
-        accessibilityRole="button"
         accessibilityLabel={`${workspace.name}, ${projectCount}`}
         accessibilityHint="Opens the workspace"
       >
         <WorkspaceMark workspace={workspace} size="medium" />
-        <View style={styles.rowText}>
-          <Text style={styles.rowTitle} numberOfLines={1}>
+        <View style={styles.text}>
+          <Text style={styles.name} numberOfLines={1}>
             {workspace.name}
           </Text>
-          <Text style={styles.rowDetail}>{projectCount}</Text>
+          <Text style={styles.detail}>{projectCount}</Text>
         </View>
-      </Pressable>
-      <IconButton
+      </PressableScale>
+      <MoveButton
         icon="arrowUp"
         label={`Move ${workspace.name} up`}
-        color={colors.mutedForeground}
-        isDisabled={isFirst || isMoveDisabled}
+        isDisabled={isFirst || !canMove}
         onPress={() => onMove(UP)}
       />
-      <IconButton
+      <MoveButton
         icon="arrowDown"
         label={`Move ${workspace.name} down`}
-        color={colors.mutedForeground}
-        isDisabled={isLast || isMoveDisabled}
+        isDisabled={isLast || !canMove}
         onPress={() => onMove(DOWN)}
       />
-    </View>
+    </Animated.View>
   );
 }
 
 function Workspaces({ hive, client, connectionId }: HiveConnection) {
-  const status = useHiveStatus(client);
   const insets = useSafeAreaInsets();
+  const status = useSettledStatus(client);
+  const isOnline = status === "online";
   const { workspaces, error } = useWorkspaces(connectionId, client);
   const reordering = useHiveAction();
-  const creating = useHiveAction();
   const [pendingOrder, setPendingOrder] = useState<Workspace[] | null>(null);
-  const [newName, setNewName] = useState("");
-  const shown = pendingOrder ?? workspaces ?? [];
-  const isOnline = status === "online";
-  const canCreate = isOnline && newName.trim() !== "" && !creating.isBusy;
+  const [isNaming, setIsNaming] = useState(false);
+  const shown = pendingOrder ?? workspaces;
 
   useEffect(() => setPendingOrder(null), [workspaces]);
 
-  function open(workspaceId: string) {
-    router.push({ pathname: "/[hiveId]/workspaces/[workspaceId]", params: { hiveId: hive.id, workspaceId } });
-  }
-
   function move(index: number, offset: number) {
+    if (!shown) return;
     const reordered = withItemMoved(shown, index, offset);
     setPendingOrder(reordered);
     void reordering.run(async () => {
@@ -97,63 +122,64 @@ function Workspaces({ hive, client, connectionId }: HiveConnection) {
     });
   }
 
-  function create() {
-    void creating.run(async () => {
-      await client.call<Workspace>("create_workspace", { name: newName.trim() });
-      setNewName("");
-    });
+  function noticeOf(): Notice | null {
+    if (status === "offline") return { title: `${hive.name} is offline`, detail: "This is the saved list", action: null };
+    if (reordering.error) {
+      return { title: "Not moved", detail: reordering.error, action: { label: "OK", onPress: reordering.clearError } };
+    }
+    return error ? { title: "Workspaces did not load", detail: error, action: null } : null;
   }
 
-  function dismissErrors() {
-    reordering.clearError();
-    creating.clearError();
-  }
+  const notice = noticeOf();
 
   return (
-    <>
-      <Stack.Screen options={{ title: "Workspaces" }} />
-      <Banner status={status} error={error ?? creating.error ?? reordering.error} onDismiss={dismissErrors} />
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xl }]}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.createRow}>
-          <View style={styles.createField}>
-            <TextField
-              value={newName}
-              onChangeText={setNewName}
-              placeholder="New workspace name"
-              accessibilityLabel="New workspace name"
-              returnKeyType="done"
-              onSubmitEditing={() => {
-                if (canCreate) create();
-              }}
-            />
-          </View>
-          <Button label="Create" tone="primary" isDisabled={!canCreate} isBusy={creating.isBusy} onPress={create} />
-        </View>
-        {workspaces === null ? (
-          <ActivityIndicator color={colors.mutedForeground} accessibilityLabel="Loading workspaces" />
-        ) : shown.length === 0 ? (
-          <Text style={styles.empty}>No workspaces yet. Name one above to create it.</Text>
-        ) : (
+    <View style={styles.screen}>
+      <ScreenHeader
+        title="Workspaces"
+        subtitle={hive.name}
+        trailing={isOnline && <RoundButton icon="plus" label="New workspace" onPress={() => setIsNaming(true)} />}
+      />
+      {notice && <HomeNotice notice={notice} />}
+      {shown === null && isOnline && <SkeletonRows label="Loading workspaces" />}
+      {shown?.length === 0 && (
+        <HomeEmpty
+          title="No workspaces yet"
+          action={isOnline ? { label: "New workspace", onPress: () => setIsNaming(true) } : null}
+        />
+      )}
+      {shown !== null && shown.length > 0 && (
+        <ScrollView
+          contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space.xl }]}
+          showsVerticalScrollIndicator={false}
+        >
           <View style={styles.group}>
             {shown.map((workspace, index) => (
-              <WorkspaceRow
+              <WorkspaceCardRow
                 key={workspace.id}
                 workspace={workspace}
                 isFirst={index === 0}
                 isLast={index === shown.length - 1}
-                isMoveDisabled={!isOnline || reordering.isBusy}
-                onOpen={() => open(workspace.id)}
+                canMove={isOnline && !reordering.isBusy}
+                onOpen={() => openWorkspace(hive.id, workspace.id)}
                 onMove={(offset) => move(index, offset)}
               />
             ))}
           </View>
-        )}
-        <Text style={styles.hint}>Changes here show up on every device connected to {hive.name}.</Text>
-      </ScrollView>
-    </>
+        </ScrollView>
+      )}
+      <NameSheet
+        title="New workspace"
+        name=""
+        action="Create"
+        machine={hive.name}
+        isOpen={isNaming}
+        onClose={() => setIsNaming(false)}
+        onSave={async (name) => {
+          await client.call<Workspace>("create_workspace", { name });
+          setIsNaming(false);
+        }}
+      />
+    </View>
   );
 }
 
@@ -162,30 +188,35 @@ export default function WorkspacesScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { gap: space.lg, padding: space.lg },
-  createRow: { flexDirection: "row", alignItems: "flex-start", gap: space.sm },
-  createField: { flex: 1 },
+  screen: { flex: 1 },
+  content: { paddingTop: space.sm, paddingHorizontal: space.gutter },
   group: {
     overflow: "hidden",
-    borderRadius: radii.card,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
+    paddingVertical: 6,
+    borderRadius: radii.request + 2,
+    backgroundColor: colors.raised,
+    boxShadow: shadows.raised,
   },
-  row: { flexDirection: "row", alignItems: "center", paddingRight: space.xs },
-  rowDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  rowMain: {
+  row: { flexDirection: "row", alignItems: "center", paddingRight: space.sm },
+  open: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    gap: space.md,
-    minHeight: sizes.listRow,
-    paddingHorizontal: space.lg,
+    gap: 15,
+    minHeight: 62,
+    paddingVertical: space.sm,
+    paddingLeft: 14,
+    paddingRight: space.sm,
   },
-  pressed: { backgroundColor: colors.pressed },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { ...type.body, color: colors.foreground, fontWeight: "500" },
-  rowDetail: { ...type.label, color: colors.secondaryLabel },
-  hint: { ...type.label, color: colors.secondaryLabel },
-  empty: { ...type.body, color: colors.mutedForeground },
+  text: { flex: 1 },
+  name: { ...type.rowTitle, color: colors.bright, fontWeight: "600" },
+  detail: { ...type.label, color: colors.soft },
+  move: {
+    width: TOUCH_TARGET - 4,
+    height: TOUCH_TARGET,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+  },
+  disabled: { opacity: 0.35 },
 });

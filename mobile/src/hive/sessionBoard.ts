@@ -6,7 +6,6 @@ import type { HiveClient } from "./client";
 import {
   ACTIVE_SECTION_IDS,
   emptyBoard,
-  EVERYWHERE,
   FINISHED_PAGE_LIMIT,
   FINISHED_SECTION_IDS,
   hasMorePages,
@@ -51,14 +50,7 @@ const BOARD_SAVE_DELAY_MS = 2000;
 
 const snapshotsByConnectionScope = new Map<string, BoardSnapshot>();
 const freshConnectionScopes = new Set<string>();
-const scopesByConnection = new Map<string, Scope>();
 const workspacesByConnection = new Map<string, Workspace[]>();
-
-function isScope(value: unknown): value is Scope {
-  if (typeof value !== "object" || value === null) return false;
-  const { workspaceId, projectId } = value as Record<string, unknown>;
-  return [workspaceId, projectId].every((id) => id === null || typeof id === "string");
-}
 
 function isWorkspaceList(value: unknown): value is Workspace[] {
   return Array.isArray(value);
@@ -75,15 +67,6 @@ class BoardShelf {
   constructor(connectionId: string, cacheKey: string) {
     this.connectionId = connectionId;
     this.cacheKey = cacheKey;
-  }
-
-  savedScope(): Scope {
-    return scopesByConnection.get(this.connectionId) ?? readCached(this.scopeKey(), isScope) ?? EVERYWHERE;
-  }
-
-  rememberScope(scope: Scope): void {
-    scopesByConnection.set(this.connectionId, scope);
-    writeCached(this.scopeKey(), JSON.stringify(scope));
   }
 
   snapshot(scope: Scope): BoardSnapshot {
@@ -116,10 +99,6 @@ class BoardShelf {
 
   private snapshotKey(scope: Scope): string {
     return `${this.cacheKey}:board:${scopeKey(scope)}`;
-  }
-
-  private scopeKey(): string {
-    return `${this.cacheKey}:scope`;
   }
 }
 
@@ -182,10 +161,10 @@ export function useWorkspaces(connectionId: string, client: HiveClient) {
   return { workspaces, error };
 }
 
-export function useSessionBoard(connectionId: string, client: HiveClient) {
+export function useSessionBoard(connectionId: string, client: HiveClient, scope: Scope) {
   const status = useHiveStatus(client);
   const [shelf] = useState(() => new BoardShelf(connectionId, cacheKeyOf(client)));
-  const [initial] = useState(() => shelf.snapshot(shelf.savedScope()));
+  const [initial] = useState(() => shelf.snapshot(scope));
   const [board, setBoard] = useState(initial.board);
   const [isShowingSaved, setIsShowingSaved] = useState(() => shelf.isShowingSaved(initial.board));
   const [fetchingSections, setFetchingSections] = useState<ReadonlySet<SectionId>>(new Set());
@@ -335,10 +314,9 @@ export function useSessionBoard(connectionId: string, client: HiveClient) {
     await reloadSections();
   }, [reloadSections, startOver]);
 
-  const currentScopeKey = scopeKey(board.scope);
   useEffect(() => {
     if (status === "online") void catchUp();
-  }, [status, currentScopeKey, catchUp]);
+  }, [status, catchUp]);
 
   useHiveEvent<Chat>(client, CHAT_UPDATED, (chat) => {
     const isNewToBoard = !isKnownChat(boardRef.current, chat.id);
@@ -351,20 +329,6 @@ export function useSessionBoard(connectionId: string, client: HiveClient) {
     if (status === "online") void reload();
   });
 
-  const changeScope = useCallback(
-    (scope: Scope) => {
-      if (scopeKey(scope) === scopeKey(boardRef.current.scope)) return;
-      epochRef.current += 1;
-      saver.flush();
-      shelf.rememberScope(scope);
-      const snapshot = shelf.snapshot(scope);
-      syncedAtRef.current = snapshot.syncedAt;
-      setIsShowingSaved(shelf.isShowingSaved(snapshot.board));
-      show(snapshot.board);
-    },
-    [saver, shelf, show],
-  );
-
   function toggleSection(id: SectionId) {
     const section = boardRef.current.sections[id];
     apply((current) => withExpanded(current, id, !section.isExpanded));
@@ -376,5 +340,5 @@ export function useSessionBoard(connectionId: string, client: HiveClient) {
     if (section.isExpanded && hasMorePages(section)) void loadPage(id, section.nextCursor);
   }
 
-  return { board, fetchingSections, error, isShowingSaved, changeScope, toggleSection, loadMore };
+  return { board, fetchingSections, error, isShowingSaved, toggleSection, loadMore };
 }

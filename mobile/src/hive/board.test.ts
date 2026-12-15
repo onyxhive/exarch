@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { Chat, TaskStatus, Workspace } from "@desktop/types";
+import type { Chat, TaskStatus } from "@desktop/types";
 import {
   emptyBoard,
   EVERYWHERE,
   hasMorePages,
   isKnownChat,
   LiveDuringLoads,
-  scopeWithin,
   sectionCount,
   sectionOf,
   withChatUpdate,
@@ -180,13 +179,6 @@ test("replays live updates that raced a load onto the loaded result", () => {
   assert.deepEqual(idsIn(board, "running"), []);
   assert.deepEqual(board.counts, counts({ done: 1 }));
   assert.equal(live.replayedOnto(stale), stale);
-});
-
-test("falls back to a wider scope when the workspace or project disappears", () => {
-  const workspaces = [{ id: "w1", projects: [{ id: "p1" }] }] as unknown as Workspace[];
-  assert.deepEqual(scopeWithin({ workspaceId: "w1", projectId: "p1" }, workspaces), { workspaceId: "w1", projectId: "p1" });
-  assert.deepEqual(scopeWithin({ workspaceId: "w1", projectId: "gone" }, workspaces), { workspaceId: "w1", projectId: null });
-  assert.deepEqual(scopeWithin({ workspaceId: "gone", projectId: null }, workspaces), EVERYWHERE);
 });
 
 function doneChats(count: number): Chat[] {

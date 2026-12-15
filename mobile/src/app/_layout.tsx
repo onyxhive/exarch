@@ -7,6 +7,8 @@ import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { MenuProvider } from "@/ui/Menu";
 import { colors, fonts, type } from "@/ui/theme";
 
+const OWN_HEADER = { headerShown: false };
+
 export default function RootLayout() {
   useShareIntoHive();
 
@@ -25,6 +27,11 @@ export default function RootLayout() {
               contentStyle: { backgroundColor: colors.background },
             }}
           >
+            <Stack.Screen name="index" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/search" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/workspaces/index" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/index" options={OWN_HEADER} />
+            <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/folders" options={OWN_HEADER} />
             <Stack.Screen name="hive-form" options={{ presentation: "modal" }} />
           </Stack>
         </MenuProvider>
