@@ -28,6 +28,7 @@ import {
 } from "./historyPages";
 import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { LoadBuffer, LoadedHistory, withTime, type LineEvent } from "./loadBuffer";
+import { markChatOpened, markChatShown } from "./noticeShelf";
 import { persistLater } from "./persistLater";
 import { confirmedRequestId } from "./requestShelf";
 import { knownChat, saveChat } from "./savedChats";
@@ -73,9 +74,12 @@ export function useChat(client: HiveClient, chatId: string) {
     (latest: Chat) => {
       setChat((current) => (JSON.stringify(current) === JSON.stringify(latest) ? current : latest));
       saveChat(cacheKey, latest);
+      markChatShown(cacheKey, latest);
     },
     [cacheKey],
   );
+
+  useEffect(() => markChatOpened(cacheKey, chatId), [cacheKey, chatId]);
 
   useEffect(() => {
     if (status !== "online") return;
