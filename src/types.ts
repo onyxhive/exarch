@@ -102,8 +102,16 @@ export interface Question {
 }
 
 export type FeedItem = { id: string } & (
-  | { kind: "user"; text: string; time: string; images?: ImageAttachment[] }
-  | { kind: "agent"; messageId: string; blockIndex: number; markdown: string; isFinal: boolean; time: string }
+  | { kind: "user"; text: string; time: string; happenedAt?: number; images?: ImageAttachment[] }
+  | {
+      kind: "agent";
+      messageId: string;
+      blockIndex: number;
+      markdown: string;
+      isFinal: boolean;
+      time: string;
+      happenedAt?: number;
+    }
   | { kind: "steps"; files: number; steps: Step[]; time: string }
   | { kind: "interrupted" }
   | { kind: "turnEnd" }

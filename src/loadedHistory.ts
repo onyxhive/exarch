@@ -1,6 +1,6 @@
 import type { AgentEvent } from "./agentEvents";
 
-export type LineEvent = AgentEvent & { readonly lineId?: string };
+export type LineEvent = AgentEvent & { readonly lineId?: string; readonly happenedAt?: number };
 
 export class LoadedHistory {
   private lineIds = new Set<string>();

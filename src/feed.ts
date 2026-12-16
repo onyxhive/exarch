@@ -65,7 +65,7 @@ function withTurnEnd(feed: ChatFeed, event: LineEvent): ChatFeed {
 }
 
 function appendDelta(feed: ChatFeed, event: TextDeltaEvent): ChatFeed {
-  const { messageId, index, text } = event;
+  const { messageId, index, text, happenedAt } = event;
   const position = feed.items.findLastIndex(
     (item) => isAgentItem(item) && item.messageId === messageId && item.blockIndex === index && !item.isFinal,
   );
@@ -78,17 +78,18 @@ function appendDelta(feed: ChatFeed, event: TextDeltaEvent): ChatFeed {
       markdown: text,
       isFinal: false,
       time: "",
+      happenedAt,
     };
     return withItems(feed, [...feed.items, created]);
   }
   const items = feed.items.map((item, at) =>
-    at === position && isAgentItem(item) ? { ...item, markdown: item.markdown + text } : item,
+    at === position && isAgentItem(item) ? { ...item, markdown: item.markdown + text, happenedAt } : item,
   );
   return withItems(feed, items);
 }
 
 function finalizeText(feed: ChatFeed, event: TextEvent): ChatFeed {
-  const { messageId, text } = event;
+  const { messageId, text, happenedAt } = event;
   const position = feed.items.findIndex((item) => isAgentItem(item) && item.messageId === messageId && !item.isFinal);
   if (position === -1) {
     const created: AgentItem = {
@@ -99,11 +100,12 @@ function finalizeText(feed: ChatFeed, event: TextEvent): ChatFeed {
       markdown: text,
       isFinal: true,
       time: "",
+      happenedAt,
     };
     return withItems(feed, [...feed.items, created]);
   }
   const items = feed.items.map((item, at) =>
-    at === position && isAgentItem(item) ? { ...item, markdown: text, isFinal: true } : item,
+    at === position && isAgentItem(item) ? { ...item, markdown: text, isFinal: true, happenedAt } : item,
   );
   return withItems(feed, items);
 }
@@ -294,10 +296,10 @@ function endTurn(feed: ChatFeed, event: Extract<LineEvent, { kind: "turnEnded" }
 }
 
 function addUserText(feed: ChatFeed, event: UserTextEvent): ChatFeed {
-  const { text, images } = event;
+  const { text, images, happenedAt } = event;
   if (startsAutomaticTurn(text)) return withTurnEnd(feed, event);
   if (isAutomaticText(text)) return feed;
-  return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "user", text, time: "", images }]);
+  return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "user", text, time: "", happenedAt, images }]);
 }
 
 export function reduceFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
@@ -371,10 +373,11 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
   return withItems(feed, items);
 }
 
-export function reduceLiveFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
+export function reduceLiveFeed(feed: ChatFeed, received: LineEvent): ChatFeed {
+  const event: LineEvent = { ...received, happenedAt: received.happenedAt ?? Date.now() };
   if (event.kind === "userText" && !isAutomaticText(event.text)) {
-    const { text, images = [] } = event;
-    return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), images });
+    const { text, images = [], happenedAt } = event;
+    return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), happenedAt, images });
   }
   const reduced = reduceFeed(feed, event);
   if (event.kind === "toolStarted") return stampToolGroup(reduced, event.toolUseId);
@@ -391,7 +394,7 @@ function withUserItem(feed: ChatFeed, item: UserItem): ChatFeed {
 }
 
 export function withSentMessage(feed: ChatFeed, text: string, images: ImageAttachment[]): ChatFeed {
-  const sent: UserItem = { id: newItemId(), kind: "user", text, time: clockTime(), images };
+  const sent: UserItem = { id: newItemId(), kind: "user", text, time: clockTime(), happenedAt: Date.now(), images };
   return withUserItem(feed, sent);
 }
 
@@ -408,11 +411,11 @@ function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDec
 }
 
 function withAnswers(feed: ChatFeed, event: Extract<LineEvent, { kind: "questionAnswered" }>): ChatFeed {
-  const { requestId, answers } = event;
+  const { requestId, answers, happenedAt } = event;
   const text = Object.entries(answers)
     .map(([question, answer]) => `${question}\n→ ${answer}`)
     .join("\n\n");
-  return replaceRequest(feed, requestId, { id: newItemId(), kind: "user", text, time: clockTime() });
+  return replaceRequest(feed, requestId, { id: newItemId(), kind: "user", text, time: clockTime(), happenedAt });
 }
 
 

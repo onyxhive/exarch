@@ -14,6 +14,10 @@ function said(lineId: string, text = lineId): LineEvent {
   return { kind: "userText", text, lineId };
 }
 
+function saidAt(lineId: string, happenedAt: number): LineEvent {
+  return { ...said(lineId), happenedAt };
+}
+
 function lineIds(transcript: CachedTranscript): (string | undefined)[] {
   return transcript.events.map((event) => event.lineId);
 }
@@ -91,4 +95,26 @@ test("keeps the cached transcript itself when the page brings nothing new", () =
   assert.equal(withNewestPage(cached, { events: [said("b")], beforeCursor: "5" }), cached);
   assert.equal(withNewestPage(cached, { events: [said("a"), said("b")], beforeCursor: "4" }), cached);
   assert.notEqual(withNewestPage(cached, { events: [said("b", "edited")], beforeCursor: "5" }), cached);
+});
+
+test("takes the times of a fresh page once, then keeps the saved copy", () => {
+  const cached = { events: [said("a"), said("b")], beforeCursor: "4" };
+  const page = { events: [saidAt("a", 1), saidAt("b", 2)], beforeCursor: "4" };
+  const dated = withNewestPage(cached, page);
+  assert.equal(dated, page);
+  assert.equal(withNewestPage(dated, { events: [saidAt("a", 1), saidAt("b", 2)], beforeCursor: "4" }), dated);
+});
+
+test("treats a live event and its transcript line as the same despite their clocks", () => {
+  const cached = { events: [saidAt("a", 1), saidAt("b", 2)], beforeCursor: "4" };
+  assert.equal(withNewestPage(cached, { events: [saidAt("b", 9)], beforeCursor: "5" }), cached);
+  assert.equal(withNewestPage(cached, { events: [said("b")], beforeCursor: "5" }), cached);
+});
+
+test("lets go of older saved lines without times so they load again with them", () => {
+  const cached = { events: [said("a"), said("b")], beforeCursor: "4" };
+  const page = { events: [saidAt("b", 2)], beforeCursor: "5" };
+  assert.equal(withNewestPage(cached, page), page);
+  const older = { events: [saidAt("a", 1), said("b")], beforeCursor: "4" };
+  assert.deepEqual(withNewestPage(older, page), { events: [saidAt("a", 1), saidAt("b", 2)], beforeCursor: "4" });
 });

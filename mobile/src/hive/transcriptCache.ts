@@ -43,19 +43,35 @@ export function isCachedChatList(value: unknown): value is CachedChat[] {
   return value.every((entry) => isRecord(entry) && typeof entry.chatId === "string" && typeof entry.bytes === "number");
 }
 
-function hasSameEvents(first: readonly LineEvent[], second: readonly LineEvent[]): boolean {
-  if (first.length !== second.length) return false;
-  return first.every((event, index) => {
-    const other = second[index];
-    return event === other || JSON.stringify(event) === JSON.stringify(other);
-  });
+function isDated(event: LineEvent): boolean {
+  return event.happenedAt !== undefined;
+}
+
+function lacksItsTime(event: LineEvent): boolean {
+  return (event.kind === "userText" || event.kind === "text") && !isDated(event);
+}
+
+function contentOf(event: LineEvent): string {
+  return JSON.stringify({ ...event, happenedAt: undefined });
+}
+
+function isUpToDate(saved: LineEvent, latest: LineEvent): boolean {
+  if (saved === latest) return true;
+  if (isDated(latest) && !isDated(saved)) return false;
+  return contentOf(saved) === contentOf(latest);
+}
+
+function areUpToDate(saved: readonly LineEvent[], latest: readonly LineEvent[]): boolean {
+  return saved.length === latest.length && saved.every((event, index) => isUpToDate(event, latest[index]));
 }
 
 function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
   const pageLineIds = lineIdsOf(page.events);
   const overlapAt = cached.events.findIndex((event) => event.lineId !== undefined && pageLineIds.has(event.lineId));
   if (overlapAt <= 0) return page;
-  const events = [...cached.events.slice(0, overlapAt), ...page.events];
+  const older = cached.events.slice(0, overlapAt);
+  if (older.some(lacksItsTime) && page.events.some(isDated)) return page;
+  const events = [...older, ...page.events];
   if (events.length > MAX_CACHED_EVENTS) return page;
   return { events, beforeCursor: cached.beforeCursor };
 }
@@ -63,7 +79,7 @@ function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
 export function withNewestPage(cached: CachedTranscript | null, page: HistoryPage): CachedTranscript {
   if (!cached) return page;
   const latest = joined(cached, page);
-  return hasSameEvents(cached.events, latest.events) ? cached : latest;
+  return areUpToDate(cached.events, latest.events) ? cached : latest;
 }
 
 export function isSavedEvent(event: LineEvent): boolean {
