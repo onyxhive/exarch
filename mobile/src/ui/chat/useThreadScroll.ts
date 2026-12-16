@@ -155,7 +155,7 @@ export function useThreadScroll(motion: DockMotion) {
     () => offset.get(),
     (now, before) => {
       if (!isSettled.get()) {
-        pinToLatest();
+        if (now < end.get() - lag.get()) pinToLatest();
         return;
       }
       const isMovingUp = before !== null && now < before - 1;
