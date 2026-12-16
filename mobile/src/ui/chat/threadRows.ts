@@ -67,6 +67,7 @@ export interface ThreadInput {
   readonly rowKeys: ReadonlyMap<string, string>;
   readonly openFolds: ReadonlySet<string>;
   readonly isTurnActive: boolean;
+  readonly hasOlder: boolean;
 }
 
 const GAP_BEFORE: Readonly<Record<Role, number>> = { user: 6, reply: 0, fold: 0, note: 8, problem: 20, copy: 10 };
@@ -77,6 +78,7 @@ const NOTE_GAP = GAP_BEFORE.note;
 const STEPS_GAP = 4;
 const FILES_GAP = 10;
 const FILE_LINE_GAP = 2;
+const OLDER_GAP = 24;
 const NO_GAP = 0;
 
 const foldFiles = new WeakMap<readonly Step[], FileEdits[]>();
@@ -180,9 +182,10 @@ export class ThreadRows {
   rowsFor(input: ThreadInput): readonly ThreadRow[] {
     const built = new Map<string, BuiltSection>();
     const rows: ThreadRow[] = [];
+    const firstGap = input.hasOlder ? OLDER_GAP : NO_GAP;
     let previous: Role | null = null;
     for (const section of this.sectionsOf(input)) {
-      const gap = previous ? gapBetween(previous, section.role) : NO_GAP;
+      const gap = previous ? gapBetween(previous, section.role) : firstGap;
       const ready = this.build(section, gap);
       built.set(section.key, ready);
       rows.push(...ready.rows);

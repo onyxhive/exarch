@@ -14,7 +14,6 @@ interface ThreadProps {
   isLoadingLatest: boolean;
   highlightedId: string | null;
   actions: RowActions;
-  hasOlder: boolean;
   isLoadingOlder: boolean;
   onLoadOlder: () => void;
   footer: ReactElement;
@@ -41,7 +40,6 @@ export function Thread({
   isLoadingLatest,
   highlightedId,
   actions,
-  hasOlder,
   isLoadingOlder,
   onLoadOlder,
   footer,
@@ -78,8 +76,12 @@ export function Thread({
         onStartReached={onLoadOlder}
         onStartReachedThreshold={OLDER_PAGE_SCREENS}
         ListHeaderComponent={
-          <View style={hasOlder ? styles.older : styles.top}>
-            {isLoadingOlder && <ActivityIndicator color={colors.soft} accessibilityLabel="Loading earlier messages" />}
+          <View style={styles.top}>
+            {isLoadingOlder && (
+              <View style={styles.older}>
+                <ActivityIndicator color={colors.soft} accessibilityLabel="Loading earlier messages" />
+              </View>
+            )}
           </View>
         }
         ListFooterComponent={footer}
@@ -95,5 +97,5 @@ export function useThreadList() {
 const styles = StyleSheet.create({
   unplaced: { opacity: 0 },
   top: { height: space.xl },
-  older: { height: 48, alignItems: "center", justifyContent: "center" },
+  older: { position: "absolute", left: 0, right: 0, height: 48, alignItems: "center", justifyContent: "center" },
 });

@@ -56,7 +56,7 @@ function agent(id: string, change: Partial<ChatAgent> = {}): ChatAgent {
 }
 
 function input(items: FeedItem[], change: Partial<ThreadInput> = {}): ThreadInput {
-  return { items, waiting: [], rowKeys: new Map(), openFolds: new Set(), isTurnActive: true, ...change };
+  return { items, waiting: [], rowKeys: new Map(), openFolds: new Set(), isTurnActive: true, hasOlder: false, ...change };
 }
 
 function outgoing(text: string, knownIds: string[], isFailed = false): Outgoing {
@@ -124,6 +124,14 @@ test("keeps the row of a sent message when the machine confirms it", () => {
 test("matches two equal messages one by one", () => {
   const sent = [outgoing("go", []), { ...outgoing("go", []), id: "second" }];
   assert.deepEqual(deliveryOf(sent, [user("a", "go")]).waiting.map((item) => item.id), ["second"]);
+});
+
+test("leaves room above the first row only while older messages exist", () => {
+  const thread = new ThreadRows();
+  const items = [user("u"), reply("a", "One.")];
+  const gapsWith = (hasOlder: boolean) => thread.rowsFor(input(items, { hasOlder })).map((row) => row.gap);
+  assert.deepEqual(gapsWith(true), [24, 24]);
+  assert.deepEqual(gapsWith(false), [0, 24]);
 });
 
 test("finds a row for a message, or the one just before when it has none", () => {

@@ -99,8 +99,8 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const { delivery, post, retry, discard } = useOutbox(outboxKey(client, chatId), items, send);
   const { waiting, rowKeys } = delivery;
   const rows = useMemo(
-    () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, isTurnActive }),
-    [threadRows, items, waiting, rowKeys, openFolds, isTurnActive],
+    () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, isTurnActive, hasOlder }),
+    [threadRows, items, waiting, rowKeys, openFolds, isTurnActive, hasOlder],
   );
 
   const latestReply = useMemo(() => turnReplies(items, isTurnActive).latest, [items, isTurnActive]);
@@ -185,7 +185,6 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
                   isLoadingLatest={isLoadingLatest}
                   highlightedId={jump.highlightedId}
                   actions={actions}
-                  hasOlder={hasOlder}
                   isLoadingOlder={isLoadingOlder}
                   onLoadOlder={loadOlder}
                   footer={footer}
