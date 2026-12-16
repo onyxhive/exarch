@@ -1,3 +1,4 @@
+import { isAutomaticText, startsAutomaticTurn } from "../../../src/automaticText.ts";
 import type { HistoryPage } from "./historyPages.ts";
 import type { LineEvent } from "./loadBuffer.ts";
 import { withRecentlyUsed } from "./recentBudget.ts";
@@ -74,6 +75,33 @@ function withSavedTimes(events: LineEvent[], saved: readonly LineEvent[]): LineE
   );
 }
 
+function isTurnBreak(event: LineEvent): boolean {
+  if (event.kind === "userText") return startsAutomaticTurn(event.text) || !isAutomaticText(event.text);
+  return event.kind === "turnEnded";
+}
+
+function isAgentOutput(event: LineEvent): boolean {
+  return event.kind === "text" || event.kind === "toolStarted";
+}
+
+function withBreakAfter(events: LineEvent[], lineId: string, turnBreak: LineEvent): LineEvent[] {
+  const at = events.findLastIndex((event) => event.lineId === lineId) + 1;
+  const next = events.slice(at).find((event) => isTurnBreak(event) || isAgentOutput(event));
+  if (isTurnBreak(events[at - 1]) || (next && isTurnBreak(next))) return events;
+  return [...events.slice(0, at), turnBreak, ...events.slice(at)];
+}
+
+function withSavedTurnBreaks(events: LineEvent[], saved: readonly LineEvent[]): LineEvent[] {
+  const lineIds = lineIdsOf(events);
+  let kept = events;
+  let lastLineId: string | null = null;
+  for (const event of saved) {
+    if (event.lineId && lineIds.has(event.lineId)) lastLineId = event.lineId;
+    else if (event.kind === "turnEnded" && lastLineId) kept = withBreakAfter(kept, lastLineId, event);
+  }
+  return kept;
+}
+
 function savedBefore(page: HistoryPage, cached: CachedTranscript): readonly LineEvent[] {
   const pageLineIds = lineIdsOf(page.events);
   const overlapAt = cached.events.findIndex((event) => event.lineId !== undefined && pageLineIds.has(event.lineId));
@@ -83,7 +111,7 @@ function savedBefore(page: HistoryPage, cached: CachedTranscript): readonly Line
 
 function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
   const older = savedBefore(page, cached);
-  const newest = withSavedTimes(page.events, cached.events);
+  const newest = withSavedTurnBreaks(withSavedTimes(page.events, cached.events), cached.events);
   if (older.length === 0 || older.length + newest.length > MAX_CACHED_EVENTS) {
     return newest === page.events ? page : { ...page, events: newest };
   }
