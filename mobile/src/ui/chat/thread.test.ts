@@ -64,7 +64,8 @@ function agent(id: string, change: Partial<ChatAgent> = {}): ChatAgent {
 }
 
 function input(items: FeedItem[], change: Partial<ThreadInput> = {}): ThreadInput {
-  return { items, waiting: [], rowKeys: new Map(), openFolds: new Set(), isTurnActive: true, hasOlder: false, ...change };
+  const nothing = { waiting: [], rowKeys: new Map(), openFolds: new Set<string>(), agentStatuses: new Map() };
+  return { items, ...nothing, isTurnActive: true, hasOlder: false, ...change };
 }
 
 function outgoing(text: string, knownIds: string[], isFailed = false): Outgoing {
@@ -116,6 +117,24 @@ test("says one quiet line once the agents of a turn have ended", () => {
     "1 agent finished, 1 failed",
   ]);
   assert.deepEqual(kinds(busy, false), ["user", "1 agent finished, 1 stopped"]);
+});
+
+test("words the line of a crew by what the agents list knows, without moving anything", () => {
+  const thread = new ThreadRows();
+  const items = [user("u"), subagent("a"), subagent("b"), reply("r", "Done")];
+  const before = thread.rowsFor(input(items, { isTurnActive: false }));
+  const unknown = thread.rowsFor(input(items, { isTurnActive: false, agentStatuses: new Map([["z", "completed"]]) }));
+  assert.equal(unknown, before);
+  const agentStatuses = new Map([["a", "completed"], ["b", "failed"]] as const);
+  const after = thread.rowsFor(input(items, { isTurnActive: false, agentStatuses }));
+  assert.deepEqual(after.filter((row, index) => row !== before[index]).map((row) => row.kind), ["crew"]);
+  assert.deepEqual(after.map(({ key, gap }) => [key, gap]), before.map(({ key, gap }) => [key, gap]));
+  assert.deepEqual([before, after].map((rows) => rows.flatMap((row) => (row.kind === "crew" ? [row.text] : []))), [
+    ["2 agents stopped"],
+    ["1 agent finished, 1 failed"],
+  ]);
+  const busy = thread.rowsFor(input([user("u"), subagent("a")], { agentStatuses }));
+  assert.deepEqual(busy.map((row) => row.kind), ["user"]);
 });
 
 test("keeps the row of a sent message when the machine confirms it", () => {

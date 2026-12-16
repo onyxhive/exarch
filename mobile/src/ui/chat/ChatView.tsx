@@ -102,16 +102,18 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
 
   const { delivery, post, retry, discard } = useOutbox(outboxKey(client, chatId), items, send);
   const { waiting, rowKeys } = delivery;
+  const turnItems = useStableList(useMemo(() => items.filter(isTurnItem), [items]));
+  const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);
+  const agentStatuses = useMemo(() => new Map(agents.map(({ id, status }) => [id, status])), [agents]);
+
   const rows = useMemo(
-    () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, isTurnActive, hasOlder }),
-    [threadRows, items, waiting, rowKeys, openFolds, isTurnActive, hasOlder],
+    () => threadRows.rowsFor({ items, waiting, rowKeys, openFolds, agentStatuses, isTurnActive, hasOlder }),
+    [threadRows, items, waiting, rowKeys, openFolds, agentStatuses, isTurnActive, hasOlder],
   );
 
   const latestReply = useMemo(() => turnReplies(items, isTurnActive).latest, [items, isTurnActive]);
   const restingReply = waiting.length === 0 ? latestReply : null;
 
-  const turnItems = useStableList(useMemo(() => items.filter(isTurnItem), [items]));
-  const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);
   const crew = useMemo(() => crewOf(agents, turnItems, isTurnActive), [agents, turnItems, isTurnActive]);
   const ask = useMemo(() => (isBlocked ? (pendingRequestIn(turnItems)?.item ?? null) : null), [isBlocked, turnItems]);
   const isAskCurrent = !isLoadingLatest || ask?.requestId === confirmedAskId;

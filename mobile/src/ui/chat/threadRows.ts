@@ -1,4 +1,4 @@
-import type { FeedItem, ImageAttachment, Step } from "@desktop/types";
+import type { FeedItem, ImageAttachment, Step, SubagentStatus } from "@desktop/types";
 import { fileEditsOf, type FileEdits } from "../../../../src/editDiff.ts";
 import { crewEnded, settledState } from "./crew.ts";
 import type { Leaf } from "./markdown/leaves.ts";
@@ -67,6 +67,7 @@ export interface ThreadInput {
   readonly waiting: readonly Outgoing[];
   readonly rowKeys: ReadonlyMap<string, string>;
   readonly openFolds: ReadonlySet<string>;
+  readonly agentStatuses: ReadonlyMap<string, SubagentStatus>;
   readonly isTurnActive: boolean;
   readonly hasOlder: boolean;
 }
@@ -147,14 +148,19 @@ function isSameBody(left: ThreadRow | undefined, right: ThreadRow): boolean {
   return left.kind === "step" && right.kind === "step" && left.step === right.step;
 }
 
-function crewNotes(items: readonly FeedItem[], isTurnActive: boolean): Map<string, string> {
+function hasSameRows(left: readonly ThreadRow[], right: readonly ThreadRow[]): boolean {
+  return left.length === right.length && left.every((row, index) => row === right[index]);
+}
+
+function crewNotes({ items, isTurnActive, agentStatuses }: ThreadInput): Map<string, string> {
   const notes = new Map<string, string>();
   let crew: ItemOf<"subagent">[] = [];
   const close = (isLive: boolean) => {
     const last = crew.at(-1);
     const isStillBusy = isLive && crew.some((agent) => agent.status === "running");
     if (last && !isStillBusy) {
-      notes.set(last.id, crewEnded(crew.map((agent) => ({ state: settledState(agent.status) }))));
+      const statuses = crew.map((agent) => agentStatuses.get(agent.toolUseId) ?? agent.status);
+      notes.set(last.id, crewEnded(statuses.map((status) => ({ state: settledState(status) }))));
     }
     crew = [];
   };
@@ -183,6 +189,7 @@ function copySections(reply: Reply | null | undefined): Section[] {
 export class ThreadRows {
   private readonly documents = new Map<string, LiveMarkdown>();
   private built = new Map<string, BuiltSection>();
+  private rows: readonly ThreadRow[] = [];
 
   rowsFor(input: ThreadInput): readonly ThreadRow[] {
     const built = new Map<string, BuiltSection>();
@@ -197,7 +204,8 @@ export class ThreadRows {
       previous = section.role;
     }
     this.built = built;
-    return rows;
+    this.rows = hasSameRows(this.rows, rows) ? this.rows : rows;
+    return this.rows;
   }
 
   private build(section: Section, gap: number): BuiltSection {
@@ -214,7 +222,7 @@ export class ThreadRows {
   }
 
   private sectionsOf(input: ThreadInput): Section[] {
-    const notes = crewNotes(input.items, input.isTurnActive);
+    const notes = crewNotes(input);
     const replies = turnReplies(input.items, input.isTurnActive);
     const sections = input.items.flatMap((item) => {
       const section = this.sectionOf(item, input, notes);
