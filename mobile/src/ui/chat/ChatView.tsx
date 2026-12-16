@@ -84,9 +84,9 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const [openFolds, setOpenFolds] = useState(NO_FOLDS);
   const [threadRows] = useState(() => new ThreadRows());
   const motion = useDockMotion();
-  const scroll = useThreadScroll(motion);
-  const { toLatest, leaveLatest } = scroll;
   const list = useThreadList();
+  const scroll = useThreadScroll(motion, list);
+  const { toLatest, leaveLatest } = scroll;
   const isKeyboardOpen = useKeyboardState(({ isVisible }) => isVisible);
   const tapToCloseKeyboard = useTapToCloseKeyboard(isKeyboardOpen);
 

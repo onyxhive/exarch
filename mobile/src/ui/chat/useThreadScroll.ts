@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { LayoutChangeEvent } from "react-native";
+import type { FlashListRef } from "@shopify/flash-list";
 import Animated, {
   Easing,
   scrollTo,
@@ -17,6 +18,8 @@ import { scheduleOnRN, scheduleOnUI } from "react-native-worklets";
 import { FollowLatest } from "@/hive/followLatest";
 import { chatSizes } from "./chatTheme";
 import type { DockMotion } from "./dockMotion";
+import { EndGrowth, type RowPlaces } from "./endGrowth";
+import type { ThreadRow } from "./threadRows";
 
 export interface ThreadScroller {
   readonly scroller: AnimatedRef<Animated.ScrollView>;
@@ -33,7 +36,15 @@ const MOMENTUM_WAIT_MS = 120;
 const AT_END = 2;
 const FAR_AWAY = Number.MAX_SAFE_INTEGER;
 
-export function useThreadScroll(motion: DockMotion) {
+function rowPlacesIn(list: FlashListRef<ThreadRow> | null): RowPlaces {
+  const rows = list?.props.data ?? [];
+  return {
+    firstVisibleKey: () => rows[list?.getFirstVisibleIndex() ?? -1]?.key ?? null,
+    topOf: (key) => list?.getLayout(rows.findIndex((row) => row.key === key))?.y ?? null,
+  };
+}
+
+export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef<ThreadRow> | null>) {
   const { foot, lift, room } = motion;
   const isMotionReduced = useReducedMotion();
   const scroller = useAnimatedRef<Animated.ScrollView>();
@@ -46,6 +57,7 @@ export function useThreadScroll(motion: DockMotion) {
   const isSettled = useSharedValue(false);
   const isFar = useRef(false);
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [endGrowth] = useState(() => new EndGrowth());
   const [follow] = useState(() => new FollowLatest(chatSizes.nearLatest));
   const [isAtLatest, setIsAtLatest] = useState(true);
   const [isReadingBack, setIsReadingBack] = useState(false);
@@ -105,20 +117,20 @@ export function useThreadScroll(motion: DockMotion) {
 
   const onContentSizeChange = useCallback(
     (_width: number, height: number) => {
+      const growth = endGrowth.resizedTo(height, rowPlacesIn(list.current));
       scheduleOnUI(() => {
         "worklet";
-        const growth = height - contentHeight.get();
-        const isGliding = isSettled.get() && !isMotionReduced && growth > 0 && growth < viewportHeight.get();
         contentHeight.set(height);
-        if (!isGliding) {
+        if (!isSettled.get() || isMotionReduced || growth >= viewportHeight.get()) {
           lag.set(0);
           return;
         }
-        lag.set(lag.get() + growth);
+        if (growth === 0) return;
+        lag.set(Math.max(0, lag.get() + growth));
         lag.set(withTiming(0, GLIDE));
       });
     },
-    [contentHeight, isSettled, isMotionReduced, lag, viewportHeight],
+    [contentHeight, endGrowth, isSettled, isMotionReduced, lag, list, viewportHeight],
   );
 
   const onLayout = useCallback(

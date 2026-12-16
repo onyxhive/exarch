@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatOptions } from "../../../../src/api.ts";
 import { setupLabel, setupRows, type SetupLists } from "./agentSetup.ts";
+import { EndGrowth, type RowPlaces } from "./endGrowth.ts";
 import { parseInline } from "./markdown/inline.ts";
 import { columnWidths, MAX_CELL_WIDTH, spreadOver } from "./tableWidths.ts";
 import { userParts } from "./userParts.ts";
@@ -89,4 +90,27 @@ test("while a turn runs only the choices that need no restart stay open", () => 
 
 test("the chip names the model and how hard it thinks", () => {
   assert.equal(setupLabel(OPTIONS, LISTS), "Opus · High");
+});
+
+function placesOf(tops: Readonly<Record<string, number>>, firstVisible: string): RowPlaces {
+  return { firstVisibleKey: () => firstVisible, topOf: (key) => tops[key] ?? null };
+}
+
+test("a message added below what is on screen counts as growth at the end", () => {
+  const growth = new EndGrowth();
+  growth.resizedTo(1000, placesOf({ a: 400 }, "a"));
+  assert.equal(growth.resizedTo(1120, placesOf({ a: 400, b: 1000 }, "a")), 120);
+});
+
+test("rows above the screen changing height are not growth at the end", () => {
+  const growth = new EndGrowth();
+  growth.resizedTo(1000, placesOf({ a: 400 }, "a"));
+  assert.equal(growth.resizedTo(760, placesOf({ a: 160 }, "a")), 0);
+  assert.equal(growth.resizedTo(900, placesOf({ a: 200 }, "a")), 100);
+});
+
+test("when the row on screen is gone the whole change counts", () => {
+  const growth = new EndGrowth();
+  growth.resizedTo(1000, placesOf({ a: 400 }, "a"));
+  assert.equal(growth.resizedTo(1050, placesOf({ b: 300 }, "b")), 50);
 });
