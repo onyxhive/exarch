@@ -5,7 +5,7 @@ import type { Scope } from "./board";
 import { preparationDelay, preparedSnapshot } from "./boardPreparation";
 import { BoardShelf } from "./boardShelf";
 import { openConnection, type HiveConnection } from "./connections";
-import { runWhenIdle } from "./idle";
+import { runWhenIdleAfter } from "./idle";
 import { useSavedHives } from "./savedHives";
 import { loadWorkspaces } from "./workspaceList";
 
@@ -47,10 +47,7 @@ function keepBoardsReady(connection: HiveConnection): () => void {
   function prepareWhenOnline() {
     stopWaiting();
     if (client.currentStatus() !== "online") return shelf.markAllOld();
-    const waiting = setTimeout(() => {
-      stopWaiting = runWhenIdle([prepare]);
-    }, preparationDelay(preparedAt, Date.now()));
-    stopWaiting = () => clearTimeout(waiting);
+    stopWaiting = runWhenIdleAfter(preparationDelay(preparedAt, Date.now()), prepare);
   }
 
   const stopUpdates = client.on(CHAT_UPDATED, (chat) => shelf.updateKept(chat as Chat));

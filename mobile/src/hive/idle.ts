@@ -15,3 +15,14 @@ export function runWhenIdle(tasks: readonly (() => void)[]): () => void {
     if (handle !== null) cancelIdleCallback(handle);
   };
 }
+
+export function runWhenIdleAfter(delayMs: number, task: () => void): () => void {
+  let stopTask = () => {};
+  const waiting = setTimeout(() => {
+    stopTask = runWhenIdle([task]);
+  }, delayMs);
+  return () => {
+    clearTimeout(waiting);
+    stopTask();
+  };
+}
