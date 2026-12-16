@@ -93,7 +93,6 @@ export function MachineHome({ connection, workspaceId, swipedToId, onSwitch, onS
         onSwipe={onSwipe}
         onManage={(id) => openWorkspace(hive.id, id)}
         onSearch={() => openSearch(hive.id)}
-        onAddProject={shownId && status !== "offline" ? addProject : null}
       />
       {shownId ? (
         <BoardArrival key={shownId} from={board.from}>

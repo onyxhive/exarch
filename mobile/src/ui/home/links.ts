@@ -61,6 +61,10 @@ export function openNewSchedule(hiveId: string): void {
   router.push({ pathname: "/[hiveId]/schedules/[scheduleId]", params: { hiveId, scheduleId: NEW_SCHEDULE_ID } });
 }
 
+export function openNotifications(): void {
+  router.push("/notifications");
+}
+
 export function openSearch(hiveId: string): void {
   router.push({ pathname: "/[hiveId]/search", params: { hiveId } });
 }

@@ -2,11 +2,13 @@ import { StyleSheet, Text, View, type AccessibilityActionEvent } from "react-nat
 import { GestureDetector } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { HiveStatus } from "@/hive/client";
+import { useHasNewNotices } from "@/hive/useNotices";
 import { lightHaptic, longPressHaptic } from "@/ui/haptics";
 import { PressableScale } from "@/ui/PressableScale";
 import { colors, space, type } from "@/ui/theme";
 import { ButtonGroup } from "./ButtonGroup";
 import { CHROME_FONT_SCALE } from "./layout";
+import { openNotifications } from "./links";
 import { NameWheel } from "./NameWheel";
 import { MACHINE_STATUS_LABEL, StatusDot } from "./StatusDot";
 import { useNameWheel, type WheelName } from "./useNameWheel";
@@ -21,7 +23,6 @@ interface HomeHeaderProps {
   onSwipe: (workspaceId: string) => void;
   onManage: (workspaceId: string) => void;
   onSearch: () => void;
-  onAddProject: (() => void) | null;
 }
 
 const PRESSED_SCALE = 0.96;
@@ -40,9 +41,9 @@ export function HomeHeader({
   onSwipe,
   onManage,
   onSearch,
-  onAddProject,
 }: HomeHeaderProps) {
   const insets = useSafeAreaInsets();
+  const hasNew = useHasNewNotices();
   const isOnline = status === "online";
   const machineLine = isOnline || status === "connecting" ? machine : `${machine} · ${MACHINE_STATUS_LABEL[status]}`;
   const shown = workspaces.find(({ id }) => id === shownId);
@@ -103,7 +104,12 @@ export function HomeHeader({
       <ButtonGroup
         buttons={[
           { icon: "search", label: "Search chats", onPress: onSearch },
-          ...(onAddProject ? [{ icon: "plus", label: "Add project", onPress: onAddProject } as const] : []),
+          {
+            icon: "bell",
+            label: hasNew ? "Notifications, new" : "Notifications",
+            hasDot: hasNew,
+            onPress: openNotifications,
+          },
         ]}
       />
     </View>
