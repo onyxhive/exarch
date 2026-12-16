@@ -147,6 +147,8 @@ CREATE TABLE schedules (
 );
 CREATE INDEX schedules_by_next_run ON schedules (enabled, next_run_at);
 "#,
+    "DELETE FROM chat_search_rows WHERE kind = 'user' AND body LIKE \
+     'This session is being continued from a previous conversation that ran out of context.%';",
 ];
 
 pub struct Db(Mutex<Connection>);
@@ -197,14 +199,50 @@ pub fn new_id() -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn backfills_the_change_moment_of_existing_chats_from_their_latest_activity() {
+    fn migrated_until(next_migration: &str) -> Connection {
         let connection = Connection::open_in_memory().unwrap();
-        let before_change_moment =
-            MIGRATIONS.iter().position(|migration| migration.contains("ADD COLUMN changed_at")).unwrap();
-        for (index, migration) in MIGRATIONS.iter().take(before_change_moment).enumerate() {
+        let applied = MIGRATIONS.iter().position(|migration| migration.contains(next_migration)).unwrap();
+        for (index, migration) in MIGRATIONS.iter().take(applied).enumerate() {
             connection.execute_batch(&format!("{migration} PRAGMA user_version = {};", index + 1)).unwrap();
         }
+        connection
+    }
+
+    #[test]
+    fn drops_compact_summaries_that_were_already_searchable() {
+        let connection = migrated_until("DELETE FROM chat_search_rows WHERE kind");
+        connection
+            .execute_batch(
+                "INSERT INTO workspaces (id, name, position) VALUES ('w', 'W', 0); \
+                 INSERT INTO projects (id, workspace_id, path, name) VALUES ('p', 'w', '/p', 'p'); \
+                 INSERT INTO chats (id, workspace_id, project_id, provider, command, model, effort, session_id, \
+                 title, state, created_at, updated_at) VALUES \
+                 ('c', 'w', 'p', 'Claude Code', 'claude', 'default', '', 's', 't', 'done', 1, 10); \
+                 INSERT INTO chat_search_rows (chat_id, line_id, kind, body) VALUES \
+                 ('c', 'u1', 'user', 'This session is being continued from a previous conversation that ran out of \
+                 context. The walrus summary'), \
+                 ('c', 'u2', 'user', 'Why does it say This session is being continued from a previous conversation \
+                 that ran out of context. Any walrus?');",
+            )
+            .unwrap();
+        migrate(&connection).unwrap();
+        let mut statement = connection
+            .prepare(
+                "SELECT line_id FROM chat_search_rows rows JOIN chat_search found ON found.rowid = rows.id \
+                 WHERE chat_search MATCH 'walrus'",
+            )
+            .unwrap();
+        let left = statement.query_map([], |row| row.get::<_, String>(0)).unwrap();
+        assert_eq!(left.collect::<Result<Vec<_>, _>>().unwrap(), ["u2"]);
+        let matched: i64 = connection
+            .query_row("SELECT COUNT(*) FROM chat_search WHERE chat_search MATCH 'walrus'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(matched, 1);
+    }
+
+    #[test]
+    fn backfills_the_change_moment_of_existing_chats_from_their_latest_activity() {
+        let connection = migrated_until("ADD COLUMN changed_at");
         connection
             .execute_batch(
                 "INSERT INTO workspaces (id, name, position) VALUES ('w', 'W', 0); \
