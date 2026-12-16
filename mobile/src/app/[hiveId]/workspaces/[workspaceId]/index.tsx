@@ -6,6 +6,7 @@ import type { Project, Workspace } from "@desktop/types";
 import { scopeKey, type Scope } from "@/hive/board";
 import { useHiveAction, type HiveConnection } from "@/hive/connections";
 import { shortPath } from "@/hive/folderCrumbs";
+import { whenOnline } from "@/hive/onlineWait";
 import { loadWorkspaces, useWorkspaces } from "@/hive/workspaceList";
 import { isOldReading } from "@/hive/usageReadings";
 import { useHomeFolder } from "@/hive/useHomeFolder";
@@ -25,6 +26,8 @@ import { SkeletonRows } from "@/ui/home/SectionRows";
 import { WorkspaceIdentity } from "@/ui/home/WorkspaceIdentity";
 import { space } from "@/ui/theme";
 import { useNow } from "@/ui/useNow";
+
+const RECONNECT_WAIT_MS = 5000;
 
 interface WorkspaceViewProps extends HiveConnection {
   workspace: Workspace;
@@ -60,7 +63,11 @@ function WorkspaceView({ hive, client, connectionId, workspace, place }: Workspa
   function changeLogo() {
     void logoSaving.run(async () => {
       const logo = await pickWorkspaceLogo();
-      if (logo) await change("set_workspace_logo", { workspaceId, logo });
+      if (!logo) return;
+      if (!(await whenOnline(client, RECONNECT_WAIT_MS))) {
+        throw new Error(`${hive.name} is offline. Pick the logo again when it is back.`);
+      }
+      await change("set_workspace_logo", { workspaceId, logo });
     });
   }
 
