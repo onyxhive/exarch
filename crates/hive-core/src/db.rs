@@ -149,6 +149,8 @@ CREATE INDEX schedules_by_next_run ON schedules (enabled, next_run_at);
 "#,
     "DELETE FROM chat_search_rows WHERE kind = 'user' AND body LIKE \
      'This session is being continued from a previous conversation that ran out of context.%';",
+    "DELETE FROM chat_search_rows WHERE kind = 'user' \
+     AND (body LIKE '<task-notification>%' OR body LIKE '<local-command-stdout>%');",
 ];
 
 pub struct Db(Mutex<Connection>);
@@ -209,7 +211,7 @@ mod tests {
     }
 
     #[test]
-    fn drops_compact_summaries_that_were_already_searchable() {
+    fn drops_automatic_text_that_was_already_searchable() {
         let connection = migrated_until("DELETE FROM chat_search_rows WHERE kind");
         connection
             .execute_batch(
@@ -222,22 +224,26 @@ mod tests {
                  ('c', 'u1', 'user', 'This session is being continued from a previous conversation that ran out of \
                  context. The walrus summary'), \
                  ('c', 'u2', 'user', 'Why does it say This session is being continued from a previous conversation \
-                 that ran out of context. Any walrus?');",
+                 that ran out of context. Any walrus?'), \
+                 ('c', 'u3', 'user', '<task-notification>The walrus finished</task-notification>'), \
+                 ('c', 'u4', 'user', '<local-command-stdout>walrus</local-command-stdout>'), \
+                 ('c', 'u5', 'user', 'What is <task-notification> about a walrus?'), \
+                 ('c', 'a1', 'agent', '<task-notification> walrus');",
             )
             .unwrap();
         migrate(&connection).unwrap();
         let mut statement = connection
             .prepare(
                 "SELECT line_id FROM chat_search_rows rows JOIN chat_search found ON found.rowid = rows.id \
-                 WHERE chat_search MATCH 'walrus'",
+                 WHERE chat_search MATCH 'walrus' ORDER BY rows.id",
             )
             .unwrap();
         let left = statement.query_map([], |row| row.get::<_, String>(0)).unwrap();
-        assert_eq!(left.collect::<Result<Vec<_>, _>>().unwrap(), ["u2"]);
+        assert_eq!(left.collect::<Result<Vec<_>, _>>().unwrap(), ["u2", "u5", "a1"]);
         let matched: i64 = connection
             .query_row("SELECT COUNT(*) FROM chat_search WHERE chat_search MATCH 'walrus'", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(matched, 1);
+        assert_eq!(matched, 3);
     }
 
     #[test]

@@ -31,6 +31,9 @@ const ULTRACODE_AVAILABLE_FIELD: &str = "ultracodeAvailable";
 const RATE_LIMITS_AVAILABLE_FIELD: &str = "rate_limits_available";
 const UNKNOWN_CONTROL_ERROR: &str = "the agent refused the request";
 pub const SUMMARY_LENGTH: usize = 400;
+const HUMAN_ORIGIN: &str = "human";
+const COMMAND_OUTPUT_TAG: &str = "<local-command-stdout>";
+const QUIET_TURN_END: AgentEvent = AgentEvent::TurnEnded { is_error: false, cost_usd: None, message: None };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -398,6 +401,7 @@ struct ImageSourceLine {
 struct UserLine {
     uuid: Option<String>,
     timestamp: Option<Value>,
+    origin: Option<Value>,
     message: UserMessage,
     parent_tool_use_id: Option<String>,
     #[serde(default, rename = "isMeta")]
@@ -648,6 +652,10 @@ fn moment_of(timestamp: Option<&Value>) -> Option<i64> {
     timestamp.and_then(Value::as_str).and_then(epoch_millis_of)
 }
 
+fn is_automatic_origin(origin: Option<&Value>) -> bool {
+    origin.and_then(|origin| origin["kind"].as_str()).is_some_and(|kind| kind != HUMAN_ORIGIN)
+}
+
 impl StreamParser {
     pub fn new(source: Source) -> Self {
         StreamParser {
@@ -875,16 +883,19 @@ impl StreamParser {
     fn user_events(&mut self, user: UserLine) -> Vec<AgentEvent> {
         self.line_id = user.uuid;
         self.happened_at = moment_of(user.timestamp.as_ref());
-        let shows_text = self.source == Source::Transcript
-            && user.parent_tool_use_id.is_none()
-            && !user.is_meta
-            && !user.is_sidechain
-            && !user.is_compact_summary;
-        match user.message.content {
-            UserContent::Text(text) if shows_text => vec![AgentEvent::UserText { text, images: Vec::new() }],
+        let is_main_transcript =
+            self.source == Source::Transcript && user.parent_tool_use_id.is_none() && !user.is_sidechain;
+        let is_automatic = is_automatic_origin(user.origin.as_ref());
+        let shows_text = is_main_transcript && !is_automatic && !user.is_meta && !user.is_compact_summary;
+        let events = match user.message.content {
+            UserContent::Text(text) if shows_text && !text.starts_with(COMMAND_OUTPUT_TAG) => {
+                vec![AgentEvent::UserText { text, images: Vec::new() }]
+            }
             UserContent::Text(_) => Vec::new(),
             UserContent::Blocks(blocks) => self.user_block_events(blocks, shows_text),
-        }
+        };
+        let ended_turn = (is_main_transcript && is_automatic).then_some(QUIET_TURN_END);
+        ended_turn.into_iter().chain(events).collect()
     }
 
     fn user_block_events(&mut self, blocks: Vec<ContentBlock>, shows_text: bool) -> Vec<AgentEvent> {
@@ -1687,6 +1698,42 @@ mod tests {
         let before = now_millis();
         let undated = LineEvent { event: text, line_id: None, happened_at: None };
         assert!(undated.or_happening_now().happened_at.unwrap() >= before);
+    }
+
+    #[test]
+    fn shows_only_the_text_a_person_wrote_and_ends_the_turn_before_an_automatic_note() {
+        let line = |origin: &str| {
+            format!(
+                r#"{{"type":"user","uuid":"u1",{origin}"message":{{"role":"user","content":"The walrus is done"}}}}"#
+            )
+        };
+        let events_from = |origin: &str| StreamParser::new(Source::Transcript).parse_line_events(&line(origin));
+        let typed = AgentEvent::UserText { text: "The walrus is done".into(), images: Vec::new() };
+        for origin in
+            ["", r#""origin":{"kind":"human"},"#, r#""origin":null,"#, r#""origin":"sdk","#, r#""origin":{"kind":7},"#]
+        {
+            let events = events_from(origin);
+            assert_eq!(events.iter().map(|event| &event.event).collect::<Vec<_>>(), [&typed], "{origin}");
+        }
+        for origin in [r#""origin":{"kind":"task-notification"},"#, r#""isMeta":true,"origin":{"kind":"peer"},"#] {
+            let events = events_from(origin);
+            assert_eq!(events.len(), 1, "{origin}");
+            assert_eq!((&events[0].event, events[0].line_id.as_deref()), (&QUIET_TURN_END, Some("u1")));
+        }
+        let note = line(r#""origin":{"kind":"task-notification"},"#);
+        assert!(StreamParser::new(Source::Live).parse_line(&note).is_empty());
+        let nested = line(r#""isSidechain":true,"origin":{"kind":"task-notification"},"#);
+        assert!(StreamParser::new(Source::Transcript).parse_line(&nested).is_empty());
+    }
+
+    #[test]
+    fn hides_the_output_of_a_command_but_not_a_message_that_mentions_its_tag() {
+        let parsed = |content: &str| {
+            let line = json!({"type": "user", "message": {"role": "user", "content": content}}).to_string();
+            StreamParser::new(Source::Transcript).parse_line(&line)
+        };
+        assert!(parsed("<local-command-stdout>Walrus</local-command-stdout>").is_empty());
+        assert_eq!(parsed("What is <local-command-stdout>?").len(), 1);
     }
 
     #[test]

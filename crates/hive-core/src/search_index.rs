@@ -202,6 +202,7 @@ mod tests {
     const TOOL_LINE: &str = r#"{"type":"assistant","uuid":"a2","message":{"id":"m1","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"grep zanzibar"}}]}}"#;
     const RESULT_LINE: &str = r#"{"type":"user","uuid":"u2","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"zanzibar output"}]}}"#;
     const SUMMARY_LINE: &str = r#"{"type":"user","uuid":"u4","isCompactSummary":true,"message":{"role":"user","content":"The walrus work so far"}}"#;
+    const NOTE_LINE: &str = r#"{"type":"user","uuid":"u5","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification>walrus</task-notification>"}}"#;
     const LATER_LINE: &str =
         r#"{"type":"user","uuid":"u3","message":{"role":"user","content":"now retry the quokka migration"}}"#;
 
@@ -252,8 +253,8 @@ mod tests {
     }
 
     #[test]
-    fn indexes_prompts_and_replies_but_not_tool_calls_their_output_or_compact_summaries() {
-        let Scratch { hive, .. } = scratch(&[USER_LINE, AGENT_LINE, TOOL_LINE, RESULT_LINE, SUMMARY_LINE]);
+    fn indexes_prompts_and_replies_but_not_tool_calls_their_output_or_automatic_text() {
+        let Scratch { hive, .. } = scratch(&[USER_LINE, AGENT_LINE, TOOL_LINE, RESULT_LINE, SUMMARY_LINE, NOTE_LINE]);
         hive.index_stale_chats();
         assert_eq!(line_ids(&hive, "flaky"), [Some("u1".to_string())]);
         assert_eq!(line_ids(&hive, "payment mock"), [Some("a1".to_string())]);

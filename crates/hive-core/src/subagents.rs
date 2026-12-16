@@ -283,6 +283,17 @@ mod tests {
     }
 
     #[test]
+    fn finishes_a_background_agent_from_a_notification_line_that_shows_no_text() {
+        let transcript = scratch_session();
+        let launch = include_str!("fixtures/background_subagent.jsonl").lines().take(2);
+        let note = r#"{"type":"user","origin":{"kind":"task-notification"},"message":{"role":"user","content":"<task-notification><tool-use-id>toolu_bg</tool-use-id><status>completed</status><summary>Built</summary></task-notification>"}}"#;
+        std::fs::write(&transcript, launch.chain([note]).collect::<Vec<_>>().join("\n")).unwrap();
+        let listed = subagents_of(&transcript).unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!((listed[0].status, listed[0].summary.as_deref()), (SubagentStatus::Completed, Some("Built")));
+    }
+
+    #[test]
     fn reads_tags_out_of_a_notification() {
         let event = notification_event("<tool-use-id>t1</tool-use-id><status>killed</status>").unwrap();
         assert_eq!(

@@ -164,13 +164,16 @@ fn last_mention_by_first_mention(events: &[LineEvent]) -> Vec<usize> {
     reach
 }
 
+fn starts_turn(event: &AgentEvent) -> bool {
+    matches!(event, AgentEvent::UserText { .. } | AgentEvent::TurnEnded { .. })
+}
+
 fn turn_starts(events: &[LineEvent]) -> Vec<usize> {
     let reach = last_mention_by_first_mention(events);
     let mut furthest_open = 0;
     let mut starts = vec![0];
     for (index, event) in events.iter().enumerate() {
-        let is_user_message = matches!(event.event, AgentEvent::UserText { .. });
-        if index > 0 && is_user_message && furthest_open < index {
+        if index > 0 && starts_turn(&event.event) && furthest_open < index {
             starts.push(index);
         }
         furthest_open = furthest_open.max(reach[index]);
@@ -385,6 +388,23 @@ mod tests {
         assert_eq!(oldest.events[..], events[..4]);
         assert!(matches!(&oldest.events[3].event, AgentEvent::ToolFinished { tool_use_id, .. } if tool_use_id == "t1"));
         assert_eq!(oldest.before_cursor, None);
+    }
+
+    #[test]
+    fn starts_a_page_at_the_turn_an_automatic_note_began() {
+        let transcript = scratch_home("automatic").join("session.jsonl");
+        let lines = [
+            r#"{"type":"user","message":{"role":"user","content":"one"}}"#,
+            r#"{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"a"}]}}"#,
+            r#"{"type":"user","uuid":"n1","origin":{"kind":"task-notification"},"message":{"role":"user","content":"note"}}"#,
+            r#"{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"b"}]}}"#,
+        ];
+        std::fs::write(&transcript, lines.join("\n")).unwrap();
+        let newest = history_page(history(&transcript).unwrap(), None, 1).unwrap();
+        assert_eq!(newest.events.len(), 2);
+        assert!(matches!(newest.events[0].event, AgentEvent::TurnEnded { is_error: false, .. }));
+        assert_eq!(newest.events[0].line_id.as_deref(), Some("n1"));
+        assert_eq!(newest.before_cursor.as_deref(), Some("2"));
     }
 
     #[test]
