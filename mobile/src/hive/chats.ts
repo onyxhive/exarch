@@ -256,6 +256,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   return {
     feed,
     error,
+    reportProblem: setError,
     isShowingSaved,
     dismissError,
     send,

@@ -22,6 +22,7 @@ export interface RowActions {
   readonly openCrew: () => void;
   readonly retry: (outgoingId: string) => void;
   readonly discard: (outgoingId: string) => void;
+  readonly resend: (text: string, images: readonly unknown[]) => void;
 }
 
 type RowOf<K extends ThreadRow["kind"]> = Extract<ThreadRow, { kind: K }>;
@@ -169,9 +170,11 @@ function RowBody({ row, actions }: Omit<RowProps, "isHighlighted">) {
         <UserBubble
           text={row.text}
           images={row.images}
+          happenedAt={row.happenedAt}
           sendState={row.sendState}
           onRetry={() => actions.retry(row.key)}
           onDiscard={() => actions.discard(row.key)}
+          onResend={() => actions.resend(row.text, row.images)}
         />
       );
     case "leaf": {

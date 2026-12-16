@@ -23,6 +23,7 @@ export type ThreadRow = RowPlace &
         readonly kind: "user";
         readonly text: string;
         readonly images: readonly ImageAttachment[];
+        readonly happenedAt: number | null;
         readonly sendState: SendState;
       }
     | { readonly kind: "leaf"; readonly leaf: Leaf }
@@ -222,7 +223,7 @@ export class ThreadRows {
     const unsent = input.waiting.map((outgoing): Section => {
       const { id, text, images, isFailed } = outgoing;
       const sendState: SendState = isFailed ? "failed" : "sending";
-      const body: RowBody = { kind: "user", text, images, sendState };
+      const body: RowBody = { kind: "user", text, images, happenedAt: null, sendState };
       return { key: id, itemId: id, source: outgoing, role: "user", build: () => single(body) };
     });
     return [...sections, ...(unsent.length > 0 ? copySections(replies.latest) : []), ...unsent];
@@ -232,8 +233,8 @@ export class ThreadRows {
     const place = { key: item.id, itemId: item.id, source: item as unknown };
     switch (item.kind) {
       case "user": {
-        const { text, images = [] } = item;
-        const body: RowBody = { kind: "user", text, images, sendState: "sent" };
+        const { text, images = [], happenedAt = null } = item;
+        const body: RowBody = { kind: "user", text, images, happenedAt, sendState: "sent" };
         const key = input.rowKeys.get(item.id) ?? item.id;
         return { ...place, key, role: "user", build: () => single(body) };
       }

@@ -1,11 +1,13 @@
-import { useCallback, useMemo, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Keyboard, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { isTurnActiveStatus } from "@desktop/status";
 import { displayTitle } from "@desktop/tasks";
 import type { FeedItem } from "@desktop/types";
+import { wholeImages } from "@/hive/chatImages";
 import { useChat, useChatFeed } from "@/hive/chats";
 import { useHiveStatus, type HiveConnection } from "@/hive/connections";
+import { loadChatImage } from "@/hive/imageStore";
 import { useMessageJump } from "@/hive/messageJumpHooks";
 import { pendingRequestIn } from "@/hive/pendingRequests";
 import { useWorkspaces } from "@/hive/workspaceList";
@@ -24,7 +26,7 @@ import { Thread, useThreadList } from "./Thread";
 import { rowIndexOf, ThreadRows } from "./threadRows";
 import type { RowActions } from "./ThreadRowView";
 import { outboxKey, useOutbox } from "./useOutbox";
-import { ChatImageSource } from "./UserBubble";
+import { CanResendContext, ChatImageSource } from "./UserBubble";
 import { useStableList } from "./useStableList";
 import { turnReplies } from "./turnReplies";
 import { useTapToCloseKeyboard } from "./useTapToCloseKeyboard";
@@ -35,6 +37,8 @@ import { workingLabel } from "./workingLabel";
 const JUMP_POSITION = 0.2;
 const NO_FOLDS: ReadonlySet<string> = new Set();
 const OFFLINE_EMPTY = "This chat is not saved on the phone yet. It opens when the machine is back.";
+const PHOTOS_MISSING = "The photos couldn't be loaded, so nothing was sent.";
+const CANNOT_RESEND_NOW = "The chat can't take a message right now, so nothing was sent.";
 const EMPTY = "Nothing here yet. Write below to start.";
 
 function isTurnItem(item: FeedItem): boolean {
@@ -69,6 +73,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const {
     feed,
     error,
+    reportProblem,
     send,
     stop,
     dismissError,
@@ -92,6 +97,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const isRunning = chat?.state === "running";
   const isTurnActive = chat !== null && isTurnActiveStatus(chat.state);
   const isBlocked = chat?.state === "permission" || chat?.state === "question";
+  const canResend = isOnline && chat !== null && !isBlocked;
   const { items } = feed;
 
   const { delivery, post, retry, discard } = useOutbox(outboxKey(client, chatId), items, send);
@@ -133,6 +139,22 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
     [post, toLatestAsKeyboardLeaves],
   );
 
+  const canResendNow = useRef(canResend);
+  useEffect(() => {
+    canResendNow.current = canResend;
+  }, [canResend]);
+
+  const resend = useCallback(
+    async (text: string, images: readonly unknown[]) => {
+      const photos = await wholeImages(images, (ref) => loadChatImage(client, chatId, ref)).catch(() => null);
+      if (!photos) return reportProblem(PHOTOS_MISSING);
+      if (!canResendNow.current) return reportProblem(CANNOT_RESEND_NOW);
+      Keyboard.dismiss();
+      postMessage(text.trim(), photos);
+    },
+    [client, chatId, postMessage, reportProblem],
+  );
+
   const openAgent = useCallback(
     (agentId: string) =>
       router.push({ pathname: "/[hiveId]/agents/[chatId]/[agentId]", params: { hiveId: hive.id, chatId, agentId } }),
@@ -153,8 +175,9 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         toLatest();
       },
       discard,
+      resend: (text, images) => void resend(text, images),
     }),
-    [hive.id, chatId, leaveLatest, toLatest, retry, discard],
+    [hive.id, chatId, leaveLatest, toLatest, retry, discard, resend],
   );
 
   const imageSource = useMemo(() => ({ client, chatId }), [client, chatId]);
@@ -175,19 +198,21 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         <View style={styles.thread} {...tapToCloseKeyboard}>
           {isReady ? (
             <ChatImageSource value={imageSource}>
-              <SelectionWhileKeyboardClosed>
-                <Thread
-                  ref={list}
-                  rows={rows}
-                  scroll={scroll}
-                  isLoadingLatest={isLoadingLatest}
-                  highlightedId={jump.highlightedId}
-                  actions={actions}
-                  isLoadingOlder={isLoadingOlder}
-                  onLoadOlder={loadOlder}
-                  footer={footer}
-                />
-              </SelectionWhileKeyboardClosed>
+              <CanResendContext value={canResend}>
+                <SelectionWhileKeyboardClosed>
+                  <Thread
+                    ref={list}
+                    rows={rows}
+                    scroll={scroll}
+                    isLoadingLatest={isLoadingLatest}
+                    highlightedId={jump.highlightedId}
+                    actions={actions}
+                    isLoadingOlder={isLoadingOlder}
+                    onLoadOlder={loadOlder}
+                    footer={footer}
+                  />
+                </SelectionWhileKeyboardClosed>
+              </CanResendContext>
             </ChatImageSource>
           ) : (
             <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />

@@ -7,6 +7,7 @@ import {
   isImageAttachment,
   isReferencedImage,
   logoKey,
+  wholeImages,
   withImageUsed,
 } from "./chatImages.ts";
 import { withRecentlyUsed } from "./recentBudget.ts";
@@ -63,4 +64,23 @@ test("a budget always keeps the entry just used and caps the entry count", () =>
     capped.kept.map((entry) => entry.id),
     ["e1", "e2"],
   );
+});
+
+test("fetches only the photos it has a reference for and keeps their order", async () => {
+  const inline = { mediaType: "image/png", dataBase64: "AAAA" };
+  const fetched = { mediaType: "image/png", dataBase64: "BBBB" };
+  const reference = { mediaType: "image/png", imageRef: { lineId: "u1", index: 1 } };
+  const asked: number[] = [];
+  const load = async ({ index }: { index: number }) => {
+    asked.push(index);
+    return fetched;
+  };
+  assert.deepEqual(await wholeImages([reference, inline], load), [fetched, inline]);
+  assert.deepEqual(asked, [1]);
+});
+
+test("gives no photos at all when one can't be fetched", async () => {
+  const reference = { mediaType: "image/png", imageRef: { lineId: "u1", index: 0 } };
+  await assert.rejects(wholeImages([reference], () => Promise.reject(new Error("offline"))));
+  await assert.rejects(wholeImages([{ mediaType: "image/png" }], () => Promise.reject(new Error("unused"))));
 });

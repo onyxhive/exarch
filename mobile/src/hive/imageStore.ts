@@ -80,10 +80,19 @@ function useStoredImage(client: HiveClient, key: string, load: () => Promise<Ima
   return image;
 }
 
+function fetchChatImage(client: HiveClient, chatId: string, { lineId, index }: ImageRef): Promise<ImageAttachment> {
+  return client.call<ImageAttachment>(CHAT_IMAGE_COMMAND, { chatId, lineId, index });
+}
+
 export function useChatImage(client: HiveClient, chatId: string, ref: ImageRef): ImageAttachment | null {
-  return useStoredImage(client, imageKey(chatId, ref), () =>
-    client.call<ImageAttachment>(CHAT_IMAGE_COMMAND, { chatId, lineId: ref.lineId, index: ref.index }),
-  );
+  return useStoredImage(client, imageKey(chatId, ref), () => fetchChatImage(client, chatId, ref));
+}
+
+export async function loadChatImage(client: HiveClient, chatId: string, ref: ImageRef): Promise<ImageAttachment> {
+  const cacheKey = cacheKeyOf(client);
+  const key = imageKey(chatId, ref);
+  const stored = readCached(storedKey(cacheKey, key), isImageAttachment);
+  return stored ?? loadOnce(cacheKey, key, () => fetchChatImage(client, chatId, ref));
 }
 
 export function useWorkspaceLogo(client: HiveClient, workspaceId: string, digest: string): ImageAttachment | null {

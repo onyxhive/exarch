@@ -22,6 +22,10 @@ export function SelectionWhileKeyboardClosed({ children }: { children: ReactNode
   return <SelectionContext value={!isKeyboardOpen && hasSettled}>{children}</SelectionContext>;
 }
 
+export function WithoutSelection({ children }: { children: ReactNode }) {
+  return <SelectionContext value={false}>{children}</SelectionContext>;
+}
+
 export function SelectableText(props: Omit<TextProps, "selectable">) {
   const isSelectable = useContext(SelectionContext);
   return <Text {...props} selectable={isSelectable} />;

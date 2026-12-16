@@ -1,4 +1,4 @@
-import type { Ref } from "react";
+import { use, type Ref } from "react";
 import {
   Pressable,
   type GestureResponderEvent,
@@ -8,6 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 import Animated, { interpolateColor, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { HoldContext } from "./HoldContext";
 import { timings } from "./motion";
 
 const PRESSED_SCALE = 0.97;
@@ -28,11 +29,13 @@ export function PressableScale({
   pressedColor = color,
   pressedScale = PRESSED_SCALE,
   style,
+  onLongPress,
   onPressIn,
   onPressOut,
   ...pressable
 }: PressableScaleProps) {
   const pressed = useSharedValue(0);
+  const holdAround = use(HoldContext);
 
   const response = useAnimatedStyle(() => ({
     backgroundColor: interpolateColor(pressed.get(), [0, 1], [color, pressedColor]),
@@ -54,6 +57,7 @@ export function PressableScale({
       accessibilityRole="button"
       {...pressable}
       style={[style, response]}
+      onLongPress={onLongPress ?? holdAround}
       onPressIn={pressIn}
       onPressOut={pressOut}
     />

@@ -44,6 +44,19 @@ export function isImageAttachment(value: unknown): value is ImageAttachment {
   return isRecord(value) && typeof value.mediaType === "string" && typeof value.dataBase64 === "string";
 }
 
+export function wholeImages(
+  images: readonly unknown[],
+  load: (ref: ImageRef) => Promise<ImageAttachment>,
+): Promise<ImageAttachment[]> {
+  return Promise.all(
+    images.map(async (image) => {
+      if (isReferencedImage(image)) return load(image.imageRef);
+      if (isImageAttachment(image)) return image;
+      throw new Error("This photo can't be read");
+    }),
+  );
+}
+
 export function isCachedImageList(value: unknown): value is CachedImage[] {
   if (!Array.isArray(value)) return false;
   return value.every((entry) => isRecord(entry) && typeof entry.key === "string" && typeof entry.bytes === "number");

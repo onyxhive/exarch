@@ -44,7 +44,7 @@ export function FadedScroller({ background, contentStyle, label, children }: Fad
         nestedScrollEnabled
         scrollEnabled={isOverflowing}
         showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="always"
         overScrollMode="never"
         bounces={false}
         contentContainerStyle={[{ minWidth: width }, contentStyle]}
