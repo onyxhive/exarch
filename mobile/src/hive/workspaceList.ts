@@ -5,16 +5,18 @@ import { AwakeContext } from "./AwakeContext";
 import { BoardShelf } from "./boardShelf";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, errorMessage, useHiveEvent, useHiveStatus, type HiveConnection } from "./connections";
-import { forgetMemoryWithHive, readCached, writeCached } from "./deviceCache";
+import { forgetMemoryWithHive, hiveCacheKey, readCached, writeCached } from "./deviceCache";
+import { savedHives } from "./savedHives";
 
 type ConnectionParts = Pick<HiveConnection, "client" | "connectionId">;
+type ListsByCacheKey = ReadonlyMap<string, Workspace[] | null>;
 
-const listsByCacheKey = new Map<string, Workspace[] | null>();
 const confirmedCacheKeys = new Set<string>();
 const listeners = new Set<() => void>();
+let listsByCacheKey: ListsByCacheKey = new Map();
 
 forgetMemoryWithHive((isForgotten) => {
-  [...listsByCacheKey.keys()].filter(isForgotten).forEach((key) => listsByCacheKey.delete(key));
+  listsByCacheKey = new Map([...listsByCacheKey].filter(([key]) => !isForgotten(key)));
   [...confirmedCacheKeys].filter(isForgotten).forEach((key) => confirmedCacheKeys.delete(key));
 });
 
@@ -31,11 +33,15 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-function knownWorkspaces(cacheKey: string): Workspace[] | null {
+function keepList(cacheKey: string, list: Workspace[] | null): void {
+  listsByCacheKey = new Map([...listsByCacheKey, [cacheKey, list]]);
+}
+
+export function knownWorkspaces(cacheKey: string): Workspace[] | null {
   const known = listsByCacheKey.get(cacheKey);
   if (known !== undefined) return known;
   const saved = readCached(workspacesKey(cacheKey), isWorkspaceList);
-  listsByCacheKey.set(cacheKey, saved);
+  keepList(cacheKey, saved);
   return saved;
 }
 
@@ -56,10 +62,19 @@ export async function loadWorkspaces(connection: ConnectionParts): Promise<Works
   if (known && isUnchanged) return known;
   confirmedCacheKeys.add(cacheKey);
   forgetRemovedBoards(connection, listed);
-  listsByCacheKey.set(cacheKey, listed);
+  keepList(cacheKey, listed);
   writeCached(workspacesKey(cacheKey), serialized);
   listeners.forEach((listener) => listener());
   return listed;
+}
+
+function savedWorkspaces(): ListsByCacheKey {
+  savedHives().forEach((hive) => knownWorkspaces(hiveCacheKey(hive)));
+  return listsByCacheKey;
+}
+
+export function useSavedWorkspaces(): ListsByCacheKey {
+  return useSyncExternalStore(subscribe, savedWorkspaces);
 }
 
 export function useWorkspaces(connectionId: string, client: HiveClient) {
