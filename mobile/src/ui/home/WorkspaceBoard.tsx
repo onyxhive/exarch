@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { AccessibilityInfo, LayoutAnimation, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
-import { useReducedMotion } from "react-native-reanimated";
 import { displayTitle } from "@desktop/tasks";
 import type { Chat, Project } from "@desktop/types";
 import { ACTIVE_SECTION_IDS, FINISHED_SECTION_IDS, sectionCount, type Scope, type SectionId } from "@/hive/board";
@@ -15,7 +14,7 @@ import { useChatDone } from "@/hive/useChatDone";
 import { isAnswered, useQuickAnswers } from "@/hive/useQuickAnswers";
 import { ActionSheet } from "@/ui/ActionSheet";
 import { useNow } from "@/ui/useNow";
-import { motion, space } from "@/ui/theme";
+import { space } from "@/ui/theme";
 import { AwakeContext } from "@/hive/AwakeContext";
 import { ChatRow, doneChangeOf } from "./ChatRow";
 import { FilterRow } from "./FilterRow";
@@ -29,6 +28,7 @@ import type { RequestActions } from "./requestActions";
 import { RequestStack } from "./RequestStack";
 import { SectionHeading, ShowAllRow, SkeletonRows, UnreachableRow } from "./SectionRows";
 import { useHomeView } from "./useHomeView";
+import { useMovingRows } from "./useMovingRows";
 
 interface WorkspaceBoardProps {
   connectionId: string;
@@ -47,10 +47,6 @@ interface RowMenu {
 
 const NEAR_END = 0.6;
 const FIXED_ROWS = { disabled: true };
-const ROWS_MOVING_UP = {
-  duration: motion.durations.reorder,
-  update: { type: LayoutAnimation.Types.easeInEaseOut },
-};
 
 const keyOf = (row: HomeRow) => row.key;
 
@@ -83,7 +79,7 @@ export function WorkspaceBoard({
   const list = useRef<FlashListRef<HomeRow>>(null);
   const offset = useRef(0);
   const offsets = useRef(new Map<SectionId | null, number>());
-  const isReduced = useReducedMotion();
+  const moveRows = useMovingRows(list);
   const isFocused = useIsFocused();
   const now = useNow();
   const { clearance, listPadding } = useDockLayout();
@@ -103,12 +99,6 @@ export function WorkspaceBoard({
   useEffect(() => {
     if (unreadKey) openUnread();
   }, [unreadKey]);
-
-  const moveRows = useCallback(() => {
-    if (isReduced) return;
-    list.current?.prepareForLayoutAnimationRender();
-    LayoutAnimation.configureNext(ROWS_MOVING_UP);
-  }, [isReduced]);
 
   const warm = useReadyChats({ client, rows, isWatching: isFocused });
   const open = useCallback((chat: Chat) => openChat(hiveId, chat), [hiveId]);
