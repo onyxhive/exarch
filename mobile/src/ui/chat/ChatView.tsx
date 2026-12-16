@@ -12,6 +12,7 @@ import { useMessageJump } from "@/hive/messageJumpHooks";
 import { pendingRequestIn } from "@/hive/pendingRequests";
 import { useWorkspaces } from "@/hive/workspaceList";
 import { useChatAgents } from "@/hive/useChatAgents";
+import { useChatSeen } from "@/hive/useChatSeen";
 import { QuietMark } from "../ExarchMark";
 import { ScreenHeader } from "../ScreenHeader";
 import { SlideArea } from "../SlideArea";
@@ -70,6 +71,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const { chatId, lineId } = useLocalSearchParams<{ chatId: string; lineId?: string }>();
   const connection = useHiveStatus(client);
   const { chat, updateChat } = useChat(client, chatId);
+  useChatSeen(client, chatId, chat);
   const {
     feed,
     error,
