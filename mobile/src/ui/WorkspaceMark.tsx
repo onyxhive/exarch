@@ -1,4 +1,4 @@
-import { memo, useContext, useMemo } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { Image, StyleSheet, Text, View, type ImageStyle } from "react-native";
 import { imageSourceOf } from "@desktop/imageAttachments";
 import type { ImageAttachment, Workspace } from "@desktop/types";
@@ -19,6 +19,11 @@ const LETTER_RATIO = 0.5;
 interface WorkspaceMarkProps {
   workspace: Pick<Workspace, "id" | "name" | "logo">;
   size?: keyof typeof MARK_SIZE;
+}
+
+interface LoadedLogo {
+  readonly digest: string;
+  readonly image: ImageAttachment;
 }
 
 interface FetchedLogoProps {
@@ -45,7 +50,10 @@ function LetterTile({ letter, frame }: { letter: string; frame: ImageStyle }) {
 
 function FetchedLogo({ client, workspaceId, logo, frame, letter }: FetchedLogoProps) {
   const loaded = useWorkspaceLogo(client, workspaceId, logo.logoDigest);
-  return loaded ? <LogoImage logo={loaded} frame={frame} /> : <LetterTile letter={letter} frame={frame} />;
+  const [last, setLast] = useState<LoadedLogo | null>(null);
+  if (loaded && last?.digest !== logo.logoDigest) setLast({ digest: logo.logoDigest, image: loaded });
+  const shown = loaded ?? last?.image;
+  return shown ? <LogoImage logo={shown} frame={frame} /> : <LetterTile letter={letter} frame={frame} />;
 }
 
 export const WorkspaceMark = memo(function WorkspaceMark({ workspace, size = "small" }: WorkspaceMarkProps) {

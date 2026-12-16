@@ -1,11 +1,9 @@
-import type { Ref } from "react";
-import { StyleSheet, View, type HostInstance } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { Icon, type IconName } from "@/ui/Icon";
 import { PressableScale } from "@/ui/PressableScale";
 import { colors, radii, shadows, sizes, TOUCH_TARGET } from "@/ui/theme";
 
-export interface GroupButton {
-  readonly ref?: Ref<HostInstance>;
+interface GroupButton {
   readonly icon: IconName;
   readonly label: string;
   readonly onPress: () => void;
@@ -16,10 +14,9 @@ const HIT_SLOP = { top: 4, bottom: 4 };
 export function ButtonGroup({ buttons }: { buttons: readonly GroupButton[] }) {
   return (
     <View style={styles.group}>
-      {buttons.map(({ ref, icon, label, onPress }) => (
+      {buttons.map(({ icon, label, onPress }) => (
         <PressableScale
           key={label}
-          ref={ref}
           style={styles.button}
           color={colors.raised}
           pressedColor={colors.raisedPressed}
