@@ -4,8 +4,9 @@ import type { ChatOptions } from "../../../../src/api.ts";
 import { setupLabel, setupRows, type SetupLists } from "./agentSetup.ts";
 import { EndGrowth, type RowPlaces } from "./endGrowth.ts";
 import { parseInline } from "./markdown/inline.ts";
+import { messagePieces, shownMessage } from "./messageCut.ts";
 import { columnWidths, MAX_CELL_WIDTH, spreadOver } from "./tableWidths.ts";
-import { userParts } from "./userParts.ts";
+import { userParts, type UserPart } from "./userParts.ts";
 
 const OPTIONS: ChatOptions = {
   command: "claude",
@@ -69,6 +70,66 @@ test("markdown signs and an unfinished fence in a message stay as typed", () => 
   const parts = userParts("# not a title\n```ts\nstill open");
   assert.equal(parts.length, 1);
   assert.equal(parts[0].kind, "text");
+});
+
+function textIn(parts: readonly UserPart[]): string {
+  return parts.map((part) => (part.kind === "code" ? part.source : part.nodes.map((node) => node.text).join(""))).join("\n");
+}
+
+function numbered(count: number): string {
+  return Array.from({ length: count }, (_, index) => `line ${index + 1}`).join("\n");
+}
+
+test("a message of a normal size is shown as it is", () => {
+  const parts = userParts(numbered(16));
+  assert.deepEqual(shownMessage(parts), { parts, isCut: false });
+  assert.equal(shownMessage(userParts("word ".repeat(100))).isCut, false);
+});
+
+test("a long message shows its first lines", () => {
+  const { parts, isCut } = shownMessage(userParts(numbered(17)));
+  assert.equal(isCut, true);
+  assert.equal(textIn(parts), `${numbered(12)}…`);
+});
+
+test("a long paragraph is cut after a whole word", () => {
+  const { parts, isCut } = shownMessage(userParts("wonder ".repeat(4000)));
+  assert.equal(isCut, true);
+  assert.match(textIn(parts), /^(wonder )+wonder…$/);
+  assert.ok(textIn(parts).length <= 12 * 32 + 1);
+});
+
+test("a long text without spaces is cut without splitting an emoji", () => {
+  const { parts } = shownMessage(userParts(`a${"😀".repeat(2000)}`));
+  assert.match(textIn(parts), /^a(😀)+…$/u);
+});
+
+test("a cut inside inline code keeps its looks", () => {
+  const { parts } = shownMessage(userParts(`Run \`${"npm test ".repeat(200)}\` now`));
+  assert.equal(parts.length, 1);
+  assert.deepEqual(parts[0].kind === "text" && parts[0].nodes.map((node) => node.kind), ["text", "code", "text"]);
+  assert.ok(!textIn(parts).includes("`"));
+});
+
+test("a code block in a long message is shown as a block or left out, never opened halfway", () => {
+  const code = `\`\`\`ts\n${numbered(40)}\n\`\`\``;
+  const short = shownMessage(userParts(`Why?\n${code}\nPlease fix`));
+  assert.equal(short.isCut, false);
+  const early = shownMessage(userParts(`Why?\n${code}\n${numbered(30)}`));
+  assert.deepEqual(early.parts.map((part) => part.kind), ["text", "code", "text"]);
+  assert.equal(early.isCut, true);
+  const late = shownMessage(userParts(`${numbered(30)}\n${code}`));
+  assert.deepEqual(late.parts.map((part) => part.kind), ["text"]);
+  assert.ok(!textIn(late.parts).includes("`"));
+});
+
+test("the whole message comes in small pieces that lose nothing", () => {
+  const text = `${numbered(100)}\n\n${"wonder ".repeat(2000)}end\n\`\`\`\n${numbered(5)}\n\`\`\`\n${"x".repeat(5000)}`;
+  const pieces = messagePieces(userParts(text));
+  const bare = (value: string) => value.replace(/[\s`]/g, "");
+  assert.equal(bare(textIn(pieces)), bare(text));
+  assert.ok(pieces.length > 10);
+  assert.ok(pieces.every((piece) => textIn([piece]).length <= 30 * 32));
 });
 
 test("every agent choice has a row and one picked value", () => {

@@ -58,6 +58,7 @@ export default function RootLayout() {
             <Stack.Screen name="[hiveId]/agents/[chatId]/[agentId]" options={OWN_HEADER} />
             <Stack.Screen name="viewer/code" options={OWN_HEADER} />
             <Stack.Screen name="viewer/photo" options={OWN_HEADER} />
+            <Stack.Screen name="viewer/message" options={OWN_HEADER} />
             <Stack.Screen name="open" options={CHAT_LINK} />
             <Stack.Screen name="[hiveId]/new" options={OVER_HOME} />
             <Stack.Screen name="hive-form" options={{ presentation: "modal" }} />

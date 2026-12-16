@@ -9,14 +9,13 @@ import type { HiveClient } from "@/hive/client";
 import { useChatImage } from "@/hive/imageStore";
 import { Icon } from "../Icon";
 import { PressableScale } from "../PressableScale";
-import { colors, radii, shadows, sizes, space, type } from "../theme";
-import { chatType, tones } from "./chatTheme";
-import { CodeBlock } from "./CodeBlock";
-import { InlineText } from "./InlineText";
-import { SelectableText } from "./SelectableText";
+import { colors, radii, shadows, sizes, space, TOUCH_TARGET, type } from "../theme";
+import { tones } from "./chatTheme";
+import { shownMessage } from "./messageCut";
 import type { SendState } from "./threadRows";
 import { userParts } from "./userParts";
-import { openPhoto } from "./viewerShelf";
+import { UserPartView } from "./UserPartView";
+import { openMessage, openPhoto } from "./viewerShelf";
 
 interface ImageSource {
   readonly client: HiveClient;
@@ -84,7 +83,7 @@ function NotSent({ onRetry, onDiscard }: Pick<UserBubbleProps, "onRetry" | "onDi
 }
 
 export function UserBubble({ text, images, sendState, onRetry, onDiscard }: UserBubbleProps) {
-  const parts = userParts(text);
+  const { parts, isCut } = shownMessage(userParts(text));
   return (
     <View style={styles.turn}>
       <View style={[styles.bubble, sendState === "sending" && styles.sending]}>
@@ -101,16 +100,19 @@ export function UserBubble({ text, images, sendState, onRetry, onDiscard }: User
             ))}
           </ScrollView>
         )}
-        {parts.map((part, index) =>
-          part.kind === "code" ? (
-            <View key={index} style={styles.code}>
-              <CodeBlock language={part.language} source={part.source} lineCount={part.lineCount} />
-            </View>
-          ) : (
-            <SelectableText key={index} style={chatType.bubble}>
-              <InlineText nodes={part.nodes} fontSize={chatType.bubble.fontSize} codeBackground={colors.inlineCode} />
-            </SelectableText>
-          ),
+        {parts.map((part, index) => (
+          <View key={index} style={part.kind === "code" && styles.code}>
+            <UserPartView part={part} />
+          </View>
+        ))}
+        {isCut && (
+          <PressableScale
+            style={styles.showAll}
+            onPress={() => openMessage(text)}
+            accessibilityLabel="Show all of this message"
+          >
+            <Text style={styles.textButtonLabel}>Show all</Text>
+          </PressableScale>
         )}
       </View>
       {sendState === "failed" && <NotSent onRetry={onRetry} onDiscard={onDiscard} />}
@@ -135,6 +137,15 @@ const styles = StyleSheet.create({
   photos: { gap: space.sm },
   photo: { width: PHOTO_SIDE, height: PHOTO_SIDE, borderRadius: radii.control, backgroundColor: colors.well },
   code: { marginTop: space.gutter, marginHorizontal: -7, marginBottom: 2 },
+  showAll: {
+    alignSelf: "flex-start",
+    minHeight: TOUCH_TARGET,
+    justifyContent: "center",
+    marginLeft: -space.md,
+    marginBottom: -space.sm,
+    paddingHorizontal: space.md,
+    borderRadius: radii.control,
+  },
   notSent: { flexDirection: "row", alignItems: "center", gap: space.xs },
   notSentText: { ...type.label, color: tones.problemText, paddingRight: space.xs },
   textButton: {

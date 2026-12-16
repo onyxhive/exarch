@@ -1,7 +1,9 @@
 import type { Inline } from "./markdown/inline.ts";
 
+export type MessageNode = Extract<Inline, { kind: "text" | "code" }>;
+
 export type UserPart =
-  | { readonly kind: "text"; readonly nodes: readonly Inline[] }
+  | { readonly kind: "text"; readonly nodes: readonly MessageNode[] }
   | { readonly kind: "code"; readonly language: string; readonly source: string; readonly lineCount: number };
 
 const FENCED = /^ {0,3}```([^\n]*)\n([\s\S]*?)\n? {0,3}```[ \t]*$/m;
@@ -15,7 +17,7 @@ function textPart(text: string): UserPart[] {
   const nodes = trimmed
     .split(INLINE_CODE)
     .filter((piece) => piece !== "")
-    .map((piece): Inline =>
+    .map((piece): MessageNode =>
       INLINE_CODE.test(piece) ? { kind: "code", text: piece.slice(1, -1) } : { kind: "text", text: piece },
     );
   return [{ kind: "text", nodes }];
