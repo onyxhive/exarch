@@ -1,11 +1,12 @@
 import { useRef } from "react";
 import { Keyboard, type GestureResponderEvent, type ViewProps } from "react-native";
+import { KeyboardController } from "react-native-keyboard-controller";
 
 const TAP_SLOP = 10;
 
 type TapResponder = Pick<ViewProps, "onStartShouldSetResponder" | "onResponderGrant" | "onResponderRelease">;
 
-export function useTapToCloseKeyboard(isKeyboardOpen: boolean): TapResponder {
+export function useTapToCloseKeyboard(): TapResponder {
   const start = useRef({ x: 0, y: 0 });
 
   function remember({ nativeEvent }: GestureResponderEvent) {
@@ -18,7 +19,7 @@ export function useTapToCloseKeyboard(isKeyboardOpen: boolean): TapResponder {
   }
 
   return {
-    onStartShouldSetResponder: () => isKeyboardOpen,
+    onStartShouldSetResponder: () => KeyboardController.isVisible(),
     onResponderGrant: remember,
     onResponderRelease: closeAfterTap,
   };

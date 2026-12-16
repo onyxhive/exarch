@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { useKeyboardState } from "react-native-keyboard-controller";
 import { isTurnActiveStatus } from "@desktop/status";
 import { displayTitle } from "@desktop/tasks";
 import type { FeedItem } from "@desktop/types";
@@ -20,7 +19,7 @@ import { ChatMenu } from "./ChatMenu";
 import { chatSubtitle } from "./chatStatus";
 import { crewOf, waitingLabel } from "./crew";
 import { useDockMotion } from "./dockMotion";
-import { KeyboardOpenContext } from "./SelectableText";
+import { SelectionWhileKeyboardClosed } from "./SelectableText";
 import { Thread, useThreadList } from "./Thread";
 import { rowIndexOf, ThreadRows } from "./threadRows";
 import type { RowActions } from "./ThreadRowView";
@@ -87,8 +86,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const list = useThreadList();
   const scroll = useThreadScroll(motion, list);
   const { toLatest, toLatestAsKeyboardLeaves, leaveLatest } = scroll;
-  const isKeyboardOpen = useKeyboardState(({ isVisible }) => isVisible);
-  const tapToCloseKeyboard = useTapToCloseKeyboard(isKeyboardOpen);
+  const tapToCloseKeyboard = useTapToCloseKeyboard();
 
   const isOnline = connection === "online";
   const isRunning = chat?.state === "running";
@@ -177,7 +175,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
         <View style={styles.thread} {...tapToCloseKeyboard}>
           {isReady ? (
             <ChatImageSource value={imageSource}>
-              <KeyboardOpenContext value={isKeyboardOpen}>
+              <SelectionWhileKeyboardClosed>
                 <Thread
                   ref={list}
                   rows={rows}
@@ -189,7 +187,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
                   onLoadOlder={loadOlder}
                   footer={footer}
                 />
-              </KeyboardOpenContext>
+              </SelectionWhileKeyboardClosed>
             </ChatImageSource>
           ) : (
             <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
