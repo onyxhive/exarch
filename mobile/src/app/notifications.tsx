@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { use, useEffect, useRef, useState } from "react";
+import { AppState, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useIsFocused } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -33,6 +33,7 @@ function offlineLine(machines: readonly SavedHive[]): string | undefined {
 
 function Notifications() {
   const insets = useSafeAreaInsets();
+  const isAwake = use(AwakeContext);
   const hives = useSavedHives();
   const offline = useOfflineMachines();
   const { notices, isLoading, markAllSeen } = useNotices();
@@ -48,6 +49,12 @@ function Notifications() {
   const isUnreachable = offline.length === hives.length;
 
   useEffect(() => markAllSeen, [markAllSeen]);
+
+  useEffect(() => {
+    if (!isAwake) return;
+    const subscription = AppState.addEventListener("change", (state) => state === "background" && markAllSeen());
+    return () => subscription.remove();
+  }, [isAwake, markAllSeen]);
 
   function clear() {
     release();
