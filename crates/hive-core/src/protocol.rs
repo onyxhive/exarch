@@ -388,6 +388,8 @@ struct UserLine {
     is_meta: bool,
     #[serde(default, rename = "isSidechain")]
     is_sidechain: bool,
+    #[serde(default, rename = "isCompactSummary")]
+    is_compact_summary: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -845,7 +847,8 @@ impl StreamParser {
         let shows_text = self.source == Source::Transcript
             && user.parent_tool_use_id.is_none()
             && !user.is_meta
-            && !user.is_sidechain;
+            && !user.is_sidechain
+            && !user.is_compact_summary;
         match user.message.content {
             UserContent::Text(text) if shows_text => vec![AgentEvent::UserText { text, images: Vec::new() }],
             UserContent::Text(_) => Vec::new(),
@@ -1614,6 +1617,18 @@ mod tests {
         let wire = json!({"kind": "questionAnswered", "requestId": "r2", "answers": {"Color?": "Blue"}});
         assert_eq!(serde_json::to_value(answered).unwrap(), wire);
         assert_eq!(serde_json::to_value(AgentEvent::Interrupted).unwrap(), json!({"kind": "interrupted"}));
+    }
+
+    #[test]
+    fn hides_the_summary_a_session_writes_for_itself_when_it_compacts() {
+        let summary = r#"{"type":"user","uuid":"u1","isCompactSummary":true,"isVisibleInTranscriptOnly":true,"message":{"role":"user","content":"Summary of the earlier work."}}"#;
+        let typed = r#"{"type":"user","uuid":"u2","message":{"role":"user","content":"Summary of the earlier work."}}"#;
+        let mut transcript = StreamParser::new(Source::Transcript);
+        assert!(transcript.parse_line(summary).is_empty());
+        assert_eq!(
+            transcript.parse_line(typed),
+            vec![AgentEvent::UserText { text: "Summary of the earlier work.".into(), images: Vec::new() }]
+        );
     }
 
     #[test]
