@@ -1,4 +1,5 @@
 import type { AgentEvent, ToolSummary } from "./agentEvents";
+import { isCompactSummary } from "./compactSummary";
 import { itemIdFor, newItemId } from "./feedItemIds";
 import type { LineEvent } from "./loadedHistory";
 import { clockTime } from "./tasks";
@@ -288,6 +289,7 @@ function endTurn(feed: ChatFeed, event: Extract<LineEvent, { kind: "turnEnded" }
 export function reduceFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
   switch (event.kind) {
     case "userText":
+      if (isCompactSummary(event.text)) return feed;
       return withItems(feed, [
         ...feed.items,
         { id: idOf(feed, event), kind: "user", text: event.text, time: "", images: event.images },
@@ -360,7 +362,7 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
 }
 
 export function reduceLiveFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
-  if (event.kind === "userText") {
+  if (event.kind === "userText" && !isCompactSummary(event.text)) {
     const { text, images = [] } = event;
     return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), images });
   }
