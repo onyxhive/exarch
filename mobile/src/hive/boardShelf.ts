@@ -5,7 +5,7 @@ import { cacheKeyOf, type HiveConnection } from "./connections";
 import { forgetCached, forgetMemoryWithHive, readCached, writeCached } from "./deviceCache";
 import { RecentMap } from "./recentMap";
 
-const KEPT_BOARDS = { maxEntries: 12, maxBytes: Infinity };
+const KEPT_BOARDS = { maxEntries: 20, maxBytes: Infinity };
 const snapshots = new RecentMap<BoardSnapshot>(KEPT_BOARDS);
 const freshBoards = new Set<string>();
 const heldBoards = new Map<string, number>();
