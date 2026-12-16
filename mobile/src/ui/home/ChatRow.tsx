@@ -33,6 +33,8 @@ interface ChatRowContentProps {
   chat: Chat;
   note: string;
   now: number;
+  tone?: "new" | "earlier";
+  tellsStatus?: boolean;
   onTouch?: (chat: Chat) => void;
   onOpen: (chat: Chat) => void;
   change?: DoneChange;
@@ -64,10 +66,23 @@ function noteOf(chat: Chat, project: string): string {
   return [project, branch].filter(Boolean).join(" · ");
 }
 
-export function ChatRowContent({ chat, note, now, onTouch, onOpen, change, onChange, onMenu }: ChatRowContentProps) {
+export function ChatRowContent({
+  chat,
+  note,
+  now,
+  tone,
+  tellsStatus = false,
+  onTouch,
+  onOpen,
+  change,
+  onChange,
+  onMenu,
+}: ChatRowContentProps) {
   const title = displayTitle(chat.title);
-  const isQuiet = chat.state === "done";
-  const needsYou = chat.state === "review";
+  const isQuiet = tone === "earlier" || chat.state === "done";
+  const needsYou = tone === "new" || chat.state === "review";
+  const status = SPOKEN_STATUS[chat.state];
+  const shownNote = tellsStatus ? [status, note].filter(Boolean).join(" · ") : note;
 
   function openMenu() {
     longPressHaptic();
@@ -87,13 +102,15 @@ export function ChatRowContent({ chat, note, now, onTouch, onOpen, change, onCha
       onPressIn={() => onTouch?.(chat)}
       onPress={() => onOpen(chat)}
       onLongPress={onMenu && openMenu}
-      accessibilityLabel={[title, SPOKEN_STATUS[chat.state], note, spokenTime(chat.updatedAt, now)]
+      accessibilityLabel={[tone === "new" && "New", title, status, note, spokenTime(chat.updatedAt, now)]
         .filter(Boolean)
         .join(", ")}
       accessibilityActions={change && [{ name: CHANGE_ACTION, label: change.label }]}
       onAccessibilityAction={runAction}
     >
-      <RowGlyph status={chat.state} />
+      <View style={tone === "earlier" && styles.earlierGlyph}>
+        <RowGlyph status={chat.state} />
+      </View>
       <View style={styles.text}>
         <View style={styles.firstLine}>
           <Text
@@ -109,9 +126,9 @@ export function ChatRowContent({ chat, note, now, onTouch, onOpen, change, onCha
           </Text>
           <Text style={[styles.time, isQuiet && styles.quiet]}>{rowTime(chat.updatedAt, now)}</Text>
         </View>
-        {note ? (
+        {shownNote ? (
           <Text style={[styles.note, isQuiet && styles.quiet]} numberOfLines={1}>
-            {note}
+            {shownNote}
           </Text>
         ) : null}
       </View>
@@ -163,6 +180,7 @@ const styles = StyleSheet.create({
     paddingVertical: space.gutter,
     paddingHorizontal: space.page,
   },
+  earlierGlyph: { opacity: 0.6 },
   text: { flex: 1, minHeight: GLYPH_COLUMN, justifyContent: "center" },
   firstLine: { flexDirection: "row", alignItems: "baseline", gap: space.md },
   title: { flex: 1, ...type.rowTitle, color: colors.text, fontWeight: "500" },

@@ -49,6 +49,7 @@ export default function RootLayout() {
             }}
           >
             <Stack.Screen name="index" options={OWN_HEADER} />
+            <Stack.Screen name="notifications" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/search" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/index" options={OWN_HEADER} />
             <Stack.Screen name="[hiveId]/workspaces/[workspaceId]/index" options={OWN_HEADER} />
