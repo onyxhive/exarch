@@ -160,7 +160,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     let isCurrent = true;
     liveBatch.discard();
     liveDuringLoad.begin();
-    olderPages.reset(null);
+    olderPages.pause();
     setIsLoadingOlder(false);
     setIsLoadingLatest(true);
     const settleLoad = (base: (current: ChatFeed) => ChatFeed) => {
@@ -186,6 +186,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       },
       (failure) => {
         if (!isCurrent) return;
+        olderPages.resume();
         settleLoad((current) => current);
         setError(errorMessage(failure));
       },

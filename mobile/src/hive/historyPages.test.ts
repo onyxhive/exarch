@@ -78,3 +78,16 @@ test("ignores a page that was in flight when the newest page reloaded", () => {
   pages.settle(fresh, "12");
   assert.equal(pages.nextRequest()?.before, "12");
 });
+
+test("still knows about older messages while the newest page reloads", () => {
+  const pages = new OlderPages();
+  pages.reset("40");
+  const stale = requested(pages);
+  pages.pause();
+  assert.equal(pages.hasOlder(), true);
+  assert.equal(pages.isCurrent(stale), false);
+  assert.equal(pages.nextRequest(), null);
+
+  pages.resume();
+  assert.equal(pages.nextRequest()?.before, "40");
+});

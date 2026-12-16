@@ -32,10 +32,21 @@ export function withOlderItems(feed: ChatFeed, olderItems: readonly FeedItem[]):
 export class OlderPages {
   private before: string | null = null;
   private inFlight: symbol | null = null;
+  private isPaused = false;
 
   reset(before: string | null): void {
     this.before = before;
     this.inFlight = null;
+    this.isPaused = false;
+  }
+
+  pause(): void {
+    this.inFlight = null;
+    this.isPaused = true;
+  }
+
+  resume(): void {
+    this.isPaused = false;
   }
 
   hasOlder(): boolean {
@@ -43,7 +54,7 @@ export class OlderPages {
   }
 
   nextRequest(): OlderPageRequest | null {
-    if (this.before === null || this.inFlight !== null) return null;
+    if (this.isPaused || this.before === null || this.inFlight !== null) return null;
     return { before: this.before, token: Symbol(this.before) };
   }
 
