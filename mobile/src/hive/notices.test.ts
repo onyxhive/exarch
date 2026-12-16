@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Chat, TaskStatus, Workspace } from "@desktop/types";
 import {
+  hasNewAcross,
   hasUnnamedChats,
   hasUnseen,
   isMachineNotices,
   MAX_NOTICES,
   NEVER_LOADED,
   noticesAcross,
-  withAllSeen,
   withChatChanged,
   withChatShown,
   withForgottenMoments,
+  withListedSeen,
   withNoticeSeen,
   withRefreshedChats,
   type MachineNotices,
@@ -76,7 +77,8 @@ test("a chat that was created but never ran is not a finished one", () => {
 });
 
 test("a new title does not make a seen notice new again", () => {
-  const seen = withAllSeen(withChatChanged(loaded(), chat("a", "review", 5)));
+  const finished = chat("a", "review", 5);
+  const seen = withListedSeen(withChatChanged(loaded(), finished), [finished]);
   assert.equal(hasUnseen(withChatChanged(seen, { ...chat("a", "review", 5), title: "Renamed" })), false);
 });
 
@@ -94,11 +96,71 @@ test("a chat shown on screen before the list knows about it arrives as seen", ()
   assert.equal(withChatShown(shown, chat("a", "running", 9)), shown);
 });
 
-test("seeing all uses the machine's own times and forgets the single chats", () => {
+test("seeing every notice uses the machine's own times and forgets the single chats", () => {
   const notices = [chat("a", "review", 5), chat("b", "review", 6)].reduce(withChatChanged, loaded());
-  const seen = withAllSeen(withNoticeSeen(notices, "a"));
+  const seen = withListedSeen(withNoticeSeen(notices, "a"), notices.chats);
   assert.deepEqual([seen.seenUntil, seen.seenChats], [6, {}]);
-  assert.equal(withAllSeen(seen), seen);
+  assert.equal(withListedSeen(seen, seen.chats), seen);
+});
+
+test("a notice that arrived while the list was held stays new, and the listed ones become seen", () => {
+  const listed = [chat("a", "review", 5), chat("b", "review", 6)].reduce(withChatChanged, loaded());
+  const seen = withListedSeen(withChatChanged(listed, chat("hidden", "failed", 7)), listed.chats);
+  assert.deepEqual(newIdsIn(seen), ["hidden"]);
+  assert.deepEqual(seen.seenChats, { a: 5, b: 6 });
+  assert.deepEqual(newIdsIn(withListedSeen(seen, seen.chats)), []);
+});
+
+test("a listed chat that moved on while the list was held stays new", () => {
+  const listed = withChatChanged(loaded(), chat("a", "review", 5));
+  const seen = withListedSeen(withChatChanged(listed, chat("a", "question", 8)), listed.chats);
+  assert.deepEqual(newIdsIn(seen), ["a"]);
+});
+
+test("a listed chat that left meanwhile never moves the seen moment back", () => {
+  const first = loaded(chat("old", "review", 4));
+  const listed = [chat("a", "review", 5), chat("b", "review", 9)].reduce(withChatChanged, first);
+  const left = ["a", "b"].reduce((current, id) => withChatChanged(current, chat(id, "done", 10)), listed);
+  const seen = withListedSeen({ ...left, seenUntil: 6 }, listed.chats);
+  assert.deepEqual([seen.seenUntil, seen.seenChats], [6, {}]);
+});
+
+test("seeing a list before the machine answered leaves the first load to set the seen moment", () => {
+  const live = withChatChanged(NEVER_LOADED, chat("live", "review", 3));
+  assert.equal(withListedSeen(live, live.chats), live);
+});
+
+test("a hidden notice on one machine keeps the dot lit while the other machine is seen", () => {
+  const mac = withChatChanged(loaded(), chat("a", "review", 500));
+  const server = withChatChanged(loaded(), chat("b", "review", 5));
+  const seenMac = { hiveId: "h1", name: "Mac", workspaces: null, notices: withListedSeen(mac, mac.chats) };
+  const changedServer = withChatChanged(server, chat("hidden", "question", 6));
+  const seenServer = { ...seenMac, hiveId: "h2", notices: withListedSeen(changedServer, server.chats) };
+  assert.equal(hasNewAcross([seenMac]), false);
+  assert.equal(hasNewAcross([seenMac, seenServer]), true);
+  assert.deepEqual(newIdsIn(seenServer.notices), ["hidden"]);
+});
+
+test("notices past the limit light the dot only once there is room to list them", () => {
+  const unseen = (from: number) => {
+    const chats = Array.from({ length: 60 }, (_, index) => chat(`c${index}`, "review", from + index));
+    return chats.reduce(withChatChanged, loaded());
+  };
+  const machines = [unseen(1), unseen(1000)].map((notices, index) => {
+    return { hiveId: `h${index}`, name: "", workspaces: null, notices };
+  });
+  const listed = noticesAcross(machines);
+  const [older, newer] = machines.map((machine) => {
+    const chats = listed.filter(({ hiveId }) => hiveId === machine.hiveId).map((notice) => notice.chat);
+    return { ...machine, notices: withListedSeen(machine.notices, chats) };
+  });
+  assert.equal(listed.length, MAX_NOTICES);
+  assert.equal(hasUnseen(older.notices), true);
+  assert.equal(hasNewAcross([older, newer]), false);
+  const cleared = { ...newer, notices: withChatChanged(newer.notices, chat("c0", "done", 2000)) };
+  assert.equal(hasNewAcross([older, cleared]), true);
+  const arrived = { ...newer, notices: withChatChanged(newer.notices, chat("hidden", "review", 2000)) };
+  assert.equal(hasNewAcross([older, arrived]), true);
 });
 
 test("seen moments of chats that left the list are forgotten", () => {

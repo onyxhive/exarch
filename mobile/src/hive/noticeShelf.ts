@@ -2,13 +2,14 @@ import type { Chat } from "@desktop/types";
 import { isGuessedChat } from "./chatStateChange";
 import { forgetMemoryWithHive, hiveCacheKey, readCached, writeCached } from "./deviceCache";
 import {
-  hasUnseen,
+  hasNewAcross,
   isMachineNotices,
   NEVER_LOADED,
-  withAllSeen,
   withChatShown,
+  withListedSeen,
   withNoticeSeen,
   type MachineNotices,
+  type Notice,
 } from "./notices";
 import { savedHives } from "./savedHives";
 
@@ -71,11 +72,21 @@ export function isAwaitingFirstNotices(): boolean {
 }
 
 export function hasNewNotices(): boolean {
-  return savedHives().some((hive) => hasUnseen(notices(hiveCacheKey(hive))));
+  return hasNewAcross(
+    savedHives().map((hive) => ({
+      hiveId: hive.id,
+      name: hive.name,
+      notices: notices(hiveCacheKey(hive)),
+      workspaces: null,
+    })),
+  );
 }
 
-export function markAllSeen(): void {
-  savedHives().forEach((hive) => changeNotices(hiveCacheKey(hive), withAllSeen));
+export function markListedSeen(listed: readonly Notice[]): void {
+  savedHives().forEach((hive) => {
+    const chats = listed.filter(({ hiveId }) => hiveId === hive.id).map(({ chat }) => chat);
+    changeNotices(hiveCacheKey(hive), (current) => withListedSeen(current, chats));
+  });
 }
 
 export function markNoticeSeen(hiveId: string, chatId: string): void {

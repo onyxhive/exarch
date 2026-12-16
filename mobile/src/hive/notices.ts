@@ -125,9 +125,13 @@ export function withNoticeSeen(notices: MachineNotices, chatId: string): Machine
   return chat ? withChatShown(notices, chat) : notices;
 }
 
-export function withAllSeen(notices: MachineNotices): MachineNotices {
-  if (!hasUnseen(notices)) return notices;
-  return withForgottenMoments({ ...notices, seenUntil: newestMoment(notices.chats) });
+export function withListedSeen(notices: MachineNotices, listedChats: readonly Chat[]): MachineNotices {
+  const { seenUntil } = notices;
+  if (seenUntil === null) return notices;
+  const seen = listedChats.reduce(withChatShown, notices);
+  if (seen === notices) return notices;
+  if (hasUnseen(seen)) return withForgottenMoments(seen);
+  return withForgottenMoments({ ...seen, seenUntil: Math.max(seenUntil, newestMoment(seen.chats)) });
 }
 
 export function hasUnnamedChats(notices: MachineNotices, workspaces: readonly Workspace[] | null): boolean {
@@ -162,4 +166,8 @@ export function noticesAcross(machines: readonly NoticeMachine[]): Notice[] {
     .flatMap(noticesOn)
     .sort((first, second) => second.happenedAt - first.happenedAt)
     .slice(0, MAX_NOTICES);
+}
+
+export function hasNewAcross(machines: readonly NoticeMachine[]): boolean {
+  return machines.some(({ notices }) => hasUnseen(notices)) && noticesAcross(machines).some(({ isNew }) => isNew);
 }

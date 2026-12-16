@@ -24,6 +24,10 @@ export function noticeRows(notices: readonly Notice[], newKeys: ReadonlySet<stri
   return [NEW_HEADING, ...arrived, ...rest];
 }
 
+export function noticesIn(rows: readonly NoticeListRow[]): Notice[] {
+  return rows.flatMap((row) => (row.kind === "notice" ? [row.notice] : []));
+}
+
 export function placeOfNotice(
   { workspaceName, machineName }: Pick<Notice, "workspaceName" | "machineName">,
   hasSeveralMachines: boolean,

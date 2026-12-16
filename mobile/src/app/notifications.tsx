@@ -13,7 +13,7 @@ import { FIXED_ROWS } from "@/ui/home/layout";
 import { SectionHeading, SkeletonRows } from "@/ui/home/SectionRows";
 import { useMovingRows } from "@/ui/home/useMovingRows";
 import { NoticeRow } from "@/ui/notices/NoticeRow";
-import { noticeRows, placeOfNotice, withNewKeys, type NoticeListRow } from "@/ui/notices/noticeRows";
+import { noticeRows, noticesIn, placeOfNotice, withNewKeys, type NoticeListRow } from "@/ui/notices/noticeRows";
 import { useHeldRows } from "@/ui/notices/useHeldRows";
 import { ScreenHeader } from "@/ui/ScreenHeader";
 import { space } from "@/ui/theme";
@@ -36,7 +36,7 @@ function Notifications() {
   const isAwake = use(AwakeContext);
   const hives = useSavedHives();
   const offline = useOfflineMachines();
-  const { notices, isLoading, markAllSeen } = useNotices();
+  const { notices, isLoading, markListedSeen } = useNotices();
   const undoNotice = useUndoNotice();
   const now = useNow();
   const [newKeys, setNewKeys] = useState(NOTHING_NEW);
@@ -48,13 +48,21 @@ function Notifications() {
   const hasSeveralMachines = hives.length > 1;
   const isUnreachable = offline.length === hives.length;
 
-  useEffect(() => markAllSeen, [markAllSeen]);
+  const listedRows = useRef<readonly NoticeListRow[]>([]);
+
+  useEffect(() => {
+    if (isAwake) listedRows.current = rows;
+  }, [isAwake, rows]);
+
+  useEffect(() => () => markListedSeen(noticesIn(listedRows.current)), [markListedSeen]);
 
   useEffect(() => {
     if (!isAwake) return;
-    const subscription = AppState.addEventListener("change", (state) => state === "background" && markAllSeen());
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "background") markListedSeen(noticesIn(listedRows.current));
+    });
     return () => subscription.remove();
-  }, [isAwake, markAllSeen]);
+  }, [isAwake, markListedSeen]);
 
   function clear() {
     release();

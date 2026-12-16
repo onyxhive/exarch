@@ -2,7 +2,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { hiveCacheKey } from "./deviceCache";
 import { keepNoticesOf } from "./noticeKeepers";
 import { NEVER_LOADED, noticesAcross, type Notice } from "./notices";
-import { hasNewNotices, isAwaitingFirstNotices, markAllSeen, savedNotices, subscribeToNotices } from "./noticeShelf";
+import { hasNewNotices, isAwaitingFirstNotices, markListedSeen, savedNotices, subscribeToNotices } from "./noticeShelf";
 import { useSavedHives } from "./savedHives";
 import { useSavedWorkspaces } from "./workspaceList";
 
@@ -13,7 +13,7 @@ export interface Notices {
   readonly notices: readonly Notice[];
   readonly isLoading: boolean;
   readonly hasNew: boolean;
-  readonly markAllSeen: () => void;
+  readonly markListedSeen: (listed: readonly Notice[]) => void;
 }
 
 export function useHasNewNotices(): boolean {
@@ -45,5 +45,5 @@ export function useNotices(): Notices {
     [hives, noticesByMachine, workspacesByMachine],
   );
 
-  return { notices, isLoading, hasNew, markAllSeen };
+  return { notices, isLoading, hasNew, markListedSeen };
 }
