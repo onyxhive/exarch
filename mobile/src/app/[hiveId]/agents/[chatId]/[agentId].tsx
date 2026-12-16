@@ -61,7 +61,7 @@ function renderRow({ item }: ListRenderItemInfo<AgentRow>) {
   if (item.kind === "copy") {
     return (
       <View style={[styles.row, styles.copy]}>
-        <CopyReply text={item.text} />
+        <CopyReply text={item.text} happenedAt={null} />
       </View>
     );
   }

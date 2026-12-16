@@ -5,6 +5,7 @@ type AgentItem = Extract<FeedItem, { kind: "agent" }>;
 export interface Reply {
   readonly itemId: string;
   readonly text: string;
+  readonly happenedAt: number | null;
 }
 
 export interface TurnReplies {
@@ -20,7 +21,7 @@ function replyOf(parts: readonly AgentItem[], canStillGrow: boolean): Reply | nu
   const isStillWriting = canStillGrow && parts.some((part) => !part.isFinal);
   if (!last || isStillWriting) return null;
   const text = written.map((part) => part.markdown).join(PART_BREAK);
-  return { itemId: last.id, text };
+  return { itemId: last.id, text, happenedAt: last.happenedAt ?? null };
 }
 
 export function turnReplies(items: readonly FeedItem[], isTurnActive: boolean): TurnReplies {

@@ -13,12 +13,14 @@ const CHECK_STROKE = 2.2;
 interface CopyButtonProps {
   text: string;
   label: string;
+  restingNote?: string;
   style?: StyleProp<ViewStyle>;
 }
 
-export function CopyButton({ text, label, style }: CopyButtonProps) {
+export function CopyButton({ text, label, restingNote, style }: CopyButtonProps) {
   const [copied, setCopied] = useState<string | null>(null);
   const isCopied = copied === text;
+  const note = isCopied ? "Copied" : restingNote;
 
   useEffect(() => {
     if (copied === null) return;
@@ -38,7 +40,11 @@ export function CopyButton({ text, label, style }: CopyButtonProps) {
       onPress={() => void copy()}
       accessibilityLabel={isCopied ? "Copied" : label}
     >
-      {isCopied && <Text style={styles.copied}>Copied</Text>}
+      {note && (
+        <Text style={isCopied ? styles.copied : styles.note} numberOfLines={1}>
+          {note}
+        </Text>
+      )}
       <Icon
         name={isCopied ? "check" : "copy"}
         size={ICON_SIZE}
@@ -60,5 +66,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: radii.control,
   },
+  note: { ...type.caption, color: colors.soft, fontVariant: ["tabular-nums"] },
   copied: { ...type.label, color: colors.bright, fontWeight: "500" },
 });

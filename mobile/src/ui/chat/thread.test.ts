@@ -17,6 +17,10 @@ function turnEnd(id: string): FeedItem {
   return { id, kind: "turnEnd" };
 }
 
+function writtenAt(item: FeedItem, happenedAt: number): FeedItem {
+  return { ...item, happenedAt } as FeedItem;
+}
+
 function reply(id: string, markdown: string, isFinal = true): FeedItem {
   return { id, kind: "agent", messageId: id, blockIndex: 0, markdown, isFinal, time: "" };
 }
@@ -160,8 +164,8 @@ test("collects the whole reply of a turn without its steps", () => {
     reply("c", "Last"),
   ];
   const { beforeItem, latest } = turnReplies(items, false);
-  assert.deepEqual([...beforeItem], [["2", { itemId: "b", text: "# One\n\n- two\n- three" }]]);
-  assert.deepEqual(latest, { itemId: "c", text: "Last" });
+  assert.deepEqual([...beforeItem], [["2", { itemId: "b", text: "# One\n\n- two\n- three", happenedAt: null }]]);
+  assert.deepEqual(latest, { itemId: "c", text: "Last", happenedAt: null });
 });
 
 test("offers no copy of a reply that is still being written", () => {
@@ -169,14 +173,24 @@ test("offers no copy of a reply that is still being written", () => {
   assert.equal(turnReplies(writing, true).latest, null);
   assert.equal(turnReplies([user("1"), reply("a", "One")], true).latest, null);
   assert.equal(turnReplies([...writing, user("2")], true).beforeItem.size, 0);
-  assert.deepEqual(turnReplies(writing, false).latest, { itemId: "a", text: "One" });
+  assert.deepEqual(turnReplies(writing, false).latest, { itemId: "a", text: "One", happenedAt: null });
+});
+
+test("dates a reply by its last written part", () => {
+  const items = [
+    user("1"),
+    writtenAt(reply("a", "One"), 100),
+    writtenAt(reply("b", "Two"), 200),
+    writtenAt(reply("blank", " "), 300),
+  ];
+  assert.deepEqual(turnReplies(items, false).latest, { itemId: "b", text: "One\n\nTwo", happenedAt: 200 });
 });
 
 test("keeps the reply before an automatic turn apart from the one after it", () => {
-  const items = [user("1"), reply("a", "One"), turnEnd("e"), reply("b", "Two"), turnEnd("f")];
+  const items = [user("1"), writtenAt(reply("a", "One"), 100), turnEnd("e"), writtenAt(reply("b", "Two"), 200), turnEnd("f")];
   const { beforeItem, latest } = turnReplies(items, false);
-  assert.deepEqual([...beforeItem], [["b", { itemId: "a", text: "One" }]]);
-  assert.deepEqual(latest, { itemId: "b", text: "Two" });
+  assert.deepEqual([...beforeItem], [["b", { itemId: "a", text: "One", happenedAt: 100 }]]);
+  assert.deepEqual(latest, { itemId: "b", text: "Two", happenedAt: 200 });
   assert.deepEqual([...turnReplies(items.slice(0, 4), true).beforeItem.keys()], ["b"]);
   assert.equal(turnReplies(items.slice(0, 3), true).latest, null);
 });
@@ -188,6 +202,19 @@ test("draws the end of a turn as nothing but the copy row of its reply", () => {
   assert.deepEqual(rowsOf(...first, turnEnd("e")), rowsOf(...first));
   assert.deepEqual(rowsOf(...first, turnEnd("e"), user("2")), rowsOf(...first, user("2")));
   assert.deepEqual(rowsOf(...first, turnEnd("e"), reply("b", "Two")).map(({ key }) => key), ["1", "a:0", "a:copy", "b:0"]);
+});
+
+test("keeps a copy row as the same object until its text or its time changes", () => {
+  const thread = new ThreadRows();
+  const copyRow = (happenedAt?: number) => {
+    const answer = happenedAt === undefined ? reply("a", "One") : writtenAt(reply("a", "One"), happenedAt);
+    return thread.rowsFor(input([user("1"), answer, user("2")])).find((row) => row.kind === "copy");
+  };
+  const undated = copyRow();
+  assert.equal(copyRow(), undated);
+  const dated = copyRow(100);
+  assert.deepEqual(dated, { ...undated, happenedAt: 100 });
+  assert.equal(copyRow(100), dated);
 });
 
 test("puts one copy row at the end of every turn but the last", () => {

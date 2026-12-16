@@ -7,13 +7,14 @@ import { colors, fonts, motion, type } from "../theme";
 import { useNow } from "../useNow";
 import { chatSizes } from "./chatTheme";
 import { CopyReply } from "./CopyReply";
+import type { Reply } from "./turnReplies";
 import { elapsedWords } from "./words";
 
 interface WorkingLineProps {
   isWorking: boolean;
   label: string;
   startedAt: number | null;
-  reply: string | null;
+  reply: Reply | null;
 }
 
 const SECOND_MS = 1000;
@@ -46,7 +47,7 @@ export function WorkingLine({ isWorking, label, startedAt, reply }: WorkingLineP
       )}
       {!isWorking && reply !== null && (
         <Animated.View entering={appearing} exiting={leaving}>
-          <CopyReply text={reply} />
+          <CopyReply text={reply.text} happenedAt={reply.happenedAt} />
         </Animated.View>
       )}
     </View>

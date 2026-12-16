@@ -102,7 +102,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   );
 
   const latestReply = useMemo(() => turnReplies(items, isTurnActive).latest, [items, isTurnActive]);
-  const restingReply = waiting.length === 0 ? (latestReply?.text ?? null) : null;
+  const restingReply = waiting.length === 0 ? latestReply : null;
 
   const turnItems = useStableList(useMemo(() => items.filter(isTurnItem), [items]));
   const agents = useChatAgents(client, chatId, turnItems as FeedItem[]);

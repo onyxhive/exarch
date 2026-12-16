@@ -191,7 +191,7 @@ function RowBody({ row, actions }: Omit<RowProps, "isHighlighted">) {
     case "crew":
       return <CrewRow text={row.text} onPress={actions.openCrew} />;
     case "copy":
-      return <CopyReply key={row.key} text={row.text} />;
+      return <CopyReply key={row.key} text={row.text} happenedAt={row.happenedAt} />;
   }
 }
 

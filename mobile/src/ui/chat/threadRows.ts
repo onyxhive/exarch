@@ -32,7 +32,7 @@ export type ThreadRow = RowPlace &
     | { readonly kind: "note"; readonly icon: IconName; readonly text: string; readonly detail: string | null }
     | { readonly kind: "problem"; readonly text: string }
     | { readonly kind: "crew"; readonly text: string }
-    | { readonly kind: "copy"; readonly text: string }
+    | { readonly kind: "copy"; readonly text: string; readonly happenedAt: number | null }
   );
 
 type RowBody = ThreadRow extends infer Row ? (Row extends RowPlace ? Omit<Row, keyof RowPlace> : never) : never;
@@ -140,6 +140,9 @@ function leafRows(leaves: readonly Leaf[]): Placed[] {
 function isSameBody(left: ThreadRow | undefined, right: ThreadRow): boolean {
   if (!left || left.key !== right.key || left.gap !== right.gap || left.kind !== right.kind) return false;
   if (left.kind === "leaf" && right.kind === "leaf") return left.leaf === right.leaf;
+  if (left.kind === "copy" && right.kind === "copy") {
+    return left.text === right.text && left.happenedAt === right.happenedAt;
+  }
   return left.kind === "step" && right.kind === "step" && left.step === right.step;
 }
 
@@ -171,8 +174,9 @@ function gapBetween(previous: Role, next: Role): number {
 
 function copySections(reply: Reply | null | undefined): Section[] {
   if (!reply) return [];
-  const { itemId, text } = reply;
-  return [{ key: `${itemId}:copy`, itemId, source: text, role: "copy", build: () => single({ kind: "copy", text }) }];
+  const { itemId, text, happenedAt } = reply;
+  const build = () => single({ kind: "copy", text, happenedAt });
+  return [{ key: `${itemId}:copy`, itemId, source: reply, role: "copy", build }];
 }
 
 export class ThreadRows {
@@ -217,7 +221,8 @@ export class ThreadRows {
     });
     const unsent = input.waiting.map((outgoing): Section => {
       const { id, text, images, isFailed } = outgoing;
-      const body: RowBody = { kind: "user", text, images, sendState: isFailed ? "failed" : "sending" };
+      const sendState: SendState = isFailed ? "failed" : "sending";
+      const body: RowBody = { kind: "user", text, images, sendState };
       return { key: id, itemId: id, source: outgoing, role: "user", build: () => single(body) };
     });
     return [...sections, ...(unsent.length > 0 ? copySections(replies.latest) : []), ...unsent];
@@ -227,7 +232,8 @@ export class ThreadRows {
     const place = { key: item.id, itemId: item.id, source: item as unknown };
     switch (item.kind) {
       case "user": {
-        const body: RowBody = { kind: "user", text: item.text, images: item.images ?? [], sendState: "sent" };
+        const { text, images = [] } = item;
+        const body: RowBody = { kind: "user", text, images, sendState: "sent" };
         const key = input.rowKeys.get(item.id) ?? item.id;
         return { ...place, key, role: "user", build: () => single(body) };
       }
