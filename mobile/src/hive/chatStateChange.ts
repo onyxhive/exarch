@@ -14,8 +14,20 @@ export interface ChatStateChange {
   readonly undo: () => Promise<void>;
 }
 
+const guessedChats = new WeakSet<Chat>();
+
+export function isGuessedChat(chat: Chat): boolean {
+  return guessedChats.has(chat);
+}
+
+function guessedChat(chat: Chat, state: TaskStatus): Chat {
+  const guessed = { ...chat, state, updatedAt: Date.now() };
+  guessedChats.add(guessed);
+  return guessed;
+}
+
 async function saveState(client: ChatStateClient, chat: Chat, state: TaskStatus): Promise<void> {
-  client.emit(CHAT_UPDATED, { ...chat, state, updatedAt: Date.now() });
+  client.emit(CHAT_UPDATED, guessedChat(chat, state));
   let hasNewerUpdate = false;
   const stopListening = client.on(CHAT_UPDATED, (updated) => {
     if ((updated as Chat).id === chat.id) hasNewerUpdate = true;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Chat } from "@desktop/types";
-import { changeChatState, type ChatStateClient } from "./chatStateChange.ts";
+import { changeChatState, isGuessedChat, type ChatStateClient } from "./chatStateChange.ts";
 
 const CHAT = { id: "c1", title: "Fix login", state: "failed", updatedAt: 5 } as Chat;
 
@@ -61,4 +61,12 @@ test("undo does nothing more when the change never reached the server", async ()
   const { client, calls } = fakeClient(() => Promise.reject(new Error("offline")));
   await changeChatState(client, CHAT, "done").undo();
   assert.equal(calls.length, 1);
+});
+
+test("tells the state shown early apart from what the machine said", async () => {
+  const { client } = fakeClient(() => Promise.reject(new Error("offline")));
+  const guesses: boolean[] = [];
+  client.on("chat-updated", (chat) => guesses.push(isGuessedChat(chat as Chat)));
+  await assert.rejects(changeChatState(client, CHAT, "done").saved);
+  assert.deepEqual(guesses, [true, false]);
 });
