@@ -1,7 +1,7 @@
 import type { AgentEvent, ToolSummary } from "./agentEvents";
 import { isAutomaticText, startsAutomaticTurn } from "./automaticText.ts";
 import { itemIdFor, newItemId } from "./feedItemIds.ts";
-import type { LineEvent } from "./loadedHistory";
+import { withTime, type LineEvent } from "./loadedHistory.ts";
 import { clockTime } from "./tasks.ts";
 import type { FeedItem, ImageAttachment, PermissionDecision, RunningShell, Step } from "./types";
 
@@ -374,7 +374,7 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
 }
 
 export function reduceLiveFeed(feed: ChatFeed, received: LineEvent): ChatFeed {
-  const event: LineEvent = { ...received, happenedAt: received.happenedAt ?? Date.now() };
+  const event = withTime(received);
   if (event.kind === "userText" && !isAutomaticText(event.text)) {
     const { text, images = [], happenedAt } = event;
     return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), happenedAt, images });

@@ -2,6 +2,10 @@ import type { AgentEvent } from "./agentEvents";
 
 export type LineEvent = AgentEvent & { readonly lineId?: string; readonly happenedAt?: number };
 
+export function withTime(event: LineEvent): LineEvent {
+  return event.happenedAt === undefined ? { ...event, happenedAt: Date.now() } : event;
+}
+
 export class LoadedHistory {
   private lineIds = new Set<string>();
   private textMessageIds = new Set<string>();

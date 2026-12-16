@@ -65,15 +65,29 @@ function areUpToDate(saved: readonly LineEvent[], latest: readonly LineEvent[]):
   return saved.length === latest.length && saved.every((event, index) => isUpToDate(event, latest[index]));
 }
 
-function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
+function withSavedTimes(events: LineEvent[], saved: readonly LineEvent[]): LineEvent[] {
+  const times = new Map(saved.map((event) => [event.lineId, event.happenedAt]));
+  const isAnyKnown = events.some((event) => !isDated(event) && event.lineId && times.get(event.lineId));
+  if (!isAnyKnown) return events;
+  return events.map((event) =>
+    isDated(event) || !event.lineId ? event : { ...event, happenedAt: times.get(event.lineId) },
+  );
+}
+
+function savedBefore(page: HistoryPage, cached: CachedTranscript): readonly LineEvent[] {
   const pageLineIds = lineIdsOf(page.events);
   const overlapAt = cached.events.findIndex((event) => event.lineId !== undefined && pageLineIds.has(event.lineId));
-  if (overlapAt <= 0) return page;
-  const older = cached.events.slice(0, overlapAt);
-  if (older.some(lacksItsTime) && page.events.some(isDated)) return page;
-  const events = [...older, ...page.events];
-  if (events.length > MAX_CACHED_EVENTS) return page;
-  return { events, beforeCursor: cached.beforeCursor };
+  const older = cached.events.slice(0, Math.max(0, overlapAt));
+  return older.some(lacksItsTime) && page.events.some(isDated) ? [] : older;
+}
+
+function joined(cached: CachedTranscript, page: HistoryPage): CachedTranscript {
+  const older = savedBefore(page, cached);
+  const newest = withSavedTimes(page.events, cached.events);
+  if (older.length === 0 || older.length + newest.length > MAX_CACHED_EVENTS) {
+    return newest === page.events ? page : { ...page, events: newest };
+  }
+  return { events: [...older, ...newest], beforeCursor: cached.beforeCursor };
 }
 
 export function withNewestPage(cached: CachedTranscript | null, page: HistoryPage): CachedTranscript {

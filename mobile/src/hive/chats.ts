@@ -27,7 +27,7 @@ import {
   type HistoryPage,
 } from "./historyPages";
 import { LiveBatch, TIMEOUT_FLUSH_TIMER } from "./liveBatch";
-import { LoadBuffer, LoadedHistory, type LineEvent } from "./loadBuffer";
+import { LoadBuffer, LoadedHistory, withTime, type LineEvent } from "./loadBuffer";
 import { persistLater } from "./persistLater";
 import { confirmedRequestId } from "./requestShelf";
 import { knownChat, saveChat } from "./savedChats";
@@ -222,10 +222,11 @@ export function useChatFeed(client: HiveClient, chatId: string) {
 
   useHiveEvent<ChatEventPayload>(client, CHAT_EVENT, (payload) => {
     if (payload.chatId !== chatId) return;
-    if (liveDuringLoad.isHolding()) return liveDuringLoad.hold(payload.event);
-    if (loadedHistory.contains(payload.event)) return;
-    liveBatch.push(payload.event);
-    rememberLive([payload.event]);
+    const event = withTime(payload.event);
+    if (liveDuringLoad.isHolding()) return liveDuringLoad.hold(event);
+    if (loadedHistory.contains(event)) return;
+    liveBatch.push(event);
+    rememberLive([event]);
   });
   useHiveEvent<OptionRejectedPayload>(client, CHAT_OPTION_REJECTED, (payload) => {
     if (payload.chatId === chatId) setError(payload.message);

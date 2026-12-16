@@ -1,4 +1,4 @@
-export { LoadedHistory, type LineEvent } from "../../../src/loadedHistory.ts";
+export { LoadedHistory, withTime, type LineEvent } from "../../../src/loadedHistory.ts";
 
 export class LoadBuffer<T> {
   private held: T[] | null = null;
