@@ -3,10 +3,8 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedProps,
-  useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withRepeat,
   withTiming,
   type SharedValue,
@@ -16,14 +14,12 @@ import { scheduleOnUI } from "react-native-worklets";
 import {
   A_STROKE,
   QUIET_LOOP_MS,
-  settleOf,
   strokeOffset,
   WHOLE_PHASE,
   WORKING_LOOP_MS,
   X_STROKE,
   type MarkStroke,
 } from "./markMotion";
-import { easings } from "./motion";
 import { colors } from "./theme";
 
 const MARK_PATH =
@@ -35,9 +31,6 @@ const HEIGHT_RATIO = 0.8;
 const STROKE_WIDTH = 8.944;
 const MITER_LIMIT = 4;
 const TRACE_OPACITY = 0.2;
-const RESTING_OPACITY = 0.36;
-const REST_DELAY_MS = 350;
-const REST_FADE = { duration: 700, easing: easings.inOut };
 const DEFAULT_WIDTH = 30;
 const QUIET_WIDTH = 25;
 
@@ -50,7 +43,7 @@ interface MarkProps {
 }
 
 interface WorkingMarkProps extends MarkProps {
-  isWorking: boolean;
+  isMoving: boolean;
 }
 
 interface DrawnMarkProps extends MarkProps {
@@ -102,45 +95,20 @@ export function ExarchMark({ width = DEFAULT_WIDTH, color = colors.bright }: Mar
   );
 }
 
-export function WorkingMark({ isWorking, width, color }: WorkingMarkProps) {
+export function WorkingMark({ isMoving, width, color }: WorkingMarkProps) {
   const isMotionReduced = useReducedMotion();
   const progress = useSharedValue(WHOLE_PHASE);
-  const opacity = useSharedValue(isWorking ? 1 : RESTING_OPACITY);
 
   useEffect(() => {
-    if (isMotionReduced) {
-      progress.set(WHOLE_PHASE);
-      opacity.set(isWorking ? 1 : RESTING_OPACITY);
-      return;
-    }
-    if (isWorking) {
-      scheduleOnUI(() => {
-        "worklet";
-        opacity.set(1);
-        loopFrom(progress, progress.get(), WORKING_LOOP_MS);
-      });
-      return;
-    }
+    if (isMotionReduced || !isMoving) return;
     scheduleOnUI(() => {
       "worklet";
-      const settled = settleOf(progress.get());
-      progress.set(
-        withTiming(settled.progress, { duration: settled.durationMs, easing: Easing.linear }, (isFinished) => {
-          if (isFinished) opacity.set(withDelay(REST_DELAY_MS, withTiming(RESTING_OPACITY, REST_FADE)));
-        }),
-      );
+      loopFrom(progress, progress.get(), WORKING_LOOP_MS);
     });
-  }, [isWorking, isMotionReduced, progress, opacity]);
+    return () => cancelAnimation(progress);
+  }, [isMoving, isMotionReduced, progress]);
 
-  useEffect(() => () => cancelAnimation(progress), [progress]);
-
-  const fade = useAnimatedStyle(() => ({ opacity: opacity.get() }));
-
-  return (
-    <Animated.View style={fade}>
-      <DrawnMark width={width} color={color} progress={progress} />
-    </Animated.View>
-  );
+  return <DrawnMark width={width} color={color} progress={progress} />;
 }
 
 export function QuietMark({ width = QUIET_WIDTH, color = colors.mark }: MarkProps) {

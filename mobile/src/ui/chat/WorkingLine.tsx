@@ -18,6 +18,7 @@ interface WorkingLineProps {
 
 const SECOND_MS = 1000;
 const MARK_WIDTH = 30;
+const LINE_HEIGHT = 24;
 
 const appearing = FadeIn.duration(motion.durations.fadeIn);
 const leaving = FadeOut.duration(motion.durations.fadeIn);
@@ -32,9 +33,9 @@ export function WorkingLine({ isWorking, label, startedAt, reply }: WorkingLineP
 
   return (
     <View style={styles.line}>
-      <WorkingMark isWorking={isWorking && isAwake} width={MARK_WIDTH} />
       {isWorking && (
-        <Animated.View style={styles.words} entering={appearing} exiting={leaving}>
+        <Animated.View style={styles.working} entering={appearing} exiting={leaving}>
+          <WorkingMark isMoving={isAwake} width={MARK_WIDTH} />
           <Text style={styles.label} numberOfLines={1} accessibilityLiveRegion="polite">
             {label}
           </Text>
@@ -43,8 +44,8 @@ export function WorkingLine({ isWorking, label, startedAt, reply }: WorkingLineP
           </AwakeContext>
         </Animated.View>
       )}
-      {reply !== null && (
-        <Animated.View entering={appearing}>
+      {!isWorking && reply !== null && (
+        <Animated.View entering={appearing} exiting={leaving}>
           <CopyReply text={reply} />
         </Animated.View>
       )}
@@ -56,12 +57,11 @@ const styles = StyleSheet.create({
   line: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 13,
-    minHeight: 24,
+    height: LINE_HEIGHT,
     marginTop: 22,
     paddingHorizontal: chatSizes.threadInset,
   },
-  words: { flex: 1, flexDirection: "row", alignItems: "center", gap: 13 },
+  working: { flex: 1, flexDirection: "row", alignItems: "center", gap: 13 },
   label: { flex: 1, ...type.rowTitle, color: colors.text },
   time: { ...type.label, fontFamily: fonts.mono, color: colors.soft },
 });

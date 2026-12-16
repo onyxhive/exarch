@@ -13,10 +13,6 @@ export const WHOLE_PHASE = 0.52;
 export const WORKING_LOOP_MS = 2800;
 export const QUIET_LOOP_MS = 5200;
 
-const PHASE_TOLERANCE = 0.001;
-const LONG_REMAINDER = 0.45;
-const CATCH_UP_RATE = 1.6;
-
 function phaseOf(progress: number): number {
   "worklet";
   return ((progress % 1) + 1) % 1;
@@ -31,17 +27,4 @@ export function strokeOffset(progress: number, stroke: MarkStroke, pen: (portion
     return -stroke.length * pen((phase - stroke.leavesAt) / (stroke.goneAt - stroke.leavesAt));
   }
   return -stroke.length;
-}
-
-export interface MarkSettle {
-  readonly progress: number;
-  readonly durationMs: number;
-}
-
-export function settleOf(progress: number): MarkSettle {
-  "worklet";
-  const end = Math.ceil(progress - WHOLE_PHASE - PHASE_TOLERANCE) + WHOLE_PHASE;
-  const remaining = Math.max(0, end - progress);
-  const rate = remaining > LONG_REMAINDER ? CATCH_UP_RATE : 1;
-  return { progress: end, durationMs: (remaining * WORKING_LOOP_MS) / rate };
 }
