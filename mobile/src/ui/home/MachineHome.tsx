@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated, { Keyframe } from "react-native-reanimated";
+import type { Workspace } from "@desktop/types";
 import { isRefused, type HiveStatus } from "@/hive/client";
 import type { HiveConnection } from "@/hive/connections";
 import { workspaceToShow, type OpenedWorkspace } from "@/hive/lastPlace";
@@ -8,14 +8,14 @@ import { useWorkspaces } from "@/hive/workspaceList";
 import { hideUndoNotice, useUndoNotice } from "@/hive/useChatDone";
 import { useSettledStatus } from "@/hive/useSettledStatus";
 import { HiveClientContext } from "@/ui/HiveClientContext";
-import { easings } from "@/ui/motion";
-import { motion, space } from "@/ui/theme";
+import { space } from "@/ui/theme";
 import { UndoBar } from "@/ui/UndoBar";
+import { BoardArrival, type ArrivalSide } from "./BoardArrival";
 import { HomeEmpty } from "./HomeEmpty";
 import { HomeHeader } from "./HomeHeader";
 import { HomeNotice, type Notice } from "./HomeNotice";
 import { useDockLayout } from "./layout";
-import { openFolders, openHiveForm, openSearch } from "./links";
+import { openFolders, openHiveForm, openSearch, openWorkspace } from "./links";
 import { NewChatDock } from "./NewChatDock";
 import { SkeletonRows } from "./SectionRows";
 import { WorkspaceBoard } from "./WorkspaceBoard";
@@ -23,15 +23,23 @@ import { WorkspaceBoard } from "./WorkspaceBoard";
 interface MachineHomeProps {
   connection: HiveConnection;
   workspaceId: string | null;
+  swipedToId: string | null;
   onSwitch: () => void;
+  onSwipe: (workspaceId: string) => void;
   onNewWorkspace: () => void;
 }
 
-const RISE = 10;
-const arriving = new Keyframe({
-  from: { opacity: 0, transform: [{ translateY: RISE }] },
-  to: { opacity: 1, transform: [{ translateY: 0 }], easing: easings.out },
-}).duration(motion.durations.settle);
+const NO_WORKSPACES: readonly Workspace[] = [];
+
+interface ShownBoard {
+  readonly id: string | null;
+  readonly from: ArrivalSide;
+}
+
+function arrivalSide(workspaces: readonly Workspace[] | null, leftId: string | null, shownId: string | null): ArrivalSide {
+  const placeOf = (id: string | null) => workspaces?.findIndex((workspace) => workspace.id === id) ?? -1;
+  return leftId !== null && placeOf(shownId) < placeOf(leftId) ? "above" : "below";
+}
 
 function statusNotice(status: HiveStatus, machine: string, onSwitch: () => void, onEdit: () => void): Notice | null {
   if (isRefused(status)) {
@@ -52,7 +60,7 @@ function statusNotice(status: HiveStatus, machine: string, onSwitch: () => void,
   return null;
 }
 
-export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace }: MachineHomeProps) {
+export function MachineHome({ connection, workspaceId, swipedToId, onSwitch, onSwipe, onNewWorkspace }: MachineHomeProps) {
   const { hive, client, connectionId } = connection;
   const status = useSettledStatus(client);
   const { workspaces, error } = useWorkspaces(connectionId, client);
@@ -63,6 +71,9 @@ export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace 
   if (opened.workspaceId !== workspaceId) setOpened({ workspaceId, listWhenOpened: workspaces });
 
   const shownId = workspaceToShow(opened, workspaces);
+  const [board, setBoard] = useState<ShownBoard>({ id: shownId, from: "still" });
+  if (board.id !== shownId) setBoard({ id: shownId, from: arrivalSide(workspaces, board.id, shownId) });
+
   const workspace = workspaces?.find((candidate) => candidate.id === shownId);
   const isOnline = status === "online";
   const notice =
@@ -75,13 +86,17 @@ export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace 
       <HomeHeader
         machine={hive.name}
         status={status}
-        title={workspace?.name ?? hive.name}
+        workspaces={workspaces ?? NO_WORKSPACES}
+        shownId={shownId}
+        swipedToId={swipedToId}
         onSwitch={onSwitch}
+        onSwipe={onSwipe}
+        onManage={(id) => openWorkspace(hive.id, id)}
         onSearch={() => openSearch(hive.id)}
         onAddProject={shownId && status !== "offline" ? addProject : null}
       />
       {shownId ? (
-        <Animated.View key={shownId} entering={arriving} style={styles.body}>
+        <BoardArrival key={shownId} from={board.from}>
           <WorkspaceBoard
             connectionId={connectionId}
             client={client}
@@ -91,7 +106,7 @@ export function MachineHome({ connection, workspaceId, onSwitch, onNewWorkspace 
             notice={notice}
             onAddProject={addProject}
           />
-        </Animated.View>
+        </BoardArrival>
       ) : (
         <View style={styles.body}>
           {notice && <HomeNotice notice={notice} />}

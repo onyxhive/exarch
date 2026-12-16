@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { startTransition, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { LayoutAnimationConfig } from "react-native-reanimated";
 import type { Workspace } from "@desktop/types";
+import type { Place } from "@/hive/lastPlace";
 import { clientFor, useHive } from "@/hive/connections";
 import { savedHives } from "@/hive/savedHives";
 import { useMachineRefresh } from "@/hive/unsavedMachines";
@@ -20,21 +21,34 @@ interface NewWorkspace {
 function Home() {
   const { place, openPlace } = usePlace();
   const connection = useHive(place?.hiveId ?? "");
+  const [swipedToId, setSwipedToId] = useState<string | null>(null);
   const [isSwitching, setIsSwitching] = useState(false);
   const [newWorkspace, setNewWorkspace] = useState<NewWorkspace | null>(null);
   const newWorkspaceHive = savedHives().find((hive) => hive.id === newWorkspace?.hiveId);
   useMachineRefresh();
-  usePreparedBoards();
+  usePreparedBoards(place);
 
   if (!place || !connection) return <FirstRun />;
 
   const startNaming = (hiveId: string) => setNewWorkspace({ hiveId, isNaming: true });
   const stopNaming = () => setNewWorkspace((current) => current && { ...current, isNaming: false });
 
+  function pick(picked: Place) {
+    setSwipedToId(null);
+    openPlace(picked);
+  }
+
+  function swipeTo(picked: Place) {
+    startTransition(() => {
+      setSwipedToId(picked.workspaceId);
+      openPlace(picked);
+    });
+  }
+
   async function createWorkspace(name: string) {
     if (!newWorkspaceHive) return;
     const created = await clientFor(newWorkspaceHive).call<Workspace>("create_workspace", { name });
-    openPlace({ hiveId: newWorkspaceHive.id, workspaceId: created.id });
+    pick({ hiveId: newWorkspaceHive.id, workspaceId: created.id });
     stopNaming();
     setIsSwitching(false);
   }
@@ -46,7 +60,9 @@ function Home() {
           key={connection.connectionId}
           connection={connection}
           workspaceId={place.workspaceId}
+          swipedToId={swipedToId}
           onSwitch={() => setIsSwitching(true)}
+          onSwipe={(workspaceId) => swipeTo({ hiveId: place.hiveId, workspaceId })}
           onNewWorkspace={() => startNaming(place.hiveId)}
         />
       </LayoutAnimationConfig>
@@ -54,7 +70,7 @@ function Home() {
         current={place}
         isOpen={isSwitching}
         onPick={(picked) => {
-          openPlace(picked);
+          pick(picked);
           setIsSwitching(false);
         }}
         onNewWorkspace={startNaming}

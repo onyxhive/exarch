@@ -22,10 +22,20 @@ import type { ChatCaller } from "./singleChat.ts";
 
 const HOME_FIRST_MS = 1500;
 const PREPARE_AGAIN_AFTER_MS = 60_000;
+const PREPARED_PER_MACHINE = 5;
 
 export function preparationDelay(preparedAt: number | null, now: number): number {
   if (preparedAt === null) return HOME_FIRST_MS;
   return Math.max(HOME_FIRST_MS, preparedAt + PREPARE_AGAIN_AFTER_MS - now);
+}
+
+export function workspacesToPrepare(workspaceIds: readonly string[], openId: string | null): string[] {
+  const openIndex = Math.max(0, workspaceIds.indexOf(openId ?? ""));
+  return workspaceIds
+    .map((id, index) => ({ id, steps: Math.abs(index - openIndex) }))
+    .sort((first, second) => first.steps - second.steps)
+    .slice(0, PREPARED_PER_MACHINE)
+    .map(({ id }) => id);
 }
 
 async function withActiveSections(caller: ChatCaller, board: Board): Promise<Board> {

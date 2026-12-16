@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { Chat, TaskStatus } from "@desktop/types";
 import { emptyBoard, type ChatCounts } from "./board.ts";
 import { withUpdateWhileAway, type BoardSnapshot } from "./boardCache.ts";
-import { preparationDelay, preparedSnapshot } from "./boardPreparation.ts";
+import { preparationDelay, preparedSnapshot, workspacesToPrepare } from "./boardPreparation.ts";
 import type { ChatCaller } from "./singleChat.ts";
 
 const SCOPE = { workspaceId: "w", projectId: null };
@@ -86,4 +86,17 @@ test("boards are prepared soon after a long break but not again on every short r
   const afterLongBreak = preparationDelay(preparedAt, preparedAt + 3_600_000);
   assert.equal(afterShortBreak, 50_000);
   assert.equal(afterLongBreak, preparationDelay(null, preparedAt));
+});
+
+test("the workspaces a swipe can reach first are prepared first", () => {
+  const ids = ["a", "b", "c", "d", "e", "f", "g"];
+  assert.deepEqual(workspacesToPrepare(ids, "e"), ["e", "d", "f", "c", "g"]);
+  assert.deepEqual(workspacesToPrepare(ids, "g"), ["g", "f", "e", "d", "c"]);
+});
+
+test("a machine that is not open prepares its first workspaces", () => {
+  const ids = ["a", "b", "c", "d", "e", "f"];
+  assert.deepEqual(workspacesToPrepare(ids, null), ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(workspacesToPrepare(ids, "gone"), ["a", "b", "c", "d", "e"]);
+  assert.deepEqual(workspacesToPrepare([], "a"), []);
 });
