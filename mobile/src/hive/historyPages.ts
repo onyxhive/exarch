@@ -26,7 +26,9 @@ export function lacksCommand(failure: unknown): boolean {
 }
 
 export function withOlderItems(feed: ChatFeed, olderItems: readonly FeedItem[]): ChatFeed {
-  return { ...feed, items: [...olderItems, ...feed.items] };
+  const loadedIds = new Set(feed.items.map((item) => item.id));
+  const unseen = olderItems.filter((item) => !loadedIds.has(item.id));
+  return { ...feed, items: [...unseen, ...feed.items] };
 }
 
 export class OlderPages {
