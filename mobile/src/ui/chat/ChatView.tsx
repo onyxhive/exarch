@@ -86,7 +86,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const motion = useDockMotion();
   const list = useThreadList();
   const scroll = useThreadScroll(motion, list);
-  const { toLatest, leaveLatest } = scroll;
+  const { toLatest, toLatestAsKeyboardLeaves, leaveLatest } = scroll;
   const isKeyboardOpen = useKeyboardState(({ isVisible }) => isVisible);
   const tapToCloseKeyboard = useTapToCloseKeyboard(isKeyboardOpen);
 
@@ -130,9 +130,9 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
   const postMessage = useCallback<typeof post>(
     (text, images) => {
       post(text, images);
-      toLatest();
+      toLatestAsKeyboardLeaves();
     },
-    [post, toLatest],
+    [post, toLatestAsKeyboardLeaves],
   );
 
   const openAgent = useCallback(

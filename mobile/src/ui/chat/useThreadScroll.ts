@@ -10,6 +10,7 @@ import Animated, {
   useReducedMotion,
   useScrollOffset,
   useSharedValue,
+  withDelay,
   withTiming,
   type AnimatedRef,
   type SharedValue,
@@ -31,6 +32,7 @@ export interface ThreadScroller {
 }
 
 const GLIDE = { duration: 440, easing: Easing.out(Easing.poly(4)) };
+const KEYBOARD_START_MS = 250;
 const MEASURING_MS = 700;
 const MOMENTUM_WAIT_MS = 120;
 const AT_END = 2;
@@ -52,9 +54,11 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
   const contentHeight = useSharedValue(0);
   const viewportHeight = useSharedValue(0);
   const lag = useSharedValue(0);
+  const keyboardLag = useSharedValue(0);
   const isFollowing = useSharedValue(true);
   const isHeld = useSharedValue(false);
   const isSettled = useSharedValue(false);
+  const keyboardLeavesUntil = useSharedValue(0);
   const isFar = useRef(false);
   const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
   const [endGrowth] = useState(() => new EndGrowth());
@@ -66,6 +70,7 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
   const end = useDerivedValue(() =>
     Math.max(0, contentHeight.get() + padding.get() + lift.get() - viewportHeight.get()),
   );
+  const target = useDerivedValue(() => Math.max(0, end.get() - lag.get() - keyboardLag.get()));
 
   const publish = useCallback(() => {
     const isLatest = follow.isFollowingLatest();
@@ -99,15 +104,49 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
     },
   );
 
-  const pinToLatest = useCallback(() => {
+  const keyboardLeavesFor = useCallback(() => {
     "worklet";
-    if (isFollowing.get() && !isHeld.get()) scrollTo(scroller, 0, Math.max(0, end.get() - lag.get()), false);
-  }, [end, isFollowing, isHeld, lag, scroller]);
+    return Math.max(0, keyboardLeavesUntil.get() - Date.now());
+  }, [keyboardLeavesUntil]);
+
+  const glideFrom = useCallback(
+    (distance: number) => {
+      "worklet";
+      const wait = keyboardLeavesFor();
+      const carried = wait > 0 ? Math.min(distance, lift.get()) : 0;
+      keyboardLag.set(carried);
+      keyboardLag.set(withDelay(wait, withTiming(0, GLIDE)));
+      lag.set(distance - carried);
+      lag.set(withTiming(0, GLIDE));
+    },
+    [keyboardLag, keyboardLeavesFor, lag, lift],
+  );
 
   useAnimatedReaction(
-    () => (isFollowing.get() && !isHeld.get() ? Math.max(0, end.get() - lag.get()) : null),
-    (target, previous) => {
-      if (target === null || target === previous) return;
+    () => lift.get(),
+    (now, before) => {
+      if (before === null || now === before) return;
+      if (now > before) {
+        keyboardLeavesUntil.set(0);
+        return;
+      }
+      const isLeaving = keyboardLeavesFor() > 0;
+      keyboardLeavesUntil.set(Date.now() + KEYBOARD_START_MS);
+      if (!isLeaving) glideFrom(lag.get() + keyboardLag.get());
+      keyboardLag.set((keyboardLag.get() * now) / before);
+      keyboardLag.set(withDelay(KEYBOARD_START_MS, withTiming(0, GLIDE)));
+    },
+  );
+
+  const pinToLatest = useCallback(() => {
+    "worklet";
+    if (isFollowing.get() && !isHeld.get()) scrollTo(scroller, 0, target.get(), false);
+  }, [isFollowing, isHeld, scroller, target]);
+
+  useAnimatedReaction(
+    () => (isFollowing.get() && !isHeld.get() ? target.get() : null),
+    (next, previous) => {
+      if (next === null || next === previous) return;
       pinToLatest();
       requestAnimationFrame(pinToLatest);
     },
@@ -122,15 +161,13 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
         "worklet";
         contentHeight.set(height);
         if (!isSettled.get() || isMotionReduced || growth >= viewportHeight.get()) {
-          lag.set(0);
+          glideFrom(0);
           return;
         }
-        if (growth === 0) return;
-        lag.set(Math.max(0, lag.get() + growth));
-        lag.set(withTiming(0, GLIDE));
+        if (growth !== 0) glideFrom(Math.max(0, lag.get() + keyboardLag.get() + growth));
       });
     },
-    [contentHeight, endGrowth, isSettled, isMotionReduced, lag, list, viewportHeight],
+    [contentHeight, endGrowth, glideFrom, isSettled, isMotionReduced, keyboardLag, lag, list, viewportHeight],
   );
 
   const onLayout = useCallback(
@@ -166,13 +203,13 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
   useAnimatedReaction(
     () => offset.get(),
     (now, before) => {
-      if (!isSettled.get()) {
-        if (now < end.get() - lag.get()) pinToLatest();
+      if (!isSettled.get() || keyboardLeavesFor() > 0) {
+        if (now < target.get()) pinToLatest();
         return;
       }
       const isMovingUp = before !== null && now < before - 1;
       if (!isMovingUp || !isFollowing.get() || isHeld.get()) return;
-      if (end.get() - lag.get() - now > chatSizes.nearLatest) scheduleOnRN(scrolledWithoutFinger);
+      if (target.get() - now > chatSizes.nearLatest) scheduleOnRN(scrolledWithoutFinger);
     },
   );
 
@@ -189,12 +226,19 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
     scheduleOnUI(() => {
       "worklet";
       const distance = Math.max(0, end.get() - offset.get());
-      lag.set(isMotionReduced ? 0 : Math.min(distance, viewportHeight.get()));
       isHeld.set(false);
       isFollowing.set(true);
-      if (!isMotionReduced) lag.set(withTiming(0, GLIDE));
+      glideFrom(isMotionReduced ? 0 : Math.min(distance, viewportHeight.get()));
     });
-  }, [end, follow, isFollowing, isHeld, isMotionReduced, lag, offset, viewportHeight]);
+  }, [end, follow, glideFrom, isFollowing, isHeld, isMotionReduced, offset, viewportHeight]);
+
+  const toLatestAsKeyboardLeaves = useCallback(() => {
+    scheduleOnUI(() => {
+      "worklet";
+      keyboardLeavesUntil.set(Date.now() + KEYBOARD_START_MS);
+    });
+    toLatest();
+  }, [keyboardLeavesUntil, toLatest]);
 
   const leaveLatest = useCallback(() => {
     follow.jumpedAway();
@@ -232,6 +276,7 @@ export function useThreadScroll(motion: DockMotion, list: RefObject<FlashListRef
     isReadingBack: isReadingBack && !isAtLatest,
     settle,
     toLatest,
+    toLatestAsKeyboardLeaves,
     leaveLatest,
   };
 }
