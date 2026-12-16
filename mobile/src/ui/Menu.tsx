@@ -15,7 +15,15 @@ import Animated, { FadeOut, Keyframe } from "react-native-reanimated";
 import type { MenuAction } from "./ActionSheet";
 import { longPressHaptic } from "./haptics";
 import { Icon } from "./Icon";
-import { MENU_MIN_WIDTH, placeMenu, type Frame } from "./menuPlacement";
+import {
+  MENU_HEADER_HEIGHT,
+  MENU_ITEM_HEIGHT,
+  MENU_MIN_WIDTH,
+  MENU_PADDING,
+  menuHeightOf,
+  placeMenu,
+  type Frame,
+} from "./menuPlacement";
 import { timings } from "./motion";
 import { PressableScale } from "./PressableScale";
 import { SheetTopContext } from "./Sheet";
@@ -24,6 +32,7 @@ import { colors, motion, radii, shadows, type } from "./theme";
 interface OpenMenu {
   readonly anchor: Frame;
   readonly actions: readonly MenuAction[];
+  readonly header: string | null;
 }
 
 interface MenuControls {
@@ -32,9 +41,7 @@ interface MenuControls {
   readonly openFromLongPress: () => void;
 }
 
-const ITEM_HEIGHT = 48;
-const PADDING = 6;
-const ITEM_RADIUS = radii.menu - PADDING;
+const ITEM_RADIUS = radii.menu - MENU_PADDING;
 const ITEM_PRESSED_SCALE = 1;
 const ICON_SIZE = 21;
 const TICK_SIZE = 20;
@@ -50,14 +57,14 @@ const MenuContext = createContext<(menu: OpenMenu) => void>(() => undefined);
 
 export const MenuOpenContext = createContext(false);
 
-export function useMenu(actions: readonly MenuAction[]): MenuControls {
+export function useMenu(actions: readonly MenuAction[], header: string | null = null): MenuControls {
   const showMenu = use(MenuContext);
   const sheetTop = use(SheetTopContext);
   const anchor = useRef<HostInstance>(null);
 
   function open() {
     anchor.current?.measureInWindow((x, y, width, height) => {
-      showMenu({ anchor: { x, y: y + (sheetTop?.current ?? 0), width, height }, actions });
+      showMenu({ anchor: { x, y: y + (sheetTop?.current ?? 0), width, height }, actions, header });
     });
   }
 
@@ -87,7 +94,7 @@ function MenuPopover({ menu, onClose }: { menu: OpenMenu; onClose: () => void })
     width,
     height,
     keyboardHeight,
-    menuHeight: menu.actions.length * ITEM_HEIGHT + PADDING * 2,
+    menuHeight: menuHeightOf({ itemCount: menu.actions.length, hasHeader: menu.header !== null }),
   });
 
   useEffect(() => {
@@ -122,6 +129,13 @@ function MenuPopover({ menu, onClose }: { menu: OpenMenu; onClose: () => void })
         accessibilityRole="menu"
       >
         <ScrollView contentContainerStyle={styles.items} keyboardShouldPersistTaps="always" bounces={false}>
+          {menu.header !== null && (
+            <View style={styles.header}>
+              <Text style={styles.headerText} numberOfLines={1}>
+                {menu.header}
+              </Text>
+            </View>
+          )}
           {menu.actions.map((action) => (
             <MenuItem key={action.label} action={action} onPress={() => run(action)} />
           ))}
@@ -160,12 +174,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.menu,
     boxShadow: shadows.floating,
   },
-  items: { padding: PADDING },
+  items: { padding: MENU_PADDING },
+  header: { height: MENU_HEADER_HEIGHT, justifyContent: "center", paddingHorizontal: 12 },
+  headerText: { ...type.label, color: colors.soft },
   item: {
     flexDirection: "row",
     alignItems: "center",
     gap: 13,
-    height: ITEM_HEIGHT,
+    height: MENU_ITEM_HEIGHT,
     paddingLeft: 12,
     paddingRight: 14,
     borderRadius: ITEM_RADIUS,

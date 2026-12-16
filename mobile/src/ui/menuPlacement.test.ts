@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { placeMenu, type MenuSpace } from "./menuPlacement.ts";
+import { menuHeightOf, placeMenu, type MenuSpace } from "./menuPlacement.ts";
 
 const PHONE: MenuSpace = { width: 400, height: 800, keyboardHeight: 0, menuHeight: 156 };
 
@@ -31,4 +31,16 @@ test("a menu that fits nowhere takes the larger side and scrolls", () => {
   const placed = placeMenu({ x: 20, y: 100, width: 46, height: 46 }, { ...PHONE, menuHeight: 2000 });
   assert.equal(placed.isBelow, true);
   assert.equal(placed.maxHeight, 626);
+});
+
+test("counts the header in the height of a menu", () => {
+  assert.equal(menuHeightOf({ itemCount: 2, hasHeader: false }), 108);
+  assert.equal(menuHeightOf({ itemCount: 2, hasHeader: true }), 144);
+});
+
+test("a menu for something taller than the screen covers its end", () => {
+  const placed = placeMenu({ x: 60, y: -200, width: 320, height: 1200 }, { ...PHONE, keyboardHeight: 280 });
+  assert.equal(placed.isBelow, true);
+  assert.equal(placed.top, 344);
+  assert.equal(placed.maxHeight, 156);
 });
