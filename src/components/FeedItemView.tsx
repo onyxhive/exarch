@@ -179,6 +179,7 @@ export const FeedItemView = memo(function FeedItemView({ item, liveStepId, isTur
       return <QuestionRow request={item} />;
     case "permission":
     case "subagent":
+    case "turnEnd":
       return null;
   }
 });

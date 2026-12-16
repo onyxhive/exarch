@@ -13,6 +13,10 @@ function user(id: string, text = id): FeedItem {
   return { id, kind: "user", text, time: "" };
 }
 
+function turnEnd(id: string): FeedItem {
+  return { id, kind: "turnEnd" };
+}
+
 function reply(id: string, markdown: string, isFinal = true): FeedItem {
   return { id, kind: "agent", messageId: id, blockIndex: 0, markdown, isFinal, time: "" };
 }
@@ -155,8 +159,8 @@ test("collects the whole reply of a turn without its steps", () => {
     user("3"),
     reply("c", "Last"),
   ];
-  const { beforeUser, latest } = turnReplies(items, false);
-  assert.deepEqual([...beforeUser], [["2", { itemId: "b", text: "# One\n\n- two\n- three" }]]);
+  const { beforeItem, latest } = turnReplies(items, false);
+  assert.deepEqual([...beforeItem], [["2", { itemId: "b", text: "# One\n\n- two\n- three" }]]);
   assert.deepEqual(latest, { itemId: "c", text: "Last" });
 });
 
@@ -164,8 +168,26 @@ test("offers no copy of a reply that is still being written", () => {
   const writing = [user("1"), reply("a", "One", false)];
   assert.equal(turnReplies(writing, true).latest, null);
   assert.equal(turnReplies([user("1"), reply("a", "One")], true).latest, null);
-  assert.equal(turnReplies([...writing, user("2")], true).beforeUser.size, 0);
+  assert.equal(turnReplies([...writing, user("2")], true).beforeItem.size, 0);
   assert.deepEqual(turnReplies(writing, false).latest, { itemId: "a", text: "One" });
+});
+
+test("keeps the reply before an automatic turn apart from the one after it", () => {
+  const items = [user("1"), reply("a", "One"), turnEnd("e"), reply("b", "Two"), turnEnd("f")];
+  const { beforeItem, latest } = turnReplies(items, false);
+  assert.deepEqual([...beforeItem], [["b", { itemId: "a", text: "One" }]]);
+  assert.deepEqual(latest, { itemId: "b", text: "Two" });
+  assert.deepEqual([...turnReplies(items.slice(0, 4), true).beforeItem.keys()], ["b"]);
+  assert.equal(turnReplies(items.slice(0, 3), true).latest, null);
+});
+
+test("draws the end of a turn as nothing but the copy row of its reply", () => {
+  const rowsOf = (...items: FeedItem[]) =>
+    new ThreadRows().rowsFor(input(items, { isTurnActive: false })).map(({ key, gap }) => ({ key, gap }));
+  const first = [user("1"), reply("a", "One")];
+  assert.deepEqual(rowsOf(...first, turnEnd("e")), rowsOf(...first));
+  assert.deepEqual(rowsOf(...first, turnEnd("e"), user("2")), rowsOf(...first, user("2")));
+  assert.deepEqual(rowsOf(...first, turnEnd("e"), reply("b", "Two")).map(({ key }) => key), ["1", "a:0", "a:copy", "b:0"]);
 });
 
 test("puts one copy row at the end of every turn but the last", () => {

@@ -213,7 +213,7 @@ export class ThreadRows {
     const replies = turnReplies(input.items, input.isTurnActive);
     const sections = input.items.flatMap((item) => {
       const section = this.sectionOf(item, input, notes);
-      return [...copySections(replies.beforeUser.get(item.id)), ...(section ? [section] : [])];
+      return [...copySections(replies.beforeItem.get(item.id)), ...(section ? [section] : [])];
     });
     const unsent = input.waiting.map((outgoing): Section => {
       const { id, text, images, isFailed } = outgoing;
@@ -251,6 +251,7 @@ export class ThreadRows {
       }
       case "permission":
       case "question":
+      case "turnEnd":
         return null;
     }
   }

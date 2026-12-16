@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ChatFeed } from "@desktop/feed";
 import type { FeedItem } from "@desktop/types";
-import { isCompactSummary } from "../../../src/compactSummary.ts";
 import { lacksCommand, OlderPages, withOlderItems, type OlderPageRequest } from "./historyPages.ts";
 
 function note(id: string): FeedItem {
@@ -42,13 +41,6 @@ test("shows a message once when an older page overlaps the loaded ones", () => {
     ["a", "b", "c"],
   );
   assert.equal(merged.items[1], feed.items[0]);
-});
-
-test("knows a compact summary by its opening only", () => {
-  const opening = "This session is being continued from a previous conversation that ran out of context.";
-  assert.equal(isCompactSummary(`${opening} The summary below covers the earlier part.\n\nSummary:\n1. Walrus`), true);
-  assert.equal(isCompactSummary(`Why does it say "${opening}"?`), false);
-  assert.equal(isCompactSummary("This session is being continued from a previous conversation, right?"), false);
 });
 
 test("falls back to the full history only when the hive lacks paging", () => {

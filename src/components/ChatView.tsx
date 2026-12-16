@@ -77,7 +77,8 @@ function turnReplyIndexes(feed: FeedItem[], isRunning: boolean): Set<number> {
   let latestReply: number | null = null;
   feed.forEach((item, index) => {
     if (item.kind === "agent") latestReply = index;
-    if (item.kind !== "user" || latestReply === null) return;
+    const endsReply = item.kind === "user" || item.kind === "turnEnd";
+    if (!endsReply || latestReply === null) return;
     replies.add(latestReply);
     latestReply = null;
   });
@@ -97,6 +98,7 @@ function feedBlocks(feed: FeedItem[]): FeedBlock[] {
   feed.forEach((item, index) => {
     if (!TURN_ACTIVITY_KINDS.has(item.kind)) openApprovals = null;
     if (!LAUNCH_PASSTHROUGH_KINDS.has(item.kind)) openLaunches = null;
+    if (item.kind === "turnEnd") return;
     if (item.kind === "subagent") {
       if (openLaunches) openLaunches.agentIds.push(item.toolUseId);
       else blocks.push((openLaunches = { kind: "launches", key: item.id, index, agentIds: [item.toolUseId] }));

@@ -1,8 +1,8 @@
 import type { AgentEvent, ToolSummary } from "./agentEvents";
-import { isCompactSummary } from "./compactSummary";
-import { itemIdFor, newItemId } from "./feedItemIds";
+import { isAutomaticText, startsAutomaticTurn } from "./automaticText.ts";
+import { itemIdFor, newItemId } from "./feedItemIds.ts";
 import type { LineEvent } from "./loadedHistory";
-import { clockTime } from "./tasks";
+import { clockTime } from "./tasks.ts";
 import type { FeedItem, ImageAttachment, PermissionDecision, RunningShell, Step } from "./types";
 
 export interface ChatFeed {
@@ -43,7 +43,9 @@ type AgentItem = Extract<FeedItem, { kind: "agent" }>;
 type StepsItem = Extract<FeedItem, { kind: "steps" }>;
 type SubagentItem = Extract<FeedItem, { kind: "subagent" }>;
 type UserItem = Extract<FeedItem, { kind: "user" }>;
+type TextDeltaEvent = Extract<LineEvent, { kind: "textDelta" }>;
 type TextEvent = Extract<LineEvent, { kind: "text" }>;
+type UserTextEvent = Extract<LineEvent, { kind: "userText" }>;
 type ToolStartedEvent = Extract<LineEvent, { kind: "toolStarted" }>;
 
 function idOf(feed: ChatFeed, event: LineEvent): string {
@@ -58,7 +60,12 @@ function withItems(feed: ChatFeed, items: FeedItem[]): ChatFeed {
   return { ...feed, items };
 }
 
-function appendDelta(feed: ChatFeed, messageId: string, index: number, text: string): ChatFeed {
+function withTurnEnd(feed: ChatFeed, event: LineEvent): ChatFeed {
+  return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "turnEnd" }]);
+}
+
+function appendDelta(feed: ChatFeed, event: TextDeltaEvent): ChatFeed {
+  const { messageId, index, text } = event;
   const position = feed.items.findLastIndex(
     (item) => isAgentItem(item) && item.messageId === messageId && item.blockIndex === index && !item.isFinal,
   );
@@ -281,21 +288,24 @@ function replaceRequest(feed: ChatFeed, requestId: string, replacement: FeedItem
 function endTurn(feed: ChatFeed, event: Extract<LineEvent, { kind: "turnEnded" }>): ChatFeed {
   const shells = withoutShells(feed.shells, (shell) => !shell.isBackground);
   const settled = { ...feed, runningTools: {}, shells, turnStartedAt: null };
-  if (!event.isError || !event.message) return settled;
+  if (!event.isError || !event.message) return withTurnEnd(settled, event);
   const failure: FeedItem = { id: idOf(feed, event), kind: "note", text: `The turn failed: ${event.message}` };
-  return withItems(settled, [...settled.items, failure]);
+  return withTurnEnd(withItems(settled, [...settled.items, failure]), event);
+}
+
+function addUserText(feed: ChatFeed, event: UserTextEvent): ChatFeed {
+  const { text, images } = event;
+  if (startsAutomaticTurn(text)) return withTurnEnd(feed, event);
+  if (isAutomaticText(text)) return feed;
+  return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "user", text, time: "", images }]);
 }
 
 export function reduceFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
   switch (event.kind) {
     case "userText":
-      if (isCompactSummary(event.text)) return feed;
-      return withItems(feed, [
-        ...feed.items,
-        { id: idOf(feed, event), kind: "user", text: event.text, time: "", images: event.images },
-      ]);
+      return addUserText(feed, event);
     case "textDelta":
-      return appendDelta(feed, event.messageId, event.index, event.text);
+      return appendDelta(feed, event);
     case "text":
       return finalizeText(feed, event);
     case "toolStarted":
@@ -322,7 +332,7 @@ export function reduceFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
     case "permissionDecided":
       return withDecision(feed, event.requestId, event.decision);
     case "questionAnswered":
-      return withAnswers(feed, event.requestId, event.answers);
+      return withAnswers(feed, event);
     case "interrupted":
       return withItems(feed, [...feed.items, { id: idOf(feed, event), kind: "interrupted" }]);
     case "turnEnded":
@@ -362,7 +372,7 @@ function stampToolGroup(feed: ChatFeed, toolUseId: string): ChatFeed {
 }
 
 export function reduceLiveFeed(feed: ChatFeed, event: LineEvent): ChatFeed {
-  if (event.kind === "userText" && !isCompactSummary(event.text)) {
+  if (event.kind === "userText" && !isAutomaticText(event.text)) {
     const { text, images = [] } = event;
     return withUserItem(feed, { id: idOf(feed, event), kind: "user", text, time: clockTime(), images });
   }
@@ -381,7 +391,8 @@ function withUserItem(feed: ChatFeed, item: UserItem): ChatFeed {
 }
 
 export function withSentMessage(feed: ChatFeed, text: string, images: ImageAttachment[]): ChatFeed {
-  return withUserItem(feed, { id: newItemId(), kind: "user", text, time: clockTime(), images });
+  const sent: UserItem = { id: newItemId(), kind: "user", text, time: clockTime(), images };
+  return withUserItem(feed, sent);
 }
 
 function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDecision): ChatFeed {
@@ -396,7 +407,8 @@ function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDec
   };
 }
 
-function withAnswers(feed: ChatFeed, requestId: string, answers: Record<string, string>): ChatFeed {
+function withAnswers(feed: ChatFeed, event: Extract<LineEvent, { kind: "questionAnswered" }>): ChatFeed {
+  const { requestId, answers } = event;
   const text = Object.entries(answers)
     .map(([question, answer]) => `${question}\n→ ${answer}`)
     .join("\n\n");

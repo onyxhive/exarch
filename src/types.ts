@@ -106,6 +106,7 @@ export type FeedItem = { id: string } & (
   | { kind: "agent"; messageId: string; blockIndex: number; markdown: string; isFinal: boolean; time: string }
   | { kind: "steps"; files: number; steps: Step[]; time: string }
   | { kind: "interrupted" }
+  | { kind: "turnEnd" }
   | { kind: "note"; text: string }
   | {
       kind: "permission";

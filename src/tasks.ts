@@ -1,6 +1,6 @@
 import type { ChatFeed } from "./feed";
-import { runningActivity } from "./feed";
-import { timestampFormat, type TimestampFormat } from "./preferences";
+import { runningActivity } from "./feed.ts";
+import { timestampFormat, type TimestampFormat } from "./preferences.ts";
 import type { Chat, Task } from "./types";
 
 const TITLE_LENGTH = 60;

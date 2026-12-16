@@ -8,29 +8,37 @@ export interface Reply {
 }
 
 export interface TurnReplies {
-  readonly beforeUser: ReadonlyMap<string, Reply>;
+  readonly beforeItem: ReadonlyMap<string, Reply>;
   readonly latest: Reply | null;
 }
 
 const PART_BREAK = "\n\n";
 
-function replyOf(parts: readonly AgentItem[], isTurnActive: boolean): Reply | null {
+function replyOf(parts: readonly AgentItem[], canStillGrow: boolean): Reply | null {
   const written = parts.filter((part) => part.markdown.trim() !== "");
   const last = written.at(-1);
-  const isStillWriting = isTurnActive && parts.some((part) => !part.isFinal);
+  const isStillWriting = canStillGrow && parts.some((part) => !part.isFinal);
   if (!last || isStillWriting) return null;
-  return { itemId: last.id, text: written.map((part) => part.markdown).join(PART_BREAK) };
+  const text = written.map((part) => part.markdown).join(PART_BREAK);
+  return { itemId: last.id, text };
 }
 
 export function turnReplies(items: readonly FeedItem[], isTurnActive: boolean): TurnReplies {
-  const beforeUser = new Map<string, Reply>();
+  const beforeItem = new Map<string, Reply>();
   let parts: AgentItem[] = [];
+  let hasTurnEnded = false;
   for (const item of items) {
+    if (item.kind === "turnEnd") {
+      hasTurnEnded = true;
+      continue;
+    }
+    if (item.kind === "user" || hasTurnEnded) {
+      const reply = replyOf(parts, isTurnActive && !hasTurnEnded);
+      if (reply) beforeItem.set(item.id, reply);
+      parts = [];
+      hasTurnEnded = false;
+    }
     if (item.kind === "agent") parts.push(item);
-    if (item.kind !== "user") continue;
-    const reply = replyOf(parts, isTurnActive);
-    if (reply) beforeUser.set(item.id, reply);
-    parts = [];
   }
-  return { beforeUser, latest: isTurnActive ? null : replyOf(parts, isTurnActive) };
+  return { beforeItem, latest: isTurnActive ? null : replyOf(parts, isTurnActive) };
 }
