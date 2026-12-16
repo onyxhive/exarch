@@ -290,7 +290,10 @@ impl AgentProcess {
 
     fn pending_prompts(&self) -> Vec<LineEvent> {
         let permissions = locked(&self.permissions);
-        permissions.values().map(|request| LineEvent { event: request.prompt.clone(), line_id: None }).collect()
+        permissions
+            .values()
+            .map(|request| LineEvent { event: request.prompt.clone(), line_id: None, happened_at: None })
+            .collect()
     }
 
     fn send_switch(&self, switch: &LiveSwitch, before: &Chat) -> AppResult<()> {
@@ -312,7 +315,7 @@ fn emit_event(hive: &Hive, chat_id: &str, event: &LineEvent) {
 }
 
 fn announce(hive: &Hive, chat_id: &str, event: AgentEvent) {
-    emit_event(hive, chat_id, &LineEvent { event, line_id: None });
+    emit_event(hive, chat_id, &LineEvent::happening_now(event));
 }
 
 fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
@@ -526,9 +529,9 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
             for notice in parser.take_control_notices() {
                 apply_notice(&hive, &chat_id, &process, notice);
             }
-            for line_event in &events {
+            for line_event in events.into_iter().map(LineEvent::or_happening_now) {
                 apply_event(&hive, &chat_id, &process, &line_event.event);
-                emit_event(&hive, &chat_id, line_event);
+                emit_event(&hive, &chat_id, &line_event);
             }
         });
         wait_for_exit(&process);
@@ -536,7 +539,7 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
         let activity = locked(&process.activity);
         if activity.is_busy() && !activity.is_closing {
             let exited = AgentEvent::ProcessExited { message: exit_message(&process) };
-            emit_event(&hive, &chat_id, &LineEvent { event: exited, line_id: None });
+            announce(&hive, &chat_id, exited);
             change_state(&hive, &chat_id, ChatState::Failed);
         }
     });
@@ -835,7 +838,10 @@ impl Hive {
         };
         let message_id = new_id();
         process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
-        let sent = LineEvent { event: protocol::sent_user_text(text, &attachments), line_id: Some(message_id) };
+        let sent = LineEvent {
+            line_id: Some(message_id),
+            ..LineEvent::happening_now(protocol::sent_user_text(text, &attachments))
+        };
         emit_event(self, chat_id, &sent);
         if is_first_message {
             let description: String = text.chars().take(MAX_TITLE_DESCRIPTION_LENGTH).collect();
@@ -1245,7 +1251,9 @@ mod tests {
         let sink = seen.clone();
         hive.events().subscribe(move |event| {
             if event.name == CHAT_EVENT {
-                let payload: serde_json::Value = serde_json::from_str(event.payload.get()).unwrap();
+                let mut payload: serde_json::Value = serde_json::from_str(event.payload.get()).unwrap();
+                let moment = payload["event"].as_object_mut().unwrap().remove("happenedAt");
+                assert!(moment.is_some_and(|moment| moment.is_i64()), "{payload}");
                 locked(&sink).push(payload["event"].clone());
             }
         });

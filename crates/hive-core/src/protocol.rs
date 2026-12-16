@@ -5,9 +5,10 @@ use serde_json::{Value, json};
 
 use crate::attachments::Attachment;
 use crate::chats::PermissionMode;
+use crate::db::now_millis;
 use crate::file_edits::{TextEdit, edits_of};
 use crate::runtime::PermissionDecision;
-use crate::usage::{self, PlanUsage, RateLimitWindows};
+use crate::usage::{self, PlanUsage, RateLimitWindows, epoch_millis_of};
 
 const ASK_USER_QUESTION: &str = "AskUserQuestion";
 const DETAIL_LENGTH: usize = 160;
@@ -228,6 +229,18 @@ pub struct LineEvent {
     pub event: AgentEvent,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub happened_at: Option<i64>,
+}
+
+impl LineEvent {
+    pub fn happening_now(event: AgentEvent) -> Self {
+        LineEvent { event, line_id: None, happened_at: Some(now_millis()) }
+    }
+
+    pub fn or_happening_now(self) -> Self {
+        LineEvent { happened_at: self.happened_at.or_else(|| Some(now_millis())), ..self }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -291,6 +304,7 @@ struct SystemLine {
     is_backgrounded: bool,
     #[serde(rename = "permissionMode")]
     permission_mode: Option<Value>,
+    timestamp: Option<Value>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -332,6 +346,7 @@ enum Delta {
 #[derive(Debug, Deserialize)]
 struct AssistantLine {
     uuid: Option<String>,
+    timestamp: Option<Value>,
     message: AssistantMessage,
     parent_tool_use_id: Option<String>,
     #[serde(default, rename = "isSidechain")]
@@ -382,6 +397,7 @@ struct ImageSourceLine {
 #[derive(Debug, Deserialize)]
 struct UserLine {
     uuid: Option<String>,
+    timestamp: Option<Value>,
     message: UserMessage,
     parent_tool_use_id: Option<String>,
     #[serde(default, rename = "isMeta")]
@@ -406,6 +422,7 @@ enum UserContent {
 
 #[derive(Debug, Deserialize)]
 struct ResultLine {
+    timestamp: Option<Value>,
     #[serde(default)]
     subtype: String,
     #[serde(default)]
@@ -496,6 +513,7 @@ struct SubagentLaunch {
 pub struct StreamParser {
     source: Source,
     line_id: Option<String>,
+    happened_at: Option<i64>,
     current_message_id: Option<String>,
     pending_permissions: Vec<PermissionRequest>,
     notices: Vec<ControlNotice>,
@@ -626,11 +644,16 @@ fn questions_of(input: &Value) -> Vec<Question> {
     input.get("questions").cloned().and_then(|questions| serde_json::from_value(questions).ok()).unwrap_or_default()
 }
 
+fn moment_of(timestamp: Option<&Value>) -> Option<i64> {
+    timestamp.and_then(Value::as_str).and_then(epoch_millis_of)
+}
+
 impl StreamParser {
     pub fn new(source: Source) -> Self {
         StreamParser {
             source,
             line_id: None,
+            happened_at: None,
             current_message_id: None,
             pending_permissions: Vec::new(),
             notices: Vec::new(),
@@ -650,11 +673,13 @@ impl StreamParser {
     pub fn parse_line_events(&mut self, line: &str) -> Vec<LineEvent> {
         let events = self.parse_line(line);
         let line_id = self.line_id.take();
-        events.into_iter().map(|event| LineEvent { event, line_id: line_id.clone() }).collect()
+        let happened_at = self.happened_at.take();
+        events.into_iter().map(|event| LineEvent { event, line_id: line_id.clone(), happened_at }).collect()
     }
 
     pub fn parse_line(&mut self, line: &str) -> Vec<AgentEvent> {
         self.line_id = None;
+        self.happened_at = None;
         let Some(json) = json_start(line) else {
             return Vec::new();
         };
@@ -670,7 +695,10 @@ impl StreamParser {
             Incoming::StreamEvent(stream) => self.stream_events(stream),
             Incoming::Assistant(assistant) => self.assistant_events(assistant),
             Incoming::User(user) => self.user_events(user),
-            Incoming::Result(result) => vec![Self::turn_end(result)],
+            Incoming::Result(result) => {
+                self.happened_at = moment_of(result.timestamp.as_ref());
+                vec![Self::turn_end(result)]
+            }
             Incoming::ControlRequest(request) => self.control_request_events(request),
             Incoming::ControlResponse(response) => self.control_response_events(response),
             Incoming::ControlCancelRequest(cancel) => {
@@ -685,6 +713,7 @@ impl StreamParser {
     }
 
     fn system_events(&mut self, system: SystemLine) -> Vec<AgentEvent> {
+        self.happened_at = moment_of(system.timestamp.as_ref());
         let reported_mode = system.permission_mode.clone().and_then(|mode| serde_json::from_value(mode).ok());
         if let Some(mode) = reported_mode {
             self.notices.push(ControlNotice::PermissionModeReported(mode));
@@ -781,6 +810,7 @@ impl StreamParser {
 
     fn assistant_events(&mut self, assistant: AssistantLine) -> Vec<AgentEvent> {
         self.line_id = assistant.uuid;
+        self.happened_at = moment_of(assistant.timestamp.as_ref());
         let parent = assistant.parent_tool_use_id;
         let is_nested = parent.is_some() || assistant.is_sidechain;
         let message_id = assistant.message.id;
@@ -844,6 +874,7 @@ impl StreamParser {
 
     fn user_events(&mut self, user: UserLine) -> Vec<AgentEvent> {
         self.line_id = user.uuid;
+        self.happened_at = moment_of(user.timestamp.as_ref());
         let shows_text = self.source == Source::Transcript
             && user.parent_tool_use_id.is_none()
             && !user.is_meta
@@ -1294,10 +1325,10 @@ mod tests {
     #[test]
     fn serializes_the_line_id_beside_the_event_fields() {
         let text = AgentEvent::Text { message_id: "m1".into(), text: "ok".into() };
-        let lined = LineEvent { event: text.clone(), line_id: Some("u1".into()) };
-        let expected = json!({"kind": "text", "messageId": "m1", "text": "ok", "lineId": "u1"});
+        let lined = LineEvent { event: text.clone(), line_id: Some("u1".into()), happened_at: Some(5) };
+        let expected = json!({"kind": "text", "messageId": "m1", "text": "ok", "lineId": "u1", "happenedAt": 5});
         assert_eq!(serde_json::to_value(&lined).unwrap(), expected);
-        let unlined = LineEvent { event: text, line_id: None };
+        let unlined = LineEvent { event: text, line_id: None, happened_at: None };
         assert_eq!(serde_json::to_value(&unlined).unwrap(), json!({"kind": "text", "messageId": "m1", "text": "ok"}));
     }
 
@@ -1603,7 +1634,8 @@ mod tests {
         let sent = user_message("look", &attachments, "u1");
         let mut transcript = StreamParser::new(Source::Transcript);
         let read_back = transcript.parse_line_events(&sent);
-        let announced = LineEvent { event: sent_user_text("look", &attachments), line_id: Some("u1".into()) };
+        let announced =
+            LineEvent { event: sent_user_text("look", &attachments), line_id: Some("u1".into()), happened_at: None };
         assert_eq!(read_back, vec![announced]);
     }
 
@@ -1629,6 +1661,32 @@ mod tests {
             transcript.parse_line(typed),
             vec![AgentEvent::UserText { text: "Summary of the earlier work.".into(), images: Vec::new() }]
         );
+    }
+
+    #[test]
+    fn dates_transcript_events_by_the_timestamp_of_their_line() {
+        let moment_in = |timestamp: &str| {
+            let line = format!(
+                r#"{{"type":"assistant","uuid":"a1","timestamp":{timestamp},"message":{{"id":"m1","content":[{{"type":"text","text":"ok"}}]}}}}"#
+            );
+            let events = StreamParser::new(Source::Transcript).parse_line_events(&line);
+            assert_eq!(events.len(), 1, "{timestamp}");
+            events[0].happened_at
+        };
+        assert_eq!(moment_in(r#""1970-01-01T00:00:01.250Z""#), Some(1_250));
+        assert_eq!(moment_in(r#""yesterday""#), None);
+        assert_eq!(moment_in("12"), None);
+        assert_eq!(moment_in("null"), None);
+    }
+
+    #[test]
+    fn keeps_the_moment_of_a_live_line_and_dates_the_others_now() {
+        let text = AgentEvent::Text { message_id: "m1".into(), text: "ok".into() };
+        let dated = LineEvent { event: text.clone(), line_id: None, happened_at: Some(5) };
+        assert_eq!(dated.clone().or_happening_now(), dated);
+        let before = now_millis();
+        let undated = LineEvent { event: text, line_id: None, happened_at: None };
+        assert!(undated.or_happening_now().happened_at.unwrap() >= before);
     }
 
     #[test]

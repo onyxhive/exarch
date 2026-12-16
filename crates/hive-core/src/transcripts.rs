@@ -319,10 +319,12 @@ mod tests {
             LineEvent {
                 event: AgentEvent::Text { message_id: "m1".into(), text: "a".into() },
                 line_id: Some("u1".into()),
+                happened_at: None,
             },
             LineEvent {
                 event: AgentEvent::UserText { text: "look".into(), images: vec![image("AAAA"), image("BBBB")] },
                 line_id: Some("u1".into()),
+                happened_at: None,
             },
         ];
         assert_eq!(image_at(events.clone(), "u1", 1).unwrap(), image("BBBB"));
