@@ -28,7 +28,8 @@ export function DockFrame({ motion, keepsRoom, above, children }: DockFrameProps
 
   function fit({ nativeEvent }: LayoutChangeEvent) {
     const next = nativeEvent.layout.height;
-    const isTyping = Math.abs(next - shownHeight.current) <= LINE_GROWTH;
+    const growth = next - shownHeight.current;
+    const isTyping = growth >= 0 && growth <= LINE_GROWTH;
     const isInstant = shownHeight.current === 0 || isTyping || isMotionReduced;
     shownHeight.current = next;
     const reach = () => (isInstant ? next : withTiming(next, timings.reorder));
