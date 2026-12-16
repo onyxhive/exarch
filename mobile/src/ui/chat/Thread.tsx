@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactElement, type Ref } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } from "react";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
 import { colors, space } from "../theme";
@@ -8,7 +8,7 @@ import { ThreadScrollerContext, ThreadScrollView } from "./ThreadScrollView";
 import type { useThreadScroll } from "./useThreadScroll";
 
 interface ThreadProps {
-  ref: Ref<FlashListRef<ThreadRow>>;
+  ref: RefObject<FlashListRef<ThreadRow> | null>;
   rows: readonly ThreadRow[];
   scroll: ReturnType<typeof useThreadScroll>;
   isLoadingLatest: boolean;
@@ -33,6 +33,11 @@ function rowType(row: ThreadRow): string {
   return row.kind === "leaf" ? row.leaf.content.kind : row.kind;
 }
 
+function measureLastRow(list: FlashListRef<ThreadRow> | null, index: number): void {
+  const isMeasured = list?.getLayout(index)?.isHeightMeasured ?? false;
+  if (!isMeasured) void list?.scrollToIndex({ index, animated: false, viewPosition: 1 });
+}
+
 export function Thread({
   ref,
   rows,
@@ -44,11 +49,18 @@ export function Thread({
   onLoadOlder,
   footer,
 }: ThreadProps) {
-  const { threadScroller, listeners, settle } = scroll;
+  const { threadScroller, listeners, settle, isAtLatest } = scroll;
   const [firstShown] = useState(rows.length - 1);
   const [isPlaced, setIsPlaced] = useState(false);
 
   useLayoutEffect(() => settle(), [settle, isLoadingLatest, isLoadingOlder]);
+
+  const wasLoadingLatest = useRef(isLoadingLatest);
+  useLayoutEffect(() => {
+    const hasArrived = wasLoadingLatest.current && !isLoadingLatest;
+    wasLoadingLatest.current = isLoadingLatest;
+    if (hasArrived && isAtLatest) measureLastRow(ref.current, rows.length - 1);
+  }, [ref, rows, isLoadingLatest, isAtLatest]);
 
   const renderRow = ({ item }: ListRenderItemInfo<ThreadRow>) => (
     <ThreadRowView row={item} isHighlighted={item.itemId === highlightedId} actions={actions} />
