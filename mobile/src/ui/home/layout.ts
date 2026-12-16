@@ -4,6 +4,7 @@ import { space } from "@/ui/theme";
 export const CHROME_FONT_SCALE = 1.4;
 export const DOCK_HEIGHT = 62;
 export const GLYPH_COLUMN = 32;
+export const FIXED_ROWS = { disabled: true };
 
 const LIST_END_GAP = 24;
 

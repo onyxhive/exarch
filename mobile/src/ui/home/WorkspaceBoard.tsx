@@ -20,7 +20,7 @@ import { ChatRow, doneChangeOf } from "./ChatRow";
 import { FilterRow } from "./FilterRow";
 import { HomeEmpty } from "./HomeEmpty";
 import { HomeNotice, type Notice } from "./HomeNotice";
-import { useDockLayout } from "./layout";
+import { FIXED_ROWS, useDockLayout } from "./layout";
 import { openChat } from "./links";
 import { ListFade } from "./ListFade";
 import { RequestCard } from "./RequestCard";
@@ -46,7 +46,6 @@ interface RowMenu {
 }
 
 const NEAR_END = 0.6;
-const FIXED_ROWS = { disabled: true };
 
 const keyOf = (row: HomeRow) => row.key;
 

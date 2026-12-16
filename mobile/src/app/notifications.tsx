@@ -9,6 +9,7 @@ import { hideUndoNotice, useUndoNotice } from "@/hive/useChatDone";
 import { useNotices } from "@/hive/useNotices";
 import { useOfflineMachines } from "@/hive/useOfflineMachines";
 import { HomeEmpty } from "@/ui/home/HomeEmpty";
+import { FIXED_ROWS } from "@/ui/home/layout";
 import { SectionHeading, SkeletonRows } from "@/ui/home/SectionRows";
 import { useMovingRows } from "@/ui/home/useMovingRows";
 import { NoticeRow } from "@/ui/notices/NoticeRow";
@@ -76,6 +77,7 @@ function Notifications() {
           extraData={renderRow}
           keyExtractor={keyOf}
           getItemType={typeOf}
+          maintainVisibleContentPosition={FIXED_ROWS}
           contentContainerStyle={{ paddingTop: space.sm, paddingBottom: insets.bottom + ROOM_FOR_UNDO }}
           showsVerticalScrollIndicator={false}
           {...touches}
