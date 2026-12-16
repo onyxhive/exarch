@@ -50,7 +50,7 @@ export function Thread({
   const [firstShown] = useState(rows.length - 1);
   const [isPlaced, setIsPlaced] = useState(false);
 
-  useLayoutEffect(() => settle(), [settle, isLoadingLatest]);
+  useLayoutEffect(() => settle(), [settle, isLoadingLatest, isLoadingOlder]);
 
   const renderRow = ({ item }: ListRenderItemInfo<ThreadRow>) => (
     <ThreadRowView row={item} isHighlighted={item.itemId === highlightedId} actions={actions} />
