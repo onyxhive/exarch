@@ -29,6 +29,7 @@ import type { Chat, Provider, Task, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
 import { commandsByRecentUse } from "./planUsage";
 import { useChats } from "./useChats";
+import { useDesktopChatView } from "./useDesktopChatView";
 import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
 import { isTurnActiveStatus, statusSectionsOf } from "./status";
@@ -284,6 +285,7 @@ export default function App() {
   openChatRef.current = openChat;
 
   useEffect(() => watchWindowFocus((chatId) => openChatRef.current(chatId)), []);
+  useDesktopChatView(view === "chat" ? (selectedTask?.id ?? null) : null);
 
   function openNotification(toast: Toast) {
     notificationHistory.markRead(toast.id);

@@ -1,4 +1,5 @@
 mod background;
+mod chat_focus;
 mod commands;
 mod desktop;
 mod editors;
@@ -12,6 +13,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use chat_focus::FocusedChat;
 use hive_core::hive::Hive;
 use hive_core::legacy_data::{self, LegacyData};
 use remote::RemoteAccess;
@@ -89,6 +91,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     hive.start_search_indexer();
     hive.start_scheduler();
     hive.hold_phone_alerts_while(presence::is_user_at_mac);
+    app.manage(FocusedChat::new(hive.desktop_chat_viewer()));
     resume_remote_access(app, &hive);
     app.manage(hive);
     app.manage(voice::VoiceRecorder::default());
@@ -111,6 +114,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(set_up)
+        .on_window_event(chat_focus::forget_focused_chat_on_blur)
         .invoke_handler(tauri::generate_handler![
             commands::list_workspaces,
             commands::create_workspace,
@@ -142,6 +146,7 @@ pub fn run() {
             commands::get_settings,
             commands::set_setting,
             commands::send_test_phone_notification,
+            chat_focus::view_chat_on_desktop,
             commands::send_message,
             commands::interrupt_chat,
             commands::update_chat_options,
