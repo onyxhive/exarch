@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useCallback, useEffect } from "react";
+import { useFocusEffect } from "expo-router";
 import { CHAT_UPDATED } from "@desktop/agentEvents";
 import type { Chat } from "@desktop/types";
 import type { HiveClient } from "./client";
@@ -9,6 +10,8 @@ export function useChatSeen(client: HiveClient, chatId: string, chat: Chat | nul
   const cacheKey = cacheKeyOf(client);
 
   useEffect(() => markChatOpened(cacheKey, chatId), [cacheKey, chatId]);
+
+  useFocusEffect(useCallback(() => client.viewChat(chatId), [client, chatId]));
 
   useEffect(() => {
     if (chat) markChatShown(cacheKey, chat);

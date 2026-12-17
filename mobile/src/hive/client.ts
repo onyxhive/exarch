@@ -51,6 +51,7 @@ const RESTART_RETRY_MS = 2000;
 const RESTART_WAIT_MS = 120_000;
 const SOCKET_PATH = "/ws";
 const WATCH_CHATS_COMMAND = "watch_chats";
+const VIEW_CHAT_COMMAND = "view_chat";
 const PREFER_IMAGE_REFS_COMMAND = "prefer_image_refs";
 const RETRY_DELAYS_MS = [500, 1000, 2000, 4000, 8000, 15000];
 const MAX_JITTER_SHARE = 0.5;
@@ -127,6 +128,7 @@ export class HiveClient {
   private readonly eventListeners = new Map<string, Set<EventListener>>();
   private readonly statusListeners = new Set<() => void>();
   private readonly watchedChats = new Map<string, number>();
+  private viewedChat: { chatId: string } | null = null;
   private socket: HiveSocket | null = null;
   private status: HiveStatus = "offline";
   private identity: HiveIdentity | null = null;
@@ -202,6 +204,17 @@ export class HiveClient {
     if (this.status === "online") this.announceWatchedChats();
   }
 
+  viewChat(chatId: string): () => void {
+    const viewing = { chatId };
+    this.viewedChat = viewing;
+    if (this.status === "online") this.announceViewedChat();
+    return () => {
+      if (this.viewedChat !== viewing) return;
+      this.viewedChat = null;
+      if (this.status === "online") this.announceViewedChat();
+    };
+  }
+
   private preferImageRefs(): void {
     if (!this.socket) return;
     this.request(this.socket, PREFER_IMAGE_REFS_COMMAND, {}).catch(() => undefined);
@@ -211,6 +224,12 @@ export class HiveClient {
     if (!this.socket) return;
     const chatIds = [...this.watchedChats.keys()];
     this.request(this.socket, WATCH_CHATS_COMMAND, { chatIds }).catch(() => undefined);
+  }
+
+  private announceViewedChat(): void {
+    if (!this.socket) return;
+    const chatId = this.viewedChat?.chatId ?? null;
+    this.request(this.socket, VIEW_CHAT_COMMAND, { chatId }).catch(() => undefined);
   }
 
   private request<T>(socket: HiveSocket, cmd: string, args: Record<string, unknown>): Promise<T> {
@@ -280,6 +299,7 @@ export class HiveClient {
     this.restartingUntil = 0;
     this.preferImageRefs();
     this.announceWatchedChats();
+    if (this.viewedChat) this.announceViewedChat();
     this.setStatus("online");
   }
 

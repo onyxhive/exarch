@@ -301,6 +301,32 @@ test("a hive without watch support still works because the refusal is ignored", 
   assert.deepEqual(await chats, []);
 });
 
+function viewCalls(socket: FakeSocket): unknown[] {
+  return socket.sent.filter((message) => message.cmd === "view_chat").map((message) => message.args);
+}
+
+test("names the chat on screen on every hello and clears it only for the screen that set it", () => {
+  const hive = fakeHive();
+  hive.client.start();
+  hive.greet();
+  assert.deepEqual(viewCalls(hive.latest()), []);
+
+  const leaveFirst = hive.client.viewChat("c1");
+  const leaveSecond = hive.client.viewChat("c2");
+  leaveFirst();
+  assert.deepEqual(viewCalls(hive.latest()), [{ chatId: "c1" }, { chatId: "c2" }]);
+
+  hive.latest().handlers.onClose(1006);
+  hive.client.resume();
+  hive.greet();
+  assert.deepEqual(viewCalls(hive.latest()), [{ chatId: "c2" }]);
+
+  leaveSecond();
+  leaveSecond();
+  assert.deepEqual(viewCalls(hive.latest()), [{ chatId: "c2" }, { chatId: null }]);
+  hive.client.stop();
+});
+
 test("suspend closes the socket without retrying and resume reconnects at once", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
