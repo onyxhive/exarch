@@ -2,10 +2,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+const HELD_ALERT_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
 pub(crate) struct PendingAlert<T> {
     pub(crate) chat_id: String,
     pub(crate) change: u64,
-    pub(crate) lifetime: Duration,
     pub(crate) delivery: T,
 }
 
@@ -66,7 +67,7 @@ impl<T> HeldAlerts<T> {
         if ledger.latest_change(&pending.chat_id) != pending.change {
             return;
         }
-        let expires_at = now + pending.lifetime;
+        let expires_at = now + HELD_ALERT_LIFETIME;
         ledger.held.insert(pending.chat_id.clone(), HeldAlert { pending, expires_at });
     }
 
@@ -91,16 +92,8 @@ impl<T> HeldAlerts<T> {
 mod tests {
     use super::*;
 
-    const WAITING: Duration = Duration::from_secs(60 * 60);
-    const SETTLED: Duration = Duration::from_secs(24 * 60 * 60);
-
-    fn pending(
-        held: &HeldAlerts<&'static str>,
-        chat_id: &str,
-        lifetime: Duration,
-        delivery: &'static str,
-    ) -> PendingAlert<&'static str> {
-        PendingAlert { chat_id: chat_id.into(), change: held.latest_change(chat_id), lifetime, delivery }
+    fn pending(held: &HeldAlerts<&'static str>, chat_id: &str, delivery: &'static str) -> PendingAlert<&'static str> {
+        PendingAlert { chat_id: chat_id.into(), change: held.latest_change(chat_id), delivery }
     }
 
     fn released(held: &HeldAlerts<&'static str>, now: Instant) -> Vec<&'static str> {
@@ -112,11 +105,11 @@ mod tests {
         let held = HeldAlerts::default();
         let now = Instant::now();
         held.supersede("c1");
-        held.hold(pending(&held, "c1", WAITING, "c1 approval"), now);
+        held.hold(pending(&held, "c1", "c1 approval"), now);
         held.supersede("c2");
-        held.hold(pending(&held, "c2", SETTLED, "c2 finished"), now);
+        held.hold(pending(&held, "c2", "c2 finished"), now);
         held.supersede("c1");
-        held.hold(pending(&held, "c1", WAITING, "c1 question"), now);
+        held.hold(pending(&held, "c1", "c1 question"), now);
         assert_eq!(released(&held, now), ["c2 finished", "c1 question"]);
         assert!(held.is_empty());
     }
@@ -126,8 +119,8 @@ mod tests {
         let held = HeldAlerts::default();
         let now = Instant::now();
         held.supersede("c1");
-        held.hold(pending(&held, "c1", WAITING, "approval"), now);
-        let in_flight = pending(&held, "c1", SETTLED, "finished");
+        held.hold(pending(&held, "c1", "approval"), now);
+        let in_flight = pending(&held, "c1", "finished");
         held.supersede("c1");
         held.hold(in_flight, now);
         assert!(held.is_empty());
@@ -137,27 +130,26 @@ mod tests {
     fn cancelling_drops_only_that_chats_alert() {
         let held = HeldAlerts::default();
         let now = Instant::now();
-        held.hold(pending(&held, "c1", WAITING, "c1"), now);
-        held.hold(pending(&held, "c2", WAITING, "c2"), now);
+        held.hold(pending(&held, "c1", "c1"), now);
+        held.hold(pending(&held, "c2", "c2"), now);
         held.cancel("c1");
         assert_eq!(released(&held, now), ["c2"]);
     }
 
     #[test]
-    fn waiting_alerts_expire_after_an_hour_and_settled_ones_after_a_day() {
+    fn every_held_alert_waits_a_day_before_it_expires() {
         let held = HeldAlerts::default();
         let now = Instant::now();
-        held.hold(pending(&held, "waiting", WAITING, "approval"), now);
-        held.hold(pending(&held, "settled", SETTLED, "finished"), now);
-        held.forget_expired(now + WAITING - Duration::from_secs(1));
-        assert!(!held.is_empty());
-        held.forget_expired(now + WAITING);
-        assert_eq!(released(&held, now), ["finished"]);
-        held.hold(pending(&held, "settled", SETTLED, "finished"), now);
-        held.forget_expired(now + SETTLED);
+        let almost_a_day = now + HELD_ALERT_LIFETIME - Duration::from_secs(1);
+        held.hold(pending(&held, "waiting", "approval"), now);
+        held.hold(pending(&held, "settled", "finished"), now);
+        held.forget_expired(almost_a_day);
+        assert_eq!(released(&held, almost_a_day).len(), 2);
+        held.hold(pending(&held, "waiting", "approval"), now);
+        held.forget_expired(now + HELD_ALERT_LIFETIME);
         assert!(held.is_empty());
-        held.hold(pending(&held, "settled", SETTLED, "finished"), now);
-        assert!(released(&held, now + SETTLED).is_empty());
+        held.hold(pending(&held, "settled", "finished"), now);
+        assert!(released(&held, now + HELD_ALERT_LIFETIME).is_empty());
         assert!(held.is_empty());
     }
 }

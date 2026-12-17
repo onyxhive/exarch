@@ -436,6 +436,21 @@ mod tests {
     }
 
     #[test]
+    fn moving_a_chat_by_hand_drops_any_phone_alert_held_for_it() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let created = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let chat_id = created["id"].as_str().unwrap();
+        let before = hive.notifier().latest_alert_change(chat_id);
+        hive.dispatch("set_chat_state", &json!({"chatId": chat_id, "state": "done"})).unwrap();
+        let after_done = hive.notifier().latest_alert_change(chat_id);
+        hive.dispatch("set_chat_state", &json!({"chatId": chat_id, "state": "review"})).unwrap();
+        assert!(before < after_done && after_done < hive.notifier().latest_alert_change(chat_id));
+    }
+
+    #[test]
     fn announces_created_chats_and_state_changes_with_the_chat_as_payload() {
         let (hive, folder) = scratch_hive();
         let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
