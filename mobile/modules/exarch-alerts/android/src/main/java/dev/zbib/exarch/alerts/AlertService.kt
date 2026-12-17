@@ -1,0 +1,110 @@
+package dev.zbib.exarch.alerts
+
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import org.json.JSONObject
+
+private const val HIVES_EXTRA = "dev.zbib.exarch.alerts.hives"
+private const val CONNECTED_NOTICE_ID = 7878
+
+class AlertService : Service(), HiveEvents {
+  private val handler = Handler(Looper.getMainLooper())
+  private val sockets = mutableMapOf<String, HiveSocket>()
+  private lateinit var notices: AlertNotices
+  private lateinit var connectivity: ConnectivityManager
+  private val networkWatch = object : ConnectivityManager.NetworkCallback() {
+    override fun onAvailable(network: Network) {
+      handler.post { sockets.values.forEach(HiveSocket::reconnectSoon) }
+    }
+  }
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    running = this
+    notices = AlertNotices(this)
+    notices.prepareChannels()
+    connectivity = getSystemService(ConnectivityManager::class.java)
+    connectivity.registerDefaultNetworkCallback(networkWatch)
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (!enterForeground()) return stopListening()
+    intent?.getStringExtra(HIVES_EXTRA)?.let { hives -> HiveStore.save(this, hives) }
+    val hives = HiveStore.load(this)
+    if (hives.isEmpty()) return stopListening()
+    follow(hives)
+    return START_STICKY
+  }
+
+  override fun onDestroy() {
+    connectivity.unregisterNetworkCallback(networkWatch)
+    sockets.values.forEach(HiveSocket::stop)
+    sockets.clear()
+    running = null
+    super.onDestroy()
+  }
+
+  override fun onAlert(hive: Hive, alert: JSONObject) = notices.post(hive, alert)
+
+  override fun onChatUpdated(hive: Hive, chat: JSONObject) = notices.clearSettled(hive, chat)
+
+  private fun stopListening(): Int {
+    stopSelf()
+    return START_NOT_STICKY
+  }
+
+  private fun enterForeground(): Boolean =
+    runCatching {
+      ServiceCompat.startForeground(this, CONNECTED_NOTICE_ID, notices.connectedNotice(), foregroundType())
+    }.isSuccess
+
+  private fun foregroundType(): Int =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_REMOTE_MESSAGING
+    } else {
+      0
+    }
+
+  private fun follow(hives: List<Hive>) {
+    val wanted = hives.associateBy(Hive::id)
+    sockets.keys.filter { hiveId -> wanted[hiveId] != sockets[hiveId]?.hive }.forEach { hiveId ->
+      sockets.remove(hiveId)?.stop()
+    }
+    wanted.values.filter { hive -> hive.id !in sockets }.forEach { hive ->
+      sockets[hive.id] = HiveSocket(hive, this).also(HiveSocket::start)
+    }
+  }
+
+  companion object {
+    private var running: AlertService? = null
+
+    fun socketFor(hiveId: String): HiveSocket? = running?.sockets?.get(hiveId)
+
+    fun start(context: Context, hives: String) {
+      ContextCompat.startForegroundService(context, serviceIntent(context).putExtra(HIVES_EXTRA, hives))
+    }
+
+    fun resume(context: Context) {
+      runCatching { ContextCompat.startForegroundService(context, serviceIntent(context)) }
+    }
+
+    fun stop(context: Context) {
+      HiveStore.clear(context)
+      context.stopService(serviceIntent(context))
+    }
+
+    private fun serviceIntent(context: Context): Intent = Intent(context, AlertService::class.java)
+  }
+}
