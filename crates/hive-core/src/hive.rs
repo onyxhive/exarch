@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::error::AppResult;
 use crate::events::EventBus;
 use crate::machine_health::HealthProbe;
-use crate::notifier::Notifier;
+use crate::notifier::{Notifier, NtfySender};
 use crate::project_files::ProjectFiles;
 use crate::prs::GitHub;
 use crate::restart::Restarter;
@@ -24,7 +24,7 @@ pub(crate) const DATABASE_FILE: &str = "exarch.sqlite3";
 struct Shared {
     db: Db,
     data_dir: PathBuf,
-    events: EventBus,
+    events: Arc<EventBus>,
     notifier: Notifier,
     runtime: AgentRuntime,
     github: GitHub,
@@ -64,11 +64,12 @@ impl Hive {
     }
 
     fn with(db: Db, data_dir: &Path) -> Hive {
+        let events = Arc::new(EventBus::default());
         let shared = Shared {
             db,
             data_dir: data_dir.to_path_buf(),
-            events: EventBus::default(),
-            notifier: Notifier::default(),
+            notifier: Notifier::new(Arc::new(NtfySender::default()), Arc::clone(&events)),
+            events,
             runtime: AgentRuntime::default(),
             github: GitHub::default(),
             project_files: ProjectFiles::default(),

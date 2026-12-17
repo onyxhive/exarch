@@ -1289,6 +1289,25 @@ mod tests {
     }
 
     #[test]
+    fn a_hive_that_always_alerts_tells_phones_when_a_turn_finishes() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        hive.always_alert_phones();
+        let (sent, alerts) = mpsc::channel();
+        let sent = Mutex::new(sent);
+        hive.events().subscribe(move |event| {
+            if event.name == crate::notifier::PHONE_ALERT {
+                let _ = locked(&sent).send(event.payload.get().to_string());
+            }
+        });
+        change_state(&hive, &chat_id, ChatState::Running);
+        change_state(&hive, &chat_id, ChatState::Review);
+        let alert: serde_json::Value =
+            serde_json::from_str(&alerts.recv_timeout(Duration::from_secs(2)).unwrap()).unwrap();
+        assert_eq!((alert["chatId"].as_str(), alert["kind"].as_str()), (Some(chat_id.as_str()), Some("finished")));
+    }
+
+    #[test]
     fn announces_answers_and_interrupts_so_every_client_settles_them() {
         let (hive, _) = scratch_hive();
         let (process, _written) = stand_in_agent(&hive, "c1");

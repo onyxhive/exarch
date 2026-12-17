@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -6,11 +7,13 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, OptionalExtension};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::chat_viewers::{ChatViewer, ChatViewers};
 use crate::chats::{Chat, ChatState};
 use crate::error::{AppError, AppResult};
+use crate::events::EventBus;
 use crate::hive::Hive;
 use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::protocol::clipped;
@@ -19,6 +22,7 @@ use crate::settings::stored_setting;
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
 pub const NTFY_URL_SETTING: &str = "phoneNotificationsUrl";
 pub const NTFY_TOKEN_SETTING: &str = "phoneNotificationsToken";
+pub const PHONE_ALERT: &str = "phone-alert";
 const ENABLED: &str = "true";
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
@@ -61,7 +65,8 @@ impl NtfyTarget {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Alert {
     Approval,
     Question,
@@ -183,6 +188,44 @@ pub struct AlertContext<'a> {
     pub link_host: Option<&'a str>,
 }
 
+impl AlertContext<'_> {
+    fn title(&self) -> String {
+        if self.workspace.is_empty() {
+            return self.chat.title.clone();
+        }
+        format!("{}{TITLE_SEPARATOR}{}", self.workspace, self.chat.title)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AlertApproval {
+    pub request_id: String,
+    pub offers_approve: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhoneAlert {
+    pub chat_id: String,
+    pub kind: Alert,
+    pub title: String,
+    pub body: String,
+    pub approval: Option<AlertApproval>,
+}
+
+impl PhoneAlert {
+    pub fn of(alert: Alert, context: &AlertContext<'_>, approval: Option<AlertApproval>) -> PhoneAlert {
+        PhoneAlert {
+            chat_id: context.chat.id.clone(),
+            kind: alert,
+            title: context.title(),
+            body: alert.body(context.tool, context.subject),
+            approval,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PhoneNotification {
     pub title: String,
@@ -195,18 +238,12 @@ pub struct PhoneNotification {
 
 impl PhoneNotification {
     pub fn of(alert: Alert, context: &AlertContext<'_>) -> PhoneNotification {
-        let chat = context.chat;
-        let title = if context.workspace.is_empty() {
-            chat.title.clone()
-        } else {
-            format!("{}{TITLE_SEPARATOR}{}", context.workspace, chat.title)
-        };
         PhoneNotification {
-            title,
+            title: context.title(),
             body: alert.body(context.tool, context.subject),
             tag: alert.tag(),
             priority: alert.priority(),
-            click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", chat.id)),
+            click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", context.chat.id)),
             buttons: None,
         }
     }
@@ -287,8 +324,51 @@ fn workspace_name(connection: &Connection, workspace_id: &str) -> AppResult<Stri
 
 type PresenceCheck = Arc<dyn Fn() -> bool + Send + Sync>;
 
+struct ChatAlert<'a> {
+    alert: Alert,
+    chat: &'a Chat,
+    workspace: String,
+    approval: Option<&'a PendingApproval<'a>>,
+    subject: Option<ApprovalSubject>,
+}
+
+impl ChatAlert<'_> {
+    fn context<'b>(&'b self, link_host: Option<&'b str>) -> AlertContext<'b> {
+        AlertContext {
+            workspace: &self.workspace,
+            chat: self.chat,
+            tool: self.approval.and_then(|approval| approval.tool),
+            subject: self.subject.as_ref().map(|subject| subject.text.as_str()),
+            link_host,
+        }
+    }
+
+    fn pending_approval(&self) -> Option<&PendingApproval<'_>> {
+        self.approval.filter(|_| self.alert == Alert::Approval)
+    }
+
+    fn offers_approve(&self) -> bool {
+        self.subject.as_ref().is_some_and(|subject| subject.is_complete)
+    }
+
+    fn phone_alert(&self) -> PhoneAlert {
+        let approval = self.pending_approval().map(|approval| AlertApproval {
+            request_id: approval.request_id.to_string(),
+            offers_approve: self.offers_approve(),
+        });
+        PhoneAlert::of(self.alert, &self.context(None), approval)
+    }
+}
+
+struct AlertDelivery {
+    alert: PhoneAlert,
+    ntfy: Option<(NtfyTarget, PhoneNotification)>,
+}
+
 pub struct Notifier {
     sender: Arc<dyn NotificationSender>,
+    events: Arc<EventBus>,
+    alerts_always: AtomicBool,
     fixed_target: Mutex<Option<NtfyTarget>>,
     link_host: Mutex<Option<String>>,
     last_states: Mutex<HashMap<String, ChatState>>,
@@ -298,16 +378,12 @@ pub struct Notifier {
     is_user_at_machine: Mutex<Option<PresenceCheck>>,
 }
 
-impl Default for Notifier {
-    fn default() -> Self {
-        Notifier::with_sender(Arc::new(NtfySender::default()))
-    }
-}
-
 impl Notifier {
-    pub fn with_sender(sender: Arc<dyn NotificationSender>) -> Notifier {
+    pub fn new(sender: Arc<dyn NotificationSender>, events: Arc<EventBus>) -> Notifier {
         Notifier {
             sender,
+            events,
+            alerts_always: AtomicBool::new(false),
             fixed_target: Mutex::new(None),
             link_host: Mutex::new(None),
             last_states: Mutex::new(HashMap::new()),
@@ -337,32 +413,39 @@ impl Notifier {
         NtfyTarget::new(&url, &token)
     }
 
-    fn notification_for(
+    fn delivery_for(
         &self,
         connection: &Connection,
         chat: &Chat,
         approval: Option<&PendingApproval<'_>>,
-    ) -> Option<PhoneNotification> {
+    ) -> Option<AlertDelivery> {
         let alert = self.alert_on_change(chat)?;
-        if !self.is_enabled(connection) || self.viewers.is_viewed(&chat.id) {
+        if self.viewers.is_viewed(&chat.id) {
             return None;
         }
-        let workspace = workspace_name(connection, &chat.workspace_id).unwrap_or_default();
-        let link_host = locked(&self.link_host).clone();
-        let tool = approval.and_then(|approval| approval.tool);
-        let subject = approval.and_then(ApprovalSubject::of);
-        let context = AlertContext {
-            workspace: &workspace,
+        let is_enabled = self.is_enabled(connection);
+        if !is_enabled && !self.alerts_always.load(Ordering::SeqCst) {
+            return None;
+        }
+        let chat_alert = ChatAlert {
+            alert,
             chat,
-            tool,
-            subject: subject.as_ref().map(|subject| subject.text.as_str()),
-            link_host: link_host.as_deref(),
+            workspace: workspace_name(connection, &chat.workspace_id).unwrap_or_default(),
+            approval,
+            subject: approval.and_then(ApprovalSubject::of),
         };
-        let offers_approve = subject.as_ref().is_some_and(|subject| subject.is_complete);
-        let buttons = approval
-            .filter(|_| alert == Alert::Approval)
-            .and_then(|approval| self.buttons_for(chat, approval, offers_approve));
-        Some(PhoneNotification { buttons, ..PhoneNotification::of(alert, &context) })
+        let ntfy = if is_enabled { self.ntfy_for(connection, &chat_alert) } else { None };
+        Some(AlertDelivery { alert: chat_alert.phone_alert(), ntfy })
+    }
+
+    fn ntfy_for(&self, connection: &Connection, chat_alert: &ChatAlert<'_>) -> Option<(NtfyTarget, PhoneNotification)> {
+        let target = self.configured_target(connection).ok()?;
+        let link_host = locked(&self.link_host).clone();
+        let notification = PhoneNotification::of(chat_alert.alert, &chat_alert.context(link_host.as_deref()));
+        let buttons = chat_alert
+            .pending_approval()
+            .and_then(|approval| self.buttons_for(chat_alert.chat, approval, chat_alert.offers_approve()));
+        Some((target, PhoneNotification { buttons, ..notification }))
     }
 
     fn buttons_for(
@@ -377,18 +460,24 @@ impl Notifier {
     }
 
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
-        let Some(notification) = self.notification_for(connection, chat, approval) else { return };
-        let Ok(target) = self.configured_target(connection) else { return };
+        let Some(delivery) = self.delivery_for(connection, chat, approval) else { return };
         let sender = self.sender.clone();
+        let events = Arc::clone(&self.events);
         let is_user_at_machine = locked(&self.is_user_at_machine).clone();
         thread::spawn(move || {
             if is_user_at_machine.is_some_and(|is_present| is_present()) {
                 return;
             }
+            events.publish(PHONE_ALERT, &delivery.alert);
+            let Some((target, notification)) = delivery.ntfy else { return };
             if let Err(error) = sender.send(&target, &notification) {
                 eprintln!("phone notification failed: {error}");
             }
         });
+    }
+
+    pub fn alert_always(&self) {
+        self.alerts_always.store(true, Ordering::SeqCst);
     }
 
     pub fn chat_viewer(&self) -> ChatViewer {
@@ -463,6 +552,10 @@ impl Hive {
         self.notifier().skip_while(is_user_at_machine);
     }
 
+    pub fn always_alert_phones(&self) {
+        self.notifier().alert_always();
+    }
+
     pub fn send_test_phone_notification(&self) -> AppResult<()> {
         let target = self.notifier().configured_target(&self.db().connection())?;
         self.notifier().send_test(&target)
@@ -471,7 +564,6 @@ impl Hive {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     use serde_json::json;
@@ -497,7 +589,28 @@ mod tests {
 
     fn recording_notifier() -> (Notifier, mpsc::Receiver<(NtfyTarget, PhoneNotification)>) {
         let (sent, received) = mpsc::channel();
-        (Notifier::with_sender(Arc::new(Recorder(Mutex::new(sent)))), received)
+        (Notifier::new(Arc::new(Recorder(Mutex::new(sent))), Arc::default()), received)
+    }
+
+    fn recorded_alerts(notifier: &Notifier) -> mpsc::Receiver<Value> {
+        let (sent, received) = mpsc::channel();
+        let sent = Mutex::new(sent);
+        notifier.events.subscribe(move |event| {
+            if event.name == PHONE_ALERT {
+                let _ = locked(&sent).send(serde_json::from_str(event.payload.get()).unwrap());
+            }
+        });
+        received
+    }
+
+    fn quiet_db() -> (Db, String) {
+        let db = Db::open_in_memory().unwrap();
+        let workspace_id = {
+            let connection = db.connection();
+            ensure_default_workspace(&connection).unwrap();
+            workspaces(&connection).unwrap()[0].id.clone()
+        };
+        (db, workspace_id)
     }
 
     fn chat(workspace_id: &str, state: ChatState) -> Chat {
@@ -526,15 +639,13 @@ mod tests {
     }
 
     fn enabled_db() -> (Db, String) {
-        let db = Db::open_in_memory().unwrap();
-        let workspace_id = {
+        let (db, workspace_id) = quiet_db();
+        {
             let connection = db.connection();
-            ensure_default_workspace(&connection).unwrap();
             store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
             store_setting(&connection, NTFY_URL_SETTING, URL).unwrap();
             store_setting(&connection, NTFY_TOKEN_SETTING, "tk_secret").unwrap();
-            workspaces(&connection).unwrap()[0].id.clone()
-        };
+        }
         (db, workspace_id)
     }
 
@@ -740,6 +851,7 @@ mod tests {
     fn stays_quiet_while_a_phone_has_the_chat_open_but_still_tracks_the_turn() {
         let (db, workspace_id) = enabled_db();
         let (notifier, received) = recording_notifier();
+        let alerts = recorded_alerts(&notifier);
         let connection = db.connection();
         let phone = notifier.chat_viewer();
         phone.view(Some("chat-1".into()));
@@ -748,14 +860,17 @@ mod tests {
         phone.view(Some("chat-2".into()));
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Question), None);
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+        assert!(alerts.try_recv().is_err());
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
         assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
+        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["kind"], "finished");
     }
 
     #[test]
     fn stays_quiet_while_the_user_is_at_the_machine() {
         let (db, workspace_id) = enabled_db();
         let (notifier, received) = recording_notifier();
+        let alerts = recorded_alerts(&notifier);
         let connection = db.connection();
         let is_present = Arc::new(AtomicBool::new(true));
         let presence = Arc::clone(&is_present);
@@ -763,10 +878,86 @@ mod tests {
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+        assert!(alerts.try_recv().is_err());
         is_present.store(false, Ordering::SeqCst);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
         assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Failed");
+        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["kind"], "failed");
+    }
+
+    fn alert_for(notifier: &Notifier, connection: &Connection, chat: &Chat, approval: &PendingApproval<'_>) {
+        notifier.notify(connection, &Chat { state: ChatState::Running, ..chat.clone() }, Some(approval));
+        notifier.notify(connection, chat, Some(approval));
+    }
+
+    #[test]
+    fn tells_every_phone_what_needs_approval_and_whether_it_may_approve_from_the_alert() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, _) = recording_notifier();
+        let alerts = recorded_alerts(&notifier);
+        let connection = db.connection();
+        let waiting = chat(&workspace_id, ChatState::Permission);
+        let shown = json!({"command": "cargo test"});
+        alert_for(
+            &notifier,
+            &connection,
+            &waiting,
+            &PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&shown) },
+        );
+        assert_eq!(
+            alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap(),
+            json!({
+                "chatId": "chat-1",
+                "kind": "approval",
+                "title": "Personal · Fix the login bug",
+                "body": "Needs your approval: Bash\ncargo test",
+                "approval": {"requestId": "r1", "offersApprove": true},
+            })
+        );
+        let hidden = json!({"command": "ls \u{202e}txt.sh"});
+        alert_for(
+            &notifier,
+            &connection,
+            &waiting,
+            &PendingApproval { request_id: "r2", tool: Some("Bash"), input: Some(&hidden) },
+        );
+        let deny_only = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        assert_eq!(deny_only["approval"], json!({"requestId": "r2", "offersApprove": false}));
+        let question = chat(&workspace_id, ChatState::Question);
+        alert_for(&notifier, &connection, &question, &PendingApproval { request_id: "r3", tool: None, input: None });
+        let asked = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        assert_eq!((asked["kind"].as_str(), asked["approval"].is_null()), (Some("question"), true));
+    }
+
+    #[test]
+    fn alerts_phones_without_an_ntfy_server_once_the_setting_is_on() {
+        let (db, workspace_id) = quiet_db();
+        let (notifier, received) = recording_notifier();
+        let alerts = recorded_alerts(&notifier);
+        let connection = db.connection();
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert!(alerts.recv_timeout(Duration::from_millis(200)).is_err());
+        store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
+        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["body"], "Failed");
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn a_hive_that_always_alerts_reaches_phones_with_the_setting_off_and_no_ntfy_server() {
+        let (db, workspace_id) = quiet_db();
+        let (notifier, received) = recording_notifier();
+        let alerts = recorded_alerts(&notifier);
+        notifier.alert_always();
+        let connection = db.connection();
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        let finished = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        assert_eq!((finished["kind"].as_str(), finished["chatId"].as_str()), (Some("finished"), Some("chat-1")));
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
     #[test]
