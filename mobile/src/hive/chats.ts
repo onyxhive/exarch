@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import {
   CHAT_EVENT,
   CHAT_OPTION_REJECTED,
@@ -31,12 +32,12 @@ import { LoadBuffer, LoadedHistory, withTime, type LineEvent } from "./loadBuffe
 import { persistLater } from "./persistLater";
 import { confirmedRequestId } from "./requestShelf";
 import { knownChat, saveChat } from "./savedChats";
-import { readyChat, saveTranscript } from "./savedTranscripts";
+import { keptReadyChat, readyChat, saveTranscript } from "./savedTranscripts";
 import { fetchChat, isChat } from "./singleChat";
 import { withLiveEvents, withNewestPage, type CachedTranscript } from "./transcriptCache";
 
 const LIVE_FLUSH_MS = 40;
-const TRANSCRIPT_SAVE_DELAY_MS = 3000;
+const TRANSCRIPT_SAVE_DELAY_MS = 15000;
 const RECENT_CHATS = { limit: 30 };
 const NO_CHATS: readonly Chat[] = [];
 
@@ -109,14 +110,17 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   "use no memo";
   const status = useHiveStatus(client);
   const [cacheKey] = useState(() => cacheKeyOf(client));
-  const [opened] = useState(() => readyChat(cacheKey, chatId));
-  const transcript = useRef(opened?.transcript ?? null);
-  const [isShowingSaved, setIsShowingSaved] = useState(opened !== null);
-  const [feed, setFeed] = useState<ChatFeed>(opened?.feed ?? EMPTY_FEED);
+  const [kept] = useState(() => keptReadyChat(cacheKey, chatId));
+  const opened = useRef(kept);
+  const hasReadSaved = useRef(kept !== null);
+  const transcript = useRef(kept?.transcript ?? null);
+  const [isShowingSaved, setIsShowingSaved] = useState(kept !== null);
+  const [isReadingSaved, setIsReadingSaved] = useState(kept === null);
+  const [feed, setFeed] = useState<ChatFeed>(kept?.feed ?? EMPTY_FEED);
   const [error, setError] = useState<string | null>(null);
   const [liveDuringLoad] = useState(() => new LoadBuffer<LineEvent>());
   const [loadedHistory] = useState(() => new LoadedHistory());
-  const [olderPages] = useState(() => olderPagesBefore(opened?.transcript ?? null));
+  const [olderPages] = useState(() => olderPagesBefore(kept?.transcript ?? null));
   const [saver] = useState(() =>
     persistLater<CachedTranscript>({
       write: (latest) => saveTranscript(cacheKey, { chatId, transcript: latest }),
@@ -140,14 +144,41 @@ export function useChatFeed(client: HiveClient, chatId: string) {
   const rememberLive = useCallback(
     (events: readonly LineEvent[]) => {
       if (!transcript.current) return;
-      transcript.current = withLiveEvents(transcript.current, events);
-      saver.push(transcript.current);
+      const latest = withLiveEvents(transcript.current, events);
+      if (latest === transcript.current) return;
+      transcript.current = latest;
+      saver.push(latest);
       if (events.some((event) => event.kind === "turnEnded")) saver.flush();
     },
     [saver],
   );
 
+  const readSaved = useCallback(() => {
+    if (hasReadSaved.current) return;
+    hasReadSaved.current = true;
+    setIsReadingSaved(false);
+    const saved = readyChat(cacheKey, chatId);
+    if (!saved) return;
+    opened.current = saved;
+    transcript.current = saved.transcript;
+    olderPages.reset(saved.transcript.beforeCursor);
+    if (liveDuringLoad.isHolding()) olderPages.pause();
+    setFeed(saved.feed);
+    setIsShowingSaved(true);
+  }, [cacheKey, chatId, olderPages, liveDuringLoad]);
+
+  useEffect(() => {
+    if (hasReadSaved.current) return;
+    const frame = requestAnimationFrame(readSaved);
+    return () => cancelAnimationFrame(frame);
+  }, [readSaved]);
+
   useEffect(() => () => saver.flush(), [saver]);
+
+  useEffect(() => {
+    const leaving = AppState.addEventListener("change", (state) => state !== "active" && saver.flush());
+    return () => leaving.remove();
+  }, [saver]);
 
   useEffect(() => client.watchChat(chatId), [client, chatId]);
 
@@ -173,19 +204,22 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     newestHistoryPage(client, chatId).then(
       (page) => {
         if (!isCurrent) return;
+        readSaved();
         const merged = withNewestPage(transcript.current, page);
         transcript.current = merged;
         saver.push(merged);
         loadedHistory.record(merged.events);
         olderPages.reset(merged.beforeCursor);
+        const saved = opened.current;
         settleLoad((current) =>
-          merged === opened?.transcript && current === opened.feed ? current : feedFromHistory(merged.events),
+          merged === saved?.transcript && current === saved.feed ? current : feedFromHistory(merged.events),
         );
         saver.flush();
         setIsShowingSaved(false);
       },
       (failure) => {
         if (!isCurrent) return;
+        readSaved();
         olderPages.resume();
         settleLoad((current) => current);
         setError(errorMessage(failure));
@@ -196,7 +230,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
       liveBatch.discard();
       liveDuringLoad.end();
     };
-  }, [client, chatId, status, opened, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive]);
+  }, [client, chatId, status, liveDuringLoad, loadedHistory, olderPages, liveBatch, saver, rememberLive, readSaved]);
 
   const loadOlder = useCallback(() => {
     if (status !== "online") return;
@@ -259,6 +293,7 @@ export function useChatFeed(client: HiveClient, chatId: string) {
     error,
     reportProblem: setError,
     isShowingSaved,
+    isReadingSaved,
     dismissError,
     send,
     stop,

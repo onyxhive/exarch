@@ -4,7 +4,7 @@ import { newestHistoryPage } from "./chats";
 import type { HiveClient } from "./client";
 import { cacheKeyOf, useHiveStatus } from "./connections";
 import type { HomeRow } from "./homeSections";
-import { runWhenIdle } from "./idle";
+import { nextIdleMoment, runWhenIdle } from "./idle";
 import { chatsToFetch, likelyChats } from "./likelyChats";
 import { prepareChat, savedVersionOf, saveNewestPage } from "./savedTranscripts";
 
@@ -27,6 +27,7 @@ export function useReadyChats({ client, rows, isWatching }: ReadyChatsInput): (c
   const fetchChanged = useEffectEvent(async (isCancelled: () => boolean) => {
     for (const { id: chatId, updatedAt } of chatsToFetch(likely, (id) => savedVersionOf(cacheKey, id))) {
       const page = await newestHistoryPage(client, chatId);
+      await nextIdleMoment();
       saveNewestPage(cacheKey, { chatId, page, chatUpdatedAt: updatedAt });
       if (isCancelled()) return;
     }

@@ -83,6 +83,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
     hasOlder,
     isLoadingOlder,
     isLoadingLatest,
+    isReadingSaved,
     confirmedAskId,
   } = useChatFeed(client, chatId);
   const { workspaces } = useWorkspaces(connectionId, client);
@@ -219,7 +220,7 @@ export function ChatView({ hive, client, connectionId }: HiveConnection) {
               </CanResendContext>
             </ChatImageSource>
           ) : (
-            <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
+            !isReadingSaved && <EmptyThread isLoading={isLoadingLatest || rows.length > 0} isOnline={isOnline} />
           )}
           <View style={styles.topFade} pointerEvents="none" />
           {jump.note && (

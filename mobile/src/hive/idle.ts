@@ -26,3 +26,7 @@ export function runWhenIdleAfter(delayMs: number, task: () => void): () => void 
     stopTask();
   };
 }
+
+export function nextIdleMoment(): Promise<void> {
+  return new Promise((resolve) => requestIdleCallback(() => resolve()));
+}

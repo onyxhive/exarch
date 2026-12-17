@@ -30,7 +30,7 @@ export interface NewestPage {
 }
 
 const TRANSCRIPT_LIMITS = { maxChats: 30, maxBytes: 8 * 1024 * 1024 };
-const READY_LIMITS = { maxEntries: 8, maxBytes: 2 * 1024 * 1024 };
+const READY_LIMITS = { maxEntries: 12, maxBytes: 4 * 1024 * 1024 };
 const recentByHive = new Map<string, CachedChat[]>();
 const transcripts = new RecentMap<CachedTranscript>(READY_LIMITS);
 const readyChats = new RecentMap<ReadyChat>(READY_LIMITS);
@@ -68,6 +68,13 @@ function savedTranscript(cacheKey: string, chatId: string): CachedTranscript | n
 
 export function savedVersionOf(cacheKey: string, chatId: string): number | undefined {
   return entryOf(cacheKey, chatId)?.chatUpdatedAt;
+}
+
+export function keptReadyChat(cacheKey: string, chatId: string): ReadyChat | null {
+  const key = transcriptKey(cacheKey, chatId);
+  const transcript = transcripts.get(key);
+  const ready = readyChats.get(key);
+  return transcript && ready?.transcript === transcript ? ready : null;
 }
 
 export function readyChat(cacheKey: string, chatId: string): ReadyChat | null {
