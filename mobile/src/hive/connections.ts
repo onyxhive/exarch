@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
 import { forgetHiveCache, hiveCacheKey } from "./deviceCache";
+import { isKeptConnected } from "./keepConnected";
 import { removeHive, useSavedHives, type SavedHive } from "./savedHives";
 
 interface Connection {
@@ -20,9 +21,19 @@ const connections = new Map<string, Connection>();
 const cacheKeysByClient = new WeakMap<HiveClient, string>();
 let openedConnectionCount = 0;
 
+function enterForeground(client: HiveClient): void {
+  client.enterForeground();
+  client.resume();
+}
+
+function enterBackground(client: HiveClient): void {
+  if (isKeptConnected()) client.enterBackground();
+  else client.suspend();
+}
+
 AppState.addEventListener("change", (state) => {
-  if (state === "active") connections.forEach(({ client }) => client.resume());
-  if (state === "background") connections.forEach(({ client }) => client.suspend());
+  if (state === "active") connections.forEach(({ client }) => enterForeground(client));
+  if (state === "background") connections.forEach(({ client }) => enterBackground(client));
 });
 
 function connectionKey(hive: SavedHive): string {
