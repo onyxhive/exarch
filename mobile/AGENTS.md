@@ -29,13 +29,28 @@ Run lint and typecheck before declaring any task done.
 - Import `Link`, `router`, and `useLocalSearchParams` from `expo-router`.
 - Docs: https://docs.expo.dev/router/introduction.md
 
-## Building with EAS
+## Building the Android app: always on onyx
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
-Docs: https://docs.expo.dev/eas/index.md
+Every Android APK is built on the `onyx` server. Never run `eas build` (cloud or `--local`) and never build an APK on the Mac.
+
+From the repo root:
+
+```bash
+rsync -a --delete --exclude node_modules --exclude /.expo --exclude /dist --exclude /android --exclude /ios mobile/ onyx:apk/repo/mobile/ \
+  && rsync -a --delete src/ onyx:apk/repo/src/ \
+  && rsync -a .gitignore onyx:apk/repo/ \
+  && ssh onyx apk/build
+```
+
+- Keep the leading `/` on the `android`/`ios` excludes: unanchored, they drop `modules/*/android` and the build breaks.
+- `apk/build` takes ~3 min (~9 min after a native change). Run it in the background.
+- The phone downloads it over Tailscale from https://onyx.taildb83e9.ts.net/apk/latest.apk. APKs never go to the Mac.
+- It is signed with the EAS key and uses the `preview` update channel, so it installs over the current app and keeps getting OTA updates.
+
+EAS is still used for over-the-air updates (`npx eas-cli@latest update`). Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
+- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a new APK built on onyx (see above).
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md
