@@ -175,7 +175,8 @@ fn ntfy_target(options: &Options) -> Result<Option<NtfyTarget>, String> {
     NtfyTarget::new(&url, &token).map(Some).map_err(|error| error.to_string())
 }
 
-fn send_phone_notifications(hive: &Hive, options: &Options, node: Option<&TailnetNode>) -> Outcome {
+fn set_up_phone_alerts(hive: &Hive, options: &Options, node: Option<&TailnetNode>) -> Outcome {
+    hive.always_alert_phones();
     let Some(target) = ntfy_target(options)? else { return Ok(()) };
     println!("Phone notifications go to {}", target.url());
     hive.link_phone_notifications_to(node.and_then(|node| node.magic_dns_name.clone()));
@@ -206,7 +207,7 @@ fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
     let node = tailnet_node().ok();
     let allowed_logins = allowed_logins(options, node.as_ref());
     let hive = Hive::open(data_dir)?;
-    send_phone_notifications(&hive, options, node.as_ref())?;
+    set_up_phone_alerts(&hive, options, node.as_ref())?;
     hive.start_reaper();
     hive.start_outside_write_watcher();
     hive.start_search_indexer();
