@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "539913037293",
+    "project_id": "exarch-push",
+    "storage_bucket": "exarch-push.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:539913037293:android:17463a39a60e5b7b51f3e4",
+        "android_client_info": {
+          "package_name": "dev.zbib.exarch"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCdeS86akSsqx3PPTvw8TMpKSq3bxU-YJQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
