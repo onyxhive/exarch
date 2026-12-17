@@ -226,6 +226,7 @@ fn route_machine(hive: &Hive, command: &str, args: &Value) -> Routed {
         "usage_costs" => reply(hive.usage_costs()),
         "machine_health" => reply(hive.machine_health()),
         "restart_hive" => reply(hive.restart_hive(&all_args(args)?)),
+        "register_push" => reply(hive.register_push(&all_args(args)?)),
         _ => return Ok(None),
     };
     value.map(Some)
@@ -496,6 +497,25 @@ mod tests {
         hive.on_restart_request(move || *counted.lock().unwrap() += 1);
         assert_eq!(hive.dispatch("restart_hive", &json!({})), Ok(Value::Null));
         assert_eq!(*restarts.lock().unwrap(), 1);
+    }
+
+    #[test]
+    fn registers_a_phone_for_pushes_only_with_a_valid_token_key_and_hive_id() {
+        let (hive, _) = scratch_hive();
+        let key = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
+        let valid = json!({"token": "ExponentPushToken[abc123]", "key": key, "hiveId": "mj3k-x9a2b"});
+        assert_eq!(hive.dispatch("register_push", &valid), Ok(Value::Null));
+        let refused = [
+            json!({"token": "ExponentPushToken[abc123]", "key": "c2hvcnQ=", "hiveId": "h1"}),
+            json!({"token": "https://evil.example", "key": key, "hiveId": "h1"}),
+            json!({"token": "ExponentPushToken[abc123]", "key": key}),
+            json!({"token": "ExponentPushToken[abc123]", "key": key, "hiveId": "h1", "extra": true}),
+        ];
+        for args in refused {
+            assert!(hive.dispatch("register_push", &args).is_err(), "{args}");
+        }
+        let stored = crate::push::push_devices(&hive.db().connection()).unwrap();
+        assert_eq!(stored.len(), 1);
     }
 
     #[test]

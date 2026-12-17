@@ -298,7 +298,11 @@ async fn lets_a_phone_read_usage_costs_and_restart_the_hive_after_announcing_it(
     let (hive, server, token) = started_server("restart", HEARTBEAT);
     let mut client = connect(&server, &token).await;
     next_json(&mut client).await;
-    assert!(["usage_costs", "machine_health", "restart_hive"].iter().all(|command| REMOTE_COMMANDS.contains(command)));
+    assert!(
+        ["usage_costs", "machine_health", "restart_hive", "register_push"]
+            .iter()
+            .all(|command| REMOTE_COMMANDS.contains(command))
+    );
 
     let costs = call(&mut client, "1", "usage_costs", json!({})).await;
     assert_eq!(costs["data"]["accounts"].as_array().map(Vec::len), Some(3), "{costs}");
