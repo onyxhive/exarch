@@ -37,7 +37,8 @@
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "googleServicesFile": "./google-services.json"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -45,7 +46,7 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      ["expo-secure-store", { "configureAndroidBackup": false }],
+      "expo-secure-store",
       [
         "expo-splash-screen",
         {
@@ -123,7 +124,14 @@
       ],
       ["expo-navigation-bar", { "enforceContrast": false, "style": "light" }],
       "expo-image",
-      "./plugins/withAlertService"
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#FFFFFF",
+          "defaultChannel": "chatAlerts"
+        }
+      ]
     ],
     "experiments": {
       "reactCompiler": true
