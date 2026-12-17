@@ -122,7 +122,9 @@
         }
       ],
       ["expo-navigation-bar", { "enforceContrast": false, "style": "light" }],
-      "expo-image"
+      "expo-image",
+      ["expo-notifications", { "icon": "./assets/notification-icon.png", "color": "#8a8a8a" }],
+      "./plugins/withKeptConnection"
     ],
     "experiments": {
       "reactCompiler": true
