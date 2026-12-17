@@ -8,6 +8,7 @@ use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::Value;
 
+use crate::chat_viewers::{ChatViewer, ChatViewers};
 use crate::chats::{Chat, ChatState};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
@@ -291,6 +292,7 @@ pub struct Notifier {
     last_states: Mutex<HashMap<String, ChatState>>,
     approval_url: Mutex<Option<String>>,
     approvals: PhoneApprovals,
+    viewers: ChatViewers,
 }
 
 impl Default for Notifier {
@@ -308,6 +310,7 @@ impl Notifier {
             last_states: Mutex::new(HashMap::new()),
             approval_url: Mutex::new(None),
             approvals: PhoneApprovals::default(),
+            viewers: ChatViewers::default(),
         }
     }
 
@@ -337,7 +340,7 @@ impl Notifier {
         approval: Option<&PendingApproval<'_>>,
     ) -> Option<PhoneNotification> {
         let alert = self.alert_on_change(chat)?;
-        if !self.is_enabled(connection) {
+        if !self.is_enabled(connection) || self.viewers.is_viewed(&chat.id) {
             return None;
         }
         let workspace = workspace_name(connection, &chat.workspace_id).unwrap_or_default();
@@ -378,6 +381,10 @@ impl Notifier {
                 eprintln!("phone notification failed: {error}");
             }
         });
+    }
+
+    pub fn chat_viewer(&self) -> ChatViewer {
+        self.viewers.viewer()
     }
 
     pub fn send_test(&self, target: &NtfyTarget) -> AppResult<()> {
@@ -434,6 +441,10 @@ impl Hive {
 
     pub fn stop_phone_approvals(&self) {
         self.notifier().stop_approvals();
+    }
+
+    pub fn chat_viewer(&self) -> ChatViewer {
+        self.notifier().chat_viewer()
     }
 
     pub fn send_test_phone_notification(&self) -> AppResult<()> {
@@ -706,6 +717,22 @@ mod tests {
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
         let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
         assert_eq!((target.authorization(), notification.body.as_str()), (None, "Failed"));
+    }
+
+    #[test]
+    fn stays_quiet_while_a_phone_has_the_chat_open_but_still_tracks_the_turn() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        let connection = db.connection();
+        let phone = notifier.chat_viewer();
+        phone.view(Some("chat-1".into()));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Question), None);
+        phone.view(Some("chat-2".into()));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Question), None);
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
     }
 
     #[test]

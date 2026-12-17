@@ -1,6 +1,7 @@
 pub mod attachments;
 pub mod chat_pages;
 pub mod chat_search;
+pub mod chat_viewers;
 pub mod chats;
 pub mod db;
 pub mod dispatch;
