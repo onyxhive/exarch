@@ -1173,10 +1173,13 @@ dependencies = [
 name = "exarch-desktop"
 version = "0.12.0"
 dependencies = [
+ "block2",
  "cpal",
  "dirs",
  "hive-core",
  "hive-server",
+ "objc2-app-kit",
+ "objc2-foundation",
  "rfd",
  "serde",
  "serde_json",
