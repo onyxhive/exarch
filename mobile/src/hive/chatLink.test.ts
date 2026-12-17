@@ -10,46 +10,23 @@ const hives: SavedHive[] = [
   { id: "ip", name: "By IP", address: "100.69.0.1", token: "" },
 ];
 
-test("opens the chat on the saved hive whose full machine name matches, ignoring case", () => {
-  assert.deepEqual(chatLinkTarget({ host: "EXARCH.taildb83e9.ts.net", chat: "chat-1" }, hives), {
-    hiveId: "server",
-    chatId: "chat-1",
-  });
-  assert.deepEqual(chatLinkTarget({ host: "exarch.other.ts.net", chat: "c" }, hives), {
-    hiveId: "other-tailnet",
-    chatId: "c",
-  });
-});
-
-test("matches a hive saved under its short name to the full name in the link", () => {
-  assert.deepEqual(chatLinkTarget({ host: "my-macbook.taildb83e9.ts.net", chat: "c2" }, hives), {
-    hiveId: "mac",
-    chatId: "c2",
-  });
-  assert.deepEqual(chatLinkTarget({ host: "exarch", chat: "c3" }, hives), { hiveId: "server", chatId: "c3" });
-});
-
-test("prefers the saved hive the link names and falls back to its host for a hive it does not know", () => {
-  assert.deepEqual(chatLinkTarget({ hive: "ip", host: "exarch", chat: "c" }, hives), { hiveId: "ip", chatId: "c" });
-  assert.deepEqual(chatLinkTarget({ hive: "gone", host: "exarch", chat: "c" }, hives), {
-    hiveId: "server",
-    chatId: "c",
-  });
-  assert.equal(chatLinkTarget({ hive: "ip" }, hives), null);
+test("opens the chat on the saved hive the link names", () => {
+  assert.deepEqual(chatLinkTarget({ hive: "server", chat: "chat-1" }, hives), { hiveId: "server", chatId: "chat-1" });
+  assert.deepEqual(chatLinkTarget({ hive: " ip ", chat: "c" }, hives), { hiveId: "ip", chatId: "c" });
 });
 
 test("takes the first value of repeated params", () => {
-  assert.deepEqual(chatLinkTarget({ host: ["exarch", "my-macbook"], chat: ["a", "b"] }, hives), {
-    hiveId: "server",
+  assert.deepEqual(chatLinkTarget({ hive: ["mac", "server"], chat: ["a", "b"] }, hives), {
+    hiveId: "mac",
     chatId: "a",
   });
 });
 
-test("finds nothing for an unknown host or a link without a chat", () => {
-  assert.equal(chatLinkTarget({ host: "stranger.ts.net", chat: "c" }, hives), null);
-  assert.equal(chatLinkTarget({ host: "exarch" }, hives), null);
+test("finds nothing for an unknown hive or a link without a chat", () => {
+  assert.equal(chatLinkTarget({ hive: "gone", chat: "c" }, hives), null);
+  assert.equal(chatLinkTarget({ hive: "ip" }, hives), null);
   assert.equal(chatLinkTarget({ chat: "c" }, hives), null);
-  assert.equal(chatLinkTarget({ host: " ", chat: "c" }, []), null);
+  assert.equal(chatLinkTarget({ hive: " ", chat: "c" }, []), null);
 });
 
 const home = { key: "home", name: "index" };

@@ -1,11 +1,9 @@
-import { hostOf } from "./discovery.ts";
 import type { SavedHive } from "./savedHives.ts";
 
 type LinkParam = string | string[] | undefined;
 
 export interface ChatLinkParams {
   hive?: LinkParam;
-  host?: LinkParam;
   chat?: LinkParam;
 }
 
@@ -27,28 +25,11 @@ function firstOf(param: LinkParam): string {
   return value?.trim() ?? "";
 }
 
-function shortNameOf(host: string): string {
-  return host.split(".")[0];
-}
-
-function hiveAt(host: string, hives: SavedHive[]): SavedHive | undefined {
-  const exact = hives.find((hive) => hostOf(hive.address) === host);
-  if (exact) return exact;
-  return hives.find((hive) => shortNameOf(hostOf(hive.address)) === shortNameOf(host));
-}
-
-function linkedHive(params: ChatLinkParams, hives: SavedHive[]): SavedHive | undefined {
-  const hiveId = firstOf(params.hive);
-  const named = hives.find((hive) => hive.id === hiveId);
-  if (named) return named;
-  const host = hostOf(firstOf(params.host));
-  return host ? hiveAt(host, hives) : undefined;
-}
-
 export function chatLinkTarget(params: ChatLinkParams, hives: SavedHive[]): ChatLinkTarget | null {
   const chatId = firstOf(params.chat);
   if (!chatId) return null;
-  const hive = linkedHive(params, hives);
+  const hiveId = firstOf(params.hive);
+  const hive = hives.find((saved) => saved.id === hiveId);
   return hive ? { hiveId: hive.id, chatId } : null;
 }
 
