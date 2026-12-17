@@ -13,8 +13,9 @@ use crate::db::now_millis;
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 
-const TOKEN_PREFIX: &str = "ExponentPushToken[";
+const TOKEN_PREFIXES: [&str; 2] = ["ExponentPushToken[", "ExpoPushToken["];
 const TOKEN_SUFFIX: char = ']';
+const REDACTED_TOKEN: &str = "<push token>";
 const MAX_TOKEN_LENGTH: usize = 256;
 const MAX_HIVE_ID_LENGTH: usize = 64;
 const KEY_BYTES: usize = 32;
@@ -25,18 +26,30 @@ const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_MESSAGES_PER_REQUEST: usize = 100;
 const HIGH_PRIORITY: &str = "high";
 const ERROR_STATUS: &str = "error";
+const REQUEST_STATUS: &str = "request";
+const UNKNOWN_CODE: &str = "unknown";
 const DEVICE_NOT_REGISTERED: &str = "DeviceNotRegistered";
 const INVALID_TOKEN: &str = "the push token must look like ExponentPushToken[...]";
 const INVALID_KEY: &str = "the push key must be 32 bytes of base64";
 const INVALID_HIVE_ID: &str = "the hive id must be 1 to 64 letters, digits, - or _";
 const SEAL_FAILED: &str = "could not seal the phone alert";
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PushRegistration {
     pub token: String,
     pub key: String,
     pub hive_id: String,
+}
+
+impl fmt::Debug for PushRegistration {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("PushRegistration")
+            .field("token", &self.token)
+            .field("hive_id", &self.hive_id)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, PartialEq, Eq)]
@@ -60,9 +73,20 @@ fn is_name_char(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '-' | '_')
 }
 
+fn token_inner(token: &str) -> Option<&str> {
+    TOKEN_PREFIXES.iter().find_map(|prefix| token.strip_prefix(prefix)?.strip_suffix(TOKEN_SUFFIX))
+}
+
 fn is_expo_push_token(token: &str) -> bool {
-    let inner = token.strip_prefix(TOKEN_PREFIX).and_then(|rest| rest.strip_suffix(TOKEN_SUFFIX));
+    let inner = token_inner(token);
     token.len() <= MAX_TOKEN_LENGTH && inner.is_some_and(|inner| !inner.is_empty() && inner.chars().all(is_name_char))
+}
+
+fn checked_token(token: &str) -> AppResult<&str> {
+    if !is_expo_push_token(token) {
+        return Err(AppError::Invalid(INVALID_TOKEN.into()));
+    }
+    Ok(token)
 }
 
 fn is_hive_id(hive_id: &str) -> bool {
@@ -78,18 +102,72 @@ impl TryFrom<&PushRegistration> for PushDevice {
     type Error = AppError;
 
     fn try_from(registration: &PushRegistration) -> AppResult<PushDevice> {
-        if !is_expo_push_token(&registration.token) {
-            return Err(AppError::Invalid(INVALID_TOKEN.into()));
-        }
+        let token = checked_token(&registration.token)?;
         if !is_hive_id(&registration.hive_id) {
             return Err(AppError::Invalid(INVALID_HIVE_ID.into()));
         }
         Ok(PushDevice {
-            token: registration.token.clone(),
+            token: token.to_string(),
             key: decoded_key(&registration.key)?,
             hive_id: registration.hive_id.clone(),
         })
     }
+}
+
+fn first_token_at(text: &str) -> Option<(usize, usize)> {
+    TOKEN_PREFIXES
+        .iter()
+        .filter_map(|prefix| {
+            let start = text.find(prefix)?;
+            let length = text[start..].find(TOKEN_SUFFIX).map_or(text.len() - start, |end| end + 1);
+            Some((start, length))
+        })
+        .min()
+}
+
+fn without_push_tokens(text: &str) -> String {
+    let mut redacted = String::new();
+    let mut rest = text;
+    while let Some((start, length)) = first_token_at(rest) {
+        redacted.push_str(&rest[..start]);
+        redacted.push_str(REDACTED_TOKEN);
+        rest = &rest[start + length..];
+    }
+    redacted.push_str(rest);
+    redacted
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PushError {
+    status: String,
+    code: String,
+    message: String,
+}
+
+impl PushError {
+    fn of(status: &str, error: &Value) -> PushError {
+        let code = error["details"]["error"].as_str().or_else(|| error["code"].as_str()).unwrap_or(UNKNOWN_CODE);
+        PushError {
+            status: status.to_string(),
+            code: code.to_string(),
+            message: without_push_tokens(error["message"].as_str().unwrap_or_default()),
+        }
+    }
+
+    fn is_unregistered(&self) -> bool {
+        self.code == DEVICE_NOT_REGISTERED
+    }
+}
+
+impl fmt::Display for PushError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{} {}: {}", self.status, self.code, self.message)
+    }
+}
+
+fn request_errors(status: &str, reply: &Value) -> Vec<PushError> {
+    let errors = reply["errors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    errors.iter().map(|error| PushError::of(status, error)).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -125,14 +203,41 @@ struct PushMessage<'a> {
     to: &'a str,
     data: SealedPayload,
     priority: &'static str,
+    ttl: u64,
 }
 
-impl PushDevice {
-    fn message_for<T: Serialize>(&self, alert: &T) -> AppResult<PushMessage<'_>> {
-        let addressed = AddressedAlert { hive_id: &self.hive_id, alert };
+pub struct AlertPush<'a, T: Serialize> {
+    pub phones: &'a [PushDevice],
+    pub alert: &'a T,
+    pub lifetime: Duration,
+}
+
+impl<T: Serialize> AlertPush<'_, T> {
+    fn message_for<'b>(&self, phone: &'b PushDevice) -> AppResult<PushMessage<'b>> {
+        let addressed = AddressedAlert { hive_id: &phone.hive_id, alert: self.alert };
         let plaintext = serde_json::to_vec(&addressed).map_err(|error| AppError::Agent(error.to_string()))?;
-        let data = sealed_with(&self.key, &fresh_nonce()?, &plaintext)?;
-        Ok(PushMessage { to: &self.token, data, priority: HIGH_PRIORITY })
+        let data = sealed_with(&phone.key, &fresh_nonce()?, &plaintext)?;
+        Ok(PushMessage { to: &phone.token, data, priority: HIGH_PRIORITY, ttl: self.lifetime.as_secs() })
+    }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct PushReport {
+    pub unregistered: Vec<String>,
+    pub errors: Vec<PushError>,
+}
+
+impl PushReport {
+    fn add_tickets(&mut self, batch: &[PushDevice], reply: &Value) {
+        let tickets = reply["data"].as_array().map(Vec::as_slice).unwrap_or_default();
+        for (phone, ticket) in batch.iter().zip(tickets).filter(|(_, ticket)| ticket["status"] == ERROR_STATUS) {
+            let error = PushError::of(ERROR_STATUS, ticket);
+            if error.is_unregistered() {
+                self.unregistered.push(phone.token.clone());
+            }
+            self.errors.push(error);
+        }
+        self.errors.extend(request_errors(REQUEST_STATUS, reply));
     }
 }
 
@@ -154,46 +259,42 @@ fn push_failure(error: impl fmt::Display) -> AppError {
     AppError::Agent(format!("expo push: {error}"))
 }
 
+fn http_failure(status: u16, response: ureq::Response) -> AppError {
+    let reply = response.into_string().ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or(Value::Null);
+    let errors = request_errors(&format!("HTTP {status}"), &reply);
+    let described: Vec<String> = errors.iter().map(PushError::to_string).collect();
+    match described.is_empty() {
+        true => push_failure(format!("HTTP {status}")),
+        false => push_failure(described.join("; ")),
+    }
+}
+
 impl PushTransport for ExpoPushTransport {
     fn post(&self, messages: &Value) -> AppResult<Value> {
-        let response = self
+        let sent = self
             .agent
             .post(EXPO_PUSH_URL)
             .set("Content-Type", "application/json")
             .set("Accept", "application/json")
-            .send_string(&messages.to_string())
-            .map_err(push_failure)?;
+            .send_string(&messages.to_string());
+        let response = match sent {
+            Ok(response) => response,
+            Err(ureq::Error::Status(status, response)) => return Err(http_failure(status, response)),
+            Err(error) => return Err(push_failure(error)),
+        };
         let text = response.into_string().map_err(push_failure)?;
         serde_json::from_str(&text).map_err(push_failure)
     }
 }
 
-fn is_unregistered(ticket: &Value) -> bool {
-    ticket["status"] == ERROR_STATUS && ticket["details"]["error"] == DEVICE_NOT_REGISTERED
-}
-
-fn unregistered_tokens(batch: &[PushDevice], reply: &Value) -> Vec<String> {
-    let tickets = reply["data"].as_array().map(Vec::as_slice).unwrap_or_default();
-    batch
-        .iter()
-        .zip(tickets)
-        .filter(|(_, ticket)| is_unregistered(ticket))
-        .map(|(device, _)| device.token.clone())
-        .collect()
-}
-
-pub fn push_alert<T: Serialize>(
-    transport: &dyn PushTransport,
-    devices: &[PushDevice],
-    alert: &T,
-) -> AppResult<Vec<String>> {
-    let mut unregistered = Vec::new();
-    for batch in devices.chunks(MAX_MESSAGES_PER_REQUEST) {
-        let messages = batch.iter().map(|device| device.message_for(alert)).collect::<AppResult<Vec<_>>>()?;
+pub fn push_alert<T: Serialize>(transport: &dyn PushTransport, push: &AlertPush<'_, T>) -> AppResult<PushReport> {
+    let mut report = PushReport::default();
+    for batch in push.phones.chunks(MAX_MESSAGES_PER_REQUEST) {
+        let messages = batch.iter().map(|phone| push.message_for(phone)).collect::<AppResult<Vec<_>>>()?;
         let body = serde_json::to_value(&messages).map_err(push_failure)?;
-        unregistered.extend(unregistered_tokens(batch, &transport.post(&body)?));
+        report.add_tickets(batch, &transport.post(&body)?);
     }
-    Ok(unregistered)
+    Ok(report)
 }
 
 pub fn save_push_device(connection: &Connection, device: &PushDevice) -> AppResult<()> {
@@ -228,6 +329,10 @@ pub fn forget_push_devices(connection: &Connection, tokens: &[String]) -> AppRes
 impl Hive {
     pub fn register_push(&self, registration: &PushRegistration) -> AppResult<()> {
         save_push_device(&self.db().connection(), &PushDevice::try_from(registration)?)
+    }
+
+    pub fn unregister_push(&self, token: &str) -> AppResult<()> {
+        forget_push_devices(&self.db().connection(), &[checked_token(token)?.to_string()])
     }
 }
 
@@ -269,7 +374,11 @@ pub(crate) mod tests {
                 .unwrap()
                 .iter()
                 .map(|message| match self.unregistered.iter().any(|token| message["to"] == token.as_str()) {
-                    true => json!({"status": "error", "details": {"error": DEVICE_NOT_REGISTERED}}),
+                    true => json!({
+                        "status": "error",
+                        "message": format!("\"{}\" is not a registered push notification recipient", message["to"].as_str().unwrap()),
+                        "details": {"error": DEVICE_NOT_REGISTERED, "expoPushToken": message["to"]},
+                    }),
                     false => json!({"status": "ok", "id": "ticket"}),
                 })
                 .collect();
@@ -290,8 +399,9 @@ pub(crate) mod tests {
     #[test]
     fn accepts_only_expo_tokens_exact_keys_and_plain_hive_ids() {
         assert!(PushDevice::try_from(&registration(TOKEN, &KEY, "mj3k-x9a2b")).is_ok());
+        assert!(PushDevice::try_from(&registration("ExpoPushToken[abc]", &KEY, "h1")).is_ok());
         let refused = [
-            registration("ExpoPushToken[abc]", &KEY, "h1"),
+            registration("PushToken[abc]", &KEY, "h1"),
             registration("ExponentPushToken[]", &KEY, "h1"),
             registration("ExponentPushToken[a b]", &KEY, "h1"),
             registration("ExponentPushToken[abc", &KEY, "h1"),
@@ -307,6 +417,8 @@ pub(crate) mod tests {
         }
         let not_base64 = PushRegistration { token: TOKEN.into(), key: "not base64!".into(), hive_id: "h1".into() };
         assert!(PushDevice::try_from(&not_base64).is_err());
+        let shown = format!("{:?}", registration(TOKEN, &KEY, "h1"));
+        assert!(!shown.contains(&STANDARD.encode(KEY)), "{shown}");
     }
 
     #[test]
@@ -345,14 +457,16 @@ pub(crate) mod tests {
         ];
         let (expo, bodies) = fake_expo(&[]);
         let alert = json!({"chatId": "c1", "kind": "finished"});
-        assert_eq!(push_alert(&expo, &devices, &alert).unwrap(), Vec::<String>::new());
+        let push = AlertPush { phones: &devices, alert: &alert, lifetime: Duration::from_secs(90) };
+        assert_eq!(push_alert(&expo, &push).unwrap(), PushReport::default());
         let body = bodies.recv().unwrap();
         let messages = body.as_array().unwrap();
         assert_eq!(messages.len(), 2);
         for (message, device) in messages.iter().zip(&devices) {
             let mut fields: Vec<&str> = message.as_object().unwrap().keys().map(String::as_str).collect();
             fields.sort_unstable();
-            assert_eq!(fields, ["data", "priority", "to"]);
+            assert_eq!(fields, ["data", "priority", "to", "ttl"]);
+            assert_eq!(message["ttl"], 90);
             assert_eq!(
                 (message["to"].as_str(), message["priority"].as_str()),
                 (Some(device.token.as_str()), Some("high"))
@@ -365,16 +479,58 @@ pub(crate) mod tests {
         assert_ne!(messages[0]["data"]["n"], messages[1]["data"]["n"]);
     }
 
+    struct CannedExpo(Value);
+
+    impl PushTransport for CannedExpo {
+        fn post(&self, _: &Value) -> AppResult<Value> {
+            Ok(self.0.clone())
+        }
+    }
+
+    fn pushed_report(transport: &dyn PushTransport, devices: &[PushDevice]) -> PushReport {
+        push_alert(transport, &AlertPush { phones: devices, alert: &json!({}), lifetime: Duration::ZERO }).unwrap()
+    }
+
     #[test]
-    fn reports_only_the_tokens_expo_says_are_no_longer_registered() {
+    fn reports_the_tokens_expo_says_are_no_longer_registered_without_naming_them_in_errors() {
         let devices = [
             PushDevice::try_from(&registration(TOKEN, &KEY, "h1")).unwrap(),
             PushDevice::try_from(&registration("ExponentPushToken[gone]", &KEY, "h1")).unwrap(),
         ];
         let (expo, _bodies) = fake_expo(&["ExponentPushToken[gone]"]);
-        assert_eq!(push_alert(&expo, &devices, &json!({})).unwrap(), vec!["ExponentPushToken[gone]".to_string()]);
-        let rate_limited = json!({"data": [{"status": "error", "details": {"error": "MessageRateExceeded"}}]});
-        assert!(unregistered_tokens(&devices, &rate_limited).is_empty());
-        assert!(unregistered_tokens(&devices, &json!({"errors": []})).is_empty());
+        let report = pushed_report(&expo, &devices);
+        assert_eq!(report.unregistered, vec!["ExponentPushToken[gone]".to_string()]);
+        let described: Vec<String> = report.errors.iter().map(PushError::to_string).collect();
+        assert_eq!(
+            described,
+            ["error DeviceNotRegistered: \"<push token>\" is not a registered push notification recipient"]
+        );
+    }
+
+    #[test]
+    fn reports_every_other_ticket_and_request_error_so_it_can_be_logged() {
+        let devices = [PushDevice::try_from(&registration(TOKEN, &KEY, "h1")).unwrap()];
+        let credentials = json!({"data": [{"status": "error", "message": "Unable to retrieve the FCM server key",
+            "details": {"error": "InvalidCredentials"}}]});
+        let report = pushed_report(&CannedExpo(credentials), &devices);
+        assert!(report.unregistered.is_empty());
+        let described: Vec<String> = report.errors.iter().map(PushError::to_string).collect();
+        assert_eq!(described, ["error InvalidCredentials: Unable to retrieve the FCM server key"]);
+        let refused = json!({"errors": [{"code": "PUSH_TOO_MANY_EXPERIENCE_IDS",
+            "message": "ExpoPushToken[a] and ExponentPushToken[b] belong to different projects"}]});
+        let described: Vec<String> =
+            pushed_report(&CannedExpo(refused), &devices).errors.iter().map(PushError::to_string).collect();
+        assert_eq!(
+            described,
+            ["request PUSH_TOO_MANY_EXPERIENCE_IDS: <push token> and <push token> belong to different projects"]
+        );
+        assert_eq!(pushed_report(&CannedExpo(json!({"data": [{"status": "ok"}]})), &devices), PushReport::default());
+    }
+
+    #[test]
+    fn hides_push_tokens_anywhere_in_an_error_message() {
+        assert_eq!(without_push_tokens("plain"), "plain");
+        assert_eq!(without_push_tokens("x ExponentPushToken[abc] y"), "x <push token> y");
+        assert_eq!(without_push_tokens("cut ExpoPushToken[abc"), "cut <push token>");
     }
 }

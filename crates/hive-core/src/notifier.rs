@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::protocol::clipped;
-use crate::push::{PushDevice, PushTransport, forget_push_devices, push_alert, push_devices};
+use crate::push::{AlertPush, PushDevice, PushTransport, forget_push_devices, push_alert, push_devices};
 use crate::settings::stored_setting;
 
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
@@ -35,6 +35,9 @@ const TEST_TAG: &str = "bell";
 const APPROVE_LABEL: &str = "Approve";
 const DENY_LABEL: &str = "Deny";
 const MAX_SUBJECT_CHARS: usize = 200;
+const WAITING_ALERT_LIFETIME: Duration = Duration::from_secs(60 * 60);
+const SETTLED_ALERT_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+const PUSH_THREAD: &str = "phone-push";
 const BIDI_CONTROLS: [char; 11] = [
     '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
     '\u{2068}', '\u{2069}',
@@ -96,6 +99,13 @@ impl Alert {
             (Alert::Question, _, _) => "Asked a question".into(),
             (Alert::Finished, _, _) => "Finished".into(),
             (Alert::Failed, _, _) => "Failed".into(),
+        }
+    }
+
+    fn push_lifetime(self) -> Duration {
+        match self {
+            Alert::Approval | Alert::Question => WAITING_ALERT_LIFETIME,
+            Alert::Finished | Alert::Failed => SETTLED_ALERT_LIFETIME,
         }
     }
 
@@ -367,19 +377,49 @@ struct AlertDelivery {
 
 type UnregisteredTokens = Arc<Mutex<Vec<String>>>;
 
-fn push_to_phones(push: &dyn PushTransport, delivery: &AlertDelivery, unregistered: &UnregisteredTokens) {
-    if delivery.phones.is_empty() {
-        return;
+struct PushJob {
+    alert: PhoneAlert,
+    phones: Vec<PushDevice>,
+    is_user_at_machine: Option<PresenceCheck>,
+}
+
+fn is_present(is_user_at_machine: Option<&PresenceCheck>) -> bool {
+    is_user_at_machine.is_some_and(|is_present| is_present())
+}
+
+fn push_to_phones(push: &dyn PushTransport, job: &PushJob, unregistered: &UnregisteredTokens) {
+    let lifetime = job.alert.kind.push_lifetime();
+    let report = match push_alert(push, &AlertPush { phones: &job.phones, alert: &job.alert, lifetime }) {
+        Ok(report) => report,
+        Err(error) => return eprintln!("phone push failed: {error}"),
+    };
+    for error in &report.errors {
+        eprintln!("phone push failed: {error}");
     }
-    match push_alert(push, &delivery.phones, &delivery.alert) {
-        Ok(tokens) => locked(unregistered).extend(tokens),
-        Err(error) => eprintln!("phone push failed: {error}"),
+    locked(unregistered).extend(report.unregistered);
+}
+
+fn push_in_order(jobs: mpsc::Receiver<PushJob>, push: Arc<dyn PushTransport>, unregistered: UnregisteredTokens) {
+    for job in jobs {
+        if !is_present(job.is_user_at_machine.as_ref()) {
+            push_to_phones(push.as_ref(), &job, &unregistered);
+        }
     }
+}
+
+fn started_push_worker(push: Arc<dyn PushTransport>, unregistered: UnregisteredTokens) -> mpsc::Sender<PushJob> {
+    let (jobs, queued) = mpsc::channel();
+    let spawned =
+        thread::Builder::new().name(PUSH_THREAD.into()).spawn(move || push_in_order(queued, push, unregistered));
+    if let Err(error) = spawned {
+        eprintln!("phone pushes are off, the push thread did not start: {error}");
+    }
+    jobs
 }
 
 pub struct Notifier {
     sender: Arc<dyn NotificationSender>,
-    push: Arc<dyn PushTransport>,
+    push_jobs: mpsc::Sender<PushJob>,
     unregistered: UnregisteredTokens,
     alerts_always: AtomicBool,
     fixed_target: Mutex<Option<NtfyTarget>>,
@@ -393,10 +433,11 @@ pub struct Notifier {
 
 impl Notifier {
     pub fn new(sender: Arc<dyn NotificationSender>, push: Arc<dyn PushTransport>) -> Notifier {
+        let unregistered = UnregisteredTokens::default();
         Notifier {
             sender,
-            push,
-            unregistered: Arc::default(),
+            push_jobs: started_push_worker(push, Arc::clone(&unregistered)),
+            unregistered,
             alerts_always: AtomicBool::new(false),
             fixed_target: Mutex::new(None),
             link_host: Mutex::new(None),
@@ -484,16 +525,27 @@ impl Notifier {
 
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
         let Some(delivery) = self.delivery_for(connection, chat, approval) else { return };
-        let sender = self.sender.clone();
-        let push = Arc::clone(&self.push);
-        let unregistered = Arc::clone(&self.unregistered);
         let is_user_at_machine = locked(&self.is_user_at_machine).clone();
+        if let Some((target, notification)) = delivery.ntfy {
+            self.send_ntfy(target, notification, is_user_at_machine.clone());
+        }
+        if !delivery.phones.is_empty() {
+            let job = PushJob { alert: delivery.alert, phones: delivery.phones, is_user_at_machine };
+            let _ = self.push_jobs.send(job);
+        }
+    }
+
+    fn send_ntfy(
+        &self,
+        target: NtfyTarget,
+        notification: PhoneNotification,
+        is_user_at_machine: Option<PresenceCheck>,
+    ) {
+        let sender = self.sender.clone();
         thread::spawn(move || {
-            if is_user_at_machine.is_some_and(|is_present| is_present()) {
+            if is_present(is_user_at_machine.as_ref()) {
                 return;
             }
-            push_to_phones(push.as_ref(), &delivery, &unregistered);
-            let Some((target, notification)) = delivery.ntfy else { return };
             if let Err(error) = sender.send(&target, &notification) {
                 eprintln!("phone notification failed: {error}");
             }
@@ -1024,6 +1076,30 @@ mod tests {
         }
         assert_eq!(recipients(pushed.recv_timeout(RECEIVE_TIMEOUT).unwrap()), [TOKEN]);
         assert_eq!(push_devices(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pushes_one_chats_alerts_in_order_and_lets_waiting_alerts_expire_sooner() {
+        let (db, workspace_id) = quiet_db();
+        with_phone(&db);
+        let (notifier, _, pushed) = pushing_notifier();
+        notifier.alert_always();
+        let connection = db.connection();
+        let input = json!({"command": "ls"});
+        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
+        for state in [ChatState::Running, ChatState::Permission, ChatState::Running, ChatState::Review] {
+            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
+        }
+        let lifetimes_and_kinds: Vec<(Value, Value)> = (0..2)
+            .map(|_| {
+                let body = pushed.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+                (body[0]["ttl"].clone(), opened(&KEY, &body[0]["data"])["kind"].clone())
+            })
+            .collect();
+        assert_eq!(
+            lifetimes_and_kinds,
+            [(json!(60 * 60), json!("approval")), (json!(24 * 60 * 60), json!("finished"))]
+        );
     }
 
     #[test]
