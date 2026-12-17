@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use axum::extract::ws::Utf8Bytes;
 use hive_core::HiveEvent;
+use hive_core::chat_viewers::ChatViewer;
 use serde::Deserialize;
 use serde_json::Value;
 
 pub(crate) const WATCH_CHATS: &str = "watch_chats";
+pub(crate) const VIEW_CHAT: &str = "view_chat";
 const CHAT_SCOPED_EVENTS: [&str; 2] = ["chat-event", "chat-option-rejected"];
 const MAX_WATCHED_CHATS: usize = 64;
 
@@ -38,6 +40,12 @@ struct ChatScope<'a> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WatchedChats {
     chat_ids: HashSet<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ViewedChat {
+    chat_id: Option<String>,
 }
 
 fn chat_scope(event: &HiveEvent) -> Option<Arc<str>> {
@@ -72,6 +80,13 @@ impl ChatWatch {
         *self = ChatWatch::Only(watched.chat_ids);
         Ok(Value::Null)
     }
+}
+
+pub(crate) fn view_chat(viewer: &ChatViewer, args: &Value) -> Result<Value, String> {
+    let viewed: ViewedChat =
+        serde_json::from_value(args.clone()).map_err(|error| format!("invalid arguments: {error}"))?;
+    viewer.view(viewed.chat_id);
+    Ok(Value::Null)
 }
 
 #[cfg(test)]
@@ -121,5 +136,19 @@ mod tests {
         assert!(watch.replace(&json!({ "chatIds": too_many })).is_err());
         assert!(watch.wants(&forwarded("chat-event", json!({"chatId": "c1", "event": {}}))));
         assert!(!watch.wants(&forwarded("chat-event", json!({"chatId": "c2", "event": {}}))));
+    }
+
+    #[test]
+    fn a_phone_names_the_chat_on_its_screen_or_none() {
+        let folder = std::env::temp_dir().join(format!("hive-server-view-chat-{}", std::process::id()));
+        let hive = hive_core::Hive::open(&folder).unwrap();
+        let viewer = hive.chat_viewer();
+        assert_eq!(view_chat(&viewer, &json!({"chatId": "c1"})), Ok(Value::Null));
+        assert_eq!(view_chat(&viewer, &json!({"chatId": null})), Ok(Value::Null));
+        assert!(view_chat(&viewer, &json!({"chatId": 1})).is_err());
+        assert!(view_chat(&viewer, &json!({"chat": "c1"})).is_err());
+        drop(viewer);
+        hive.shutdown();
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

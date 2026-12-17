@@ -19,7 +19,7 @@ use crate::image_refs::{ImageDelivery, PREFER_IMAGE_REFS};
 use crate::own_hosts::OwnHosts;
 use crate::phone_terminals::{PhoneTerminals, TerminalLease};
 use crate::token::{stored_token, tokens_match};
-use crate::watch::{ChatWatch, ForwardedEvent, WATCH_CHATS};
+use crate::watch::{ChatWatch, ForwardedEvent, VIEW_CHAT, WATCH_CHATS, view_chat};
 
 pub const UNAUTHORIZED_CLOSE_CODE: u16 = 4401;
 pub const REMOTE_COMMANDS: [&str; 59] = [
@@ -185,6 +185,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
     let mut heartbeat = time::interval_at(Instant::now() + state.heartbeat, state.heartbeat);
     let mut last_heard = Instant::now();
     let mut watch = ChatWatch::default();
+    let viewer = state.hive.chat_viewer();
     let mut images = ImageDelivery::default();
     let terminals = state.phone_terminals.lease();
     if socket.send(Message::Text(state.hello.clone())).await.is_err() {
@@ -199,6 +200,7 @@ async fn serve_client(mut socket: WebSocket, state: ServerState, admission: Admi
                         let Some(call) = parse_call(text.as_str()) else { continue };
                         match call.command.as_deref() {
                             Some(WATCH_CHATS) => Message::Text(result_message(&call.id, watch.replace(&call.args))),
+                            Some(VIEW_CHAT) => Message::Text(result_message(&call.id, view_chat(&viewer, &call.args))),
                             Some(PREFER_IMAGE_REFS) => {
                                 images = ImageDelivery::Refs;
                                 Message::Text(result_message(&call.id, Ok(Value::Null)))
