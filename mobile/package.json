@@ -19,7 +19,6 @@
     "expo-image-picker": "~58.0.10",
     "expo-linking": "~58.0.17",
     "expo-navigation-bar": "~58.0.4",
-    "expo-notifications": "~58.1.12",
     "expo-router": "~58.1.0",
     "expo-secure-store": "~58.0.4",
     "expo-share-intent": "^9.0.0",
@@ -31,7 +30,6 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
-    "react-native-background-actions": "^4.2.1",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-keyboard-controller": "1.22.7",
     "react-native-reanimated": "4.7.1",
@@ -58,7 +56,7 @@
     "preios": "npm run build:terminal-page",
     "ios": "expo start --ios",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/ui/markMotion.test.ts src/ui/menuPlacement.test.ts src/ui/swipeDecision.test.ts src/ui/slideDecision.test.ts src/ui/wheelDecision.test.ts src/ui/notices/noticeRows.test.ts src/ui/chat/markdown/markdown.test.ts src/ui/chat/thread.test.ts src/ui/chat/pieces.test.ts src/ui/chat/unsentShelf.test.ts src/hive/lastPlace.test.ts src/hive/chatStateChange.test.ts src/hive/homeSections.test.ts src/hive/rowTime.test.ts src/hive/messageTime.test.ts src/hive/automaticText.test.ts src/hive/feedTimes.test.ts src/hive/reopenedChat.test.ts src/ui/chat/messageMenu.test.ts src/hive/folderCrumbs.test.ts src/hive/machineKind.test.ts src/hive/pendingRequests.test.ts src/hive/requestAnswers.test.ts src/hive/chatAgents.test.ts src/hive/draftShelf.test.ts src/hive/client.test.ts src/hive/discovery.test.ts src/hive/loadBuffer.test.ts src/hive/board.test.ts src/hive/historyPages.test.ts src/hive/workspaceOrder.test.ts src/hive/liveBatch.test.ts src/hive/followLatest.test.ts src/hive/options.test.ts src/hive/transcriptCache.test.ts src/hive/persistLater.test.ts src/hive/micHold.test.ts src/hive/spaceHold.test.ts src/hive/chatLink.test.ts src/hive/newSessionPicks.test.ts src/hive/singleChat.test.ts src/hive/sharedText.test.ts src/hive/chatImages.test.ts src/hive/editDiff.test.ts src/hive/projectFiles.test.ts src/hive/gitView.test.ts src/hive/stableTasks.test.ts src/hive/chatSearch.test.ts src/hive/photoLimits.test.ts src/hive/presetPicks.test.ts src/hive/schedules.test.ts src/hive/terminalSession.test.ts src/hive/fanOut.test.ts src/hive/onlineWait.test.ts src/hive/messageJump.test.ts src/hive/liveChanges.test.ts src/hive/usageCosts.test.ts src/hive/machineHealth.test.ts src/hive/appUpdateTiming.test.ts src/hive/recentMap.test.ts src/hive/usageReadings.test.ts src/hive/likelyChats.test.ts src/hive/boardPreparation.test.ts src/hive/savedCounts.test.ts src/hive/notices.test.ts src/hive/noticeRefresh.test.ts src/hive/oneAtATime.test.ts src/hive/phoneAlerts.test.ts"
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test src/ui/markMotion.test.ts src/ui/menuPlacement.test.ts src/ui/swipeDecision.test.ts src/ui/slideDecision.test.ts src/ui/wheelDecision.test.ts src/ui/notices/noticeRows.test.ts src/ui/chat/markdown/markdown.test.ts src/ui/chat/thread.test.ts src/ui/chat/pieces.test.ts src/ui/chat/unsentShelf.test.ts src/hive/lastPlace.test.ts src/hive/chatStateChange.test.ts src/hive/homeSections.test.ts src/hive/rowTime.test.ts src/hive/messageTime.test.ts src/hive/automaticText.test.ts src/hive/feedTimes.test.ts src/hive/reopenedChat.test.ts src/ui/chat/messageMenu.test.ts src/hive/folderCrumbs.test.ts src/hive/machineKind.test.ts src/hive/pendingRequests.test.ts src/hive/requestAnswers.test.ts src/hive/chatAgents.test.ts src/hive/draftShelf.test.ts src/hive/client.test.ts src/hive/discovery.test.ts src/hive/loadBuffer.test.ts src/hive/board.test.ts src/hive/historyPages.test.ts src/hive/workspaceOrder.test.ts src/hive/liveBatch.test.ts src/hive/followLatest.test.ts src/hive/options.test.ts src/hive/transcriptCache.test.ts src/hive/persistLater.test.ts src/hive/micHold.test.ts src/hive/spaceHold.test.ts src/hive/chatLink.test.ts src/hive/newSessionPicks.test.ts src/hive/singleChat.test.ts src/hive/sharedText.test.ts src/hive/chatImages.test.ts src/hive/editDiff.test.ts src/hive/projectFiles.test.ts src/hive/gitView.test.ts src/hive/stableTasks.test.ts src/hive/chatSearch.test.ts src/hive/photoLimits.test.ts src/hive/presetPicks.test.ts src/hive/schedules.test.ts src/hive/terminalSession.test.ts src/hive/fanOut.test.ts src/hive/onlineWait.test.ts src/hive/messageJump.test.ts src/hive/liveChanges.test.ts src/hive/usageCosts.test.ts src/hive/machineHealth.test.ts src/hive/appUpdateTiming.test.ts src/hive/recentMap.test.ts src/hive/usageReadings.test.ts src/hive/likelyChats.test.ts src/hive/boardPreparation.test.ts src/hive/savedCounts.test.ts src/hive/notices.test.ts src/hive/noticeRefresh.test.ts src/hive/oneAtATime.test.ts src/hive/alertHives.test.ts"
   },
   "private": true
 }

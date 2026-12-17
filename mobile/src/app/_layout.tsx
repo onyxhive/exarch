@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { useQuietAppUpdates } from "@/hive/appUpdates";
-import { usePhoneAlerts } from "@/hive/usePhoneAlerts";
+import { useBackgroundAlerts } from "@/hive/useBackgroundAlerts";
 import { useShareIntoHive } from "@/hive/shareIntoHive";
 import { MenuProvider } from "@/ui/Menu";
 import { SLIDES_AWAY } from "@/ui/slideContext";
@@ -32,7 +32,7 @@ const PAGE_OVER_CHAT = SLIDES_AWAY ? ({ presentation: "card" } as const) : {};
 export default function RootLayout() {
   useShareIntoHive();
   useQuietAppUpdates();
-  usePhoneAlerts();
+  useBackgroundAlerts();
 
   return (
     <GestureHandlerRootView style={styles.root}>

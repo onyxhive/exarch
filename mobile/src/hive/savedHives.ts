@@ -31,7 +31,7 @@ function readHives(): SavedHive[] {
 
 let hives: SavedHive[] = readHives();
 
-export function onSavedHivesChange(listener: () => void): () => void {
+function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -47,7 +47,7 @@ export function savedHives(): SavedHive[] {
 }
 
 export function useSavedHives(): SavedHive[] {
-  return useSyncExternalStore(onSavedHivesChange, () => hives);
+  return useSyncExternalStore(subscribe, () => hives);
 }
 
 export function newHiveId(): string {

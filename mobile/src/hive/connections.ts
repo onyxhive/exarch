@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
 import { forgetHiveCache, hiveCacheKey } from "./deviceCache";
-import { isKeptConnected } from "./keepConnected";
 import { removeHive, useSavedHives, type SavedHive } from "./savedHives";
 
 interface Connection {
@@ -27,8 +26,8 @@ function enterForeground(client: HiveClient): void {
 }
 
 function enterBackground(client: HiveClient): void {
-  if (isKeptConnected()) client.enterBackground();
-  else client.suspend();
+  client.enterBackground();
+  client.suspend();
 }
 
 AppState.addEventListener("change", (state) => {
