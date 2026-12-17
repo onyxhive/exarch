@@ -42,6 +42,7 @@ const CHEVRON_SIZE = 22;
 const SIGNAL_SIZE = 17;
 const BRANCH_LINE = 1;
 const BRANCH_INDENT = 36;
+const BRANCH_CURVE = space.sm;
 const appearing = FadeIn.duration(motion.durations.fadeIn);
 
 function Chevron({ isUp }: { isUp: boolean }) {
@@ -177,16 +178,20 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: sheetRowIcon.center - BRANCH_LINE / 2,
     width: BRANCH_LINE,
-    backgroundColor: colors.outline,
+    backgroundColor: colors.floatPressed,
   },
-  lastTrunk: { bottom: "50%" },
+  lastTrunk: { bottom: "50%", marginBottom: BRANCH_CURVE },
   elbow: {
     position: "absolute",
     top: "50%",
+    marginTop: -BRANCH_CURVE,
     left: sheetRowIcon.center - BRANCH_LINE / 2,
     width: BRANCH_INDENT - space.xs - sheetRowIcon.center + BRANCH_LINE / 2,
-    height: BRANCH_LINE,
-    backgroundColor: colors.outline,
+    height: BRANCH_CURVE + BRANCH_LINE,
+    borderLeftWidth: BRANCH_LINE,
+    borderBottomWidth: BRANCH_LINE,
+    borderBottomLeftRadius: BRANCH_CURVE,
+    borderColor: colors.floatPressed,
   },
   menuButton: {
     position: "absolute",
