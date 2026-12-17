@@ -129,6 +129,7 @@ export class HiveClient {
   private readonly statusListeners = new Set<() => void>();
   private readonly watchedChats = new Map<string, number>();
   private viewedChat: { chatId: string } | null = null;
+  private isInBackground = false;
   private socket: HiveSocket | null = null;
   private status: HiveStatus = "offline";
   private identity: HiveIdentity | null = null;
@@ -215,6 +216,22 @@ export class HiveClient {
     };
   }
 
+  enterBackground(): void {
+    if (this.isInBackground) return;
+    this.isInBackground = true;
+    if (this.status === "online") this.announceViewedChat();
+  }
+
+  enterForeground(): void {
+    if (!this.isInBackground) return;
+    this.isInBackground = false;
+    if (this.status === "online") this.announceViewedChat();
+  }
+
+  shownChatId(): string | null {
+    return this.isInBackground ? null : (this.viewedChat?.chatId ?? null);
+  }
+
   private preferImageRefs(): void {
     if (!this.socket) return;
     this.request(this.socket, PREFER_IMAGE_REFS_COMMAND, {}).catch(() => undefined);
@@ -228,8 +245,7 @@ export class HiveClient {
 
   private announceViewedChat(): void {
     if (!this.socket) return;
-    const chatId = this.viewedChat?.chatId ?? null;
-    this.request(this.socket, VIEW_CHAT_COMMAND, { chatId }).catch(() => undefined);
+    this.request(this.socket, VIEW_CHAT_COMMAND, { chatId: this.shownChatId() }).catch(() => undefined);
   }
 
   private request<T>(socket: HiveSocket, cmd: string, args: Record<string, unknown>): Promise<T> {
@@ -299,7 +315,7 @@ export class HiveClient {
     this.restartingUntil = 0;
     this.preferImageRefs();
     this.announceWatchedChats();
-    if (this.viewedChat) this.announceViewedChat();
+    if (this.shownChatId()) this.announceViewedChat();
     this.setStatus("online");
   }
 
