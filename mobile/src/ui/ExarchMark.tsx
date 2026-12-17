@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { use, useEffect } from "react";
+import { useIsFocused } from "expo-router";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -11,6 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import Svg, { Path } from "react-native-svg";
 import { scheduleOnUI } from "react-native-worklets";
+import { AwakeContext } from "@/hive/AwakeContext";
 import {
   A_STROKE,
   QUIET_LOOP_MS,
@@ -113,14 +115,16 @@ export function WorkingMark({ isMoving, width, color }: WorkingMarkProps) {
 
 export function QuietMark({ width = QUIET_WIDTH, color = colors.mark }: MarkProps) {
   const isMotionReduced = useReducedMotion();
+  const isOnScreen = useIsFocused();
+  const isAwake = use(AwakeContext) && isOnScreen;
   const progress = useSharedValue(WHOLE_PHASE);
 
   useEffect(() => {
-    if (isMotionReduced) return;
+    if (isMotionReduced || !isAwake) return;
     const sharedPhase = (Date.now() % QUIET_LOOP_MS) / QUIET_LOOP_MS;
     scheduleOnUI(loopFrom, progress, sharedPhase, QUIET_LOOP_MS);
     return () => cancelAnimation(progress);
-  }, [isMotionReduced, progress]);
+  }, [isMotionReduced, isAwake, progress]);
 
   return <DrawnMark width={width} color={color} progress={progress} />;
 }
