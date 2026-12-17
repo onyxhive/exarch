@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
+import { useIsFocused } from "expo-router";
 import type { Workspace } from "@desktop/types";
+import { AwakeContext } from "@/hive/AwakeContext";
 import { isRefused, type HiveStatus } from "@/hive/client";
 import type { HiveConnection } from "@/hive/connections";
 import { workspaceToShow, type OpenedWorkspace } from "@/hive/lastPlace";
@@ -67,6 +69,7 @@ export function MachineHome({ connection, workspaceId, swipedToId, onSwitch, onS
   const [opened, setOpened] = useState<OpenedWorkspace>({ workspaceId, listWhenOpened: workspaces });
   const undoNotice = useUndoNotice();
   const { undoBottom } = useDockLayout();
+  const isFocused = useIsFocused();
 
   if (opened.workspaceId !== workspaceId) setOpened({ workspaceId, listWhenOpened: workspaces });
 
@@ -95,17 +98,19 @@ export function MachineHome({ connection, workspaceId, swipedToId, onSwitch, onS
         onSearch={() => openSearch(hive.id)}
       />
       {shownId ? (
-        <BoardArrival key={shownId} from={board.from}>
-          <WorkspaceBoard
-            connectionId={connectionId}
-            client={client}
-            hiveId={hive.id}
-            workspaceId={shownId}
-            projects={workspace?.projects ?? null}
-            notice={notice}
-            onAddProject={addProject}
-          />
-        </BoardArrival>
+        <AwakeContext value={isFocused}>
+          <BoardArrival key={shownId} from={board.from}>
+            <WorkspaceBoard
+              connectionId={connectionId}
+              client={client}
+              hiveId={hive.id}
+              workspaceId={shownId}
+              projects={workspace?.projects ?? null}
+              notice={notice}
+              onAddProject={addProject}
+            />
+          </BoardArrival>
+        </AwakeContext>
       ) : (
         <View style={styles.body}>
           {notice && <HomeNotice notice={notice} />}

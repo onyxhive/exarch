@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { use, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { AccessibilityInfo, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
-import { useIsFocused } from "expo-router";
 import { displayTitle } from "@desktop/tasks";
 import type { Chat, Project } from "@desktop/types";
 import { ACTIVE_SECTION_IDS, FINISHED_SECTION_IDS, sectionCount, type Scope, type SectionId } from "@/hive/board";
@@ -79,7 +78,7 @@ export function WorkspaceBoard({
   const offset = useRef(0);
   const offsets = useRef(new Map<SectionId | null, number>());
   const moveRows = useMovingRows(list);
-  const isFocused = useIsFocused();
+  const isAwake = use(AwakeContext);
   const now = useNow();
   const { clearance, listPadding } = useDockLayout();
 
@@ -99,7 +98,7 @@ export function WorkspaceBoard({
     if (unreadKey) openUnread();
   }, [unreadKey]);
 
-  const warm = useReadyChats({ client, rows, isWatching: isFocused });
+  const warm = useReadyChats({ client, rows, isWatching: isAwake });
   const open = useCallback((chat: Chat) => openChat(hiveId, chat), [hiveId]);
 
   const changeDone = useCallback(
@@ -214,7 +213,7 @@ export function WorkspaceBoard({
   const isFetchingMore = filter !== null && fetchingSections.has(filter);
 
   return (
-    <AwakeContext value={isFocused}>
+    <>
       <FilterRow sections={sections} filter={filter} hasRequests={hasRequests} onFilter={pickFilter} />
       {shownNotice && <HomeNotice notice={shownNotice} />}
       <View style={styles.body}>
@@ -267,7 +266,7 @@ export function WorkspaceBoard({
             : []
         }
       />
-    </AwakeContext>
+    </>
   );
 }
 

@@ -26,6 +26,7 @@ import { hasActiveSectionsInSync, unloadedExpandedSections, withChanges, type Bo
 import { changedChats, chatsPage, countsIn, everyChatIn } from "./boardCalls";
 import { BoardShelf } from "./boardShelf";
 import { errorMessage, useHiveEvent, useHiveStatus } from "./connections";
+import { useStateHeldWhileAsleep } from "./heldWhileAsleep";
 import { TIMEOUT_FLUSH_TIMER } from "./liveBatch";
 import { persistLater } from "./persistLater";
 
@@ -35,7 +36,7 @@ export function useSessionBoard(connectionId: string, client: HiveClient, scope:
   const status = useHiveStatus(client);
   const [shelf] = useState(() => new BoardShelf({ client, connectionId }));
   const [initial] = useState(() => shelf.snapshot(scope));
-  const [board, setBoard] = useState(initial.board);
+  const [board, setBoard] = useStateHeldWhileAsleep(initial.board);
   const [isShowingSaved, setIsShowingSaved] = useState(() => shelf.isShowingSaved(initial.board));
   const [fetchingSections, setFetchingSections] = useState<ReadonlySet<SectionId>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +64,7 @@ export function useSessionBoard(connectionId: string, client: HiveClient, scope:
       saver.push(snapshot);
       setBoard(next);
     },
-    [shelf, saver],
+    [shelf, saver, setBoard],
   );
 
   const apply = useCallback((change: (current: Board) => Board) => show(change(boardRef.current)), [show]);
