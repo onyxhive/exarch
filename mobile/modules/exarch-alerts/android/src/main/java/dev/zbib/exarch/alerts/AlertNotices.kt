@@ -123,6 +123,7 @@ class AlertNotices(private val context: Context) {
     val link = Uri.Builder()
       .scheme(LINK_SCHEME)
       .authority(LINK_SCREEN)
+      .appendQueryParameter("hive", place.hive.id)
       .appendQueryParameter("host", place.hive.linkHost)
       .appendQueryParameter("chat", place.chatId)
       .build()
