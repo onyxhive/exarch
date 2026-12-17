@@ -17,7 +17,6 @@ pub mod hive;
 pub mod legacy_data;
 pub mod machine_health;
 pub mod notifier;
-pub mod phone_approvals;
 pub mod presets;
 pub mod process;
 pub mod project_files;

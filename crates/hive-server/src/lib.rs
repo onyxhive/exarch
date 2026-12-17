@@ -4,7 +4,6 @@ mod identity;
 mod image_refs;
 mod machines;
 mod own_hosts;
-mod phone_approval;
 mod phone_terminals;
 mod token;
 mod watch;
@@ -82,7 +81,6 @@ impl ServerHandle {
 
     fn halt(&mut self) {
         self.hive.events().unsubscribe(self.subscription);
-        self.hive.stop_phone_approvals();
         if let Some(shutdown) = self.shutdown.take() {
             let _ = shutdown.send(());
         }
@@ -124,7 +122,6 @@ pub fn start(hive: Hive, options: ServerOptions) -> io::Result<ServerHandle> {
         runtime.shutdown_timeout(SHUTDOWN_GRACE);
     })?;
     let subscription = forward_events(&hive, events);
-    phone_approval::offer_phone_approvals(&hive, address);
     Ok(ServerHandle { address, hive, phone_terminals, subscription, shutdown: Some(shutdown), thread: Some(thread) })
 }
 
@@ -132,7 +129,7 @@ async fn serve(listener: TcpListener, state: ServerState, stopped: oneshot::Rece
     let Ok(listener) = tokio::net::TcpListener::from_std(listener) else { return };
     tokio::spawn(state.phone_terminals.clone().sweep_forever());
     let sockets = Router::new().route(SOCKET_ROUTE, get(connection::upgrade));
-    let app = phone_approval::with_phone_approvals(sockets).with_state(state);
+    let app = sockets.with_state(state);
     let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(async {
             let _ = stopped.await;

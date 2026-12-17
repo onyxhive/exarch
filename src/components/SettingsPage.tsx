@@ -43,7 +43,6 @@ import { useEditors } from "../useProjectTools";
 import { canSendSystemNotifications } from "../systemNotifications";
 import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls";
 import { ExarchMark } from "./ExarchMark";
-import { PhoneNotificationsSection } from "./PhoneNotificationsSection";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { SchedulesSection } from "./SchedulesSection";
 import { Segmented } from "./Segmented";
@@ -495,7 +494,6 @@ export function SettingsPage(props: SettingsPageProps) {
         </SettingsSection>
         <SourceControlSection projectId={firstProjectId} />
         <RemoteAccessSection />
-        <PhoneNotificationsSection settings={settings} onRemember={onRemember} />
         <SettingsSection title="Keybindings">
           <KeybindingRows />
         </SettingsSection>

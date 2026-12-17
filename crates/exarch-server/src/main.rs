@@ -10,7 +10,6 @@ use std::time::Duration;
 
 use hive_core::Hive;
 use hive_core::legacy_data::{self, LegacyData};
-use hive_core::notifier::NtfyTarget;
 use hive_core::workspaces::Project;
 use hive_server::{
     DEFAULT_PORT, HEARTBEAT, ServerOptions, TailnetNode, remote_token, rotate_remote_token, tailnet_node,
@@ -29,13 +28,11 @@ const DATA_DIR_NAME: &str = "exarch";
 const LEGACY_DATA_DIR_NAME: &str = "onyx-hive";
 const ALLOW_LOGIN_VARIABLE: Variable = Variable { name: "EXARCH_ALLOW_LOGIN", legacy_name: "ONYXHIVE_ALLOW_LOGIN" };
 const LOGIN_SEPARATOR: char = ',';
-const NTFY_URL_VARIABLE: Variable = Variable { name: "EXARCH_NTFY_URL", legacy_name: "ONYXHIVE_NTFY_URL" };
-const NTFY_TOKEN_VARIABLE: Variable = Variable { name: "EXARCH_NTFY_TOKEN", legacy_name: "ONYXHIVE_NTFY_TOKEN" };
 const RESTART_EXIT_CODE: u8 = 75;
 const RESTART_GRACE: Duration = Duration::from_secs(1);
 const USAGE: &str = "\
 Usage:
-  exarch serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--ntfy-url URL] [--data-dir DIR]
+  exarch serve [--bind ADDR] [--port N] [--allow-login LOGIN]... [--data-dir DIR]
   exarch token [--rotate] [--data-dir DIR]
   exarch workspace list [--data-dir DIR]
   exarch workspace add <name> [--data-dir DIR]
@@ -49,8 +46,6 @@ Usage:
 serve binds to this machine's Tailscale IPv4 address unless --bind is given.
 Devices signed in to Tailscale as this machine's owner connect without a token.
 --allow-login, or EXARCH_ALLOW_LOGIN=a@x.com,b@y.com, lets more Tailscale logins in.
---ntfy-url, or EXARCH_NTFY_URL=https://ntfy.example/topic, sends phone notifications there,
-with the access token in EXARCH_NTFY_TOKEN.
 Schedule timing is every:30m, every:2h, daily:09:30, weekly:mon,fri@09:30 or once:2026-12-31T09:30
 in this machine's time zone. schedule run asks the running exarch serve to start it now.
 The default port is 7878 and the default data dir is ~/.local/share/exarch on Linux.";
@@ -94,7 +89,6 @@ struct Options {
     bind: Option<IpAddr>,
     port: u16,
     allowed_logins: Vec<String>,
-    ntfy_url: Option<String>,
     is_rotation: bool,
     is_help: bool,
 }
@@ -110,7 +104,6 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
         bind: None,
         port: DEFAULT_PORT,
         allowed_logins: Vec::new(),
-        ntfy_url: None,
         is_rotation: false,
         is_help: false,
     };
@@ -126,7 +119,6 @@ fn parsed_options(mut arguments: impl Iterator<Item = String>) -> Result<Options
                 options.port = port.parse().map_err(|_| format!("{port} is not a port number"))?;
             }
             "--allow-login" => options.allowed_logins.push(flag_value(&argument, &mut arguments)?),
-            "--ntfy-url" => options.ntfy_url = Some(flag_value(&argument, &mut arguments)?),
             "--rotate" => options.is_rotation = true,
             "-h" | "--help" => options.is_help = true,
             flag if flag.starts_with('-') => return Err(format!("unknown option {flag}")),
@@ -168,22 +160,6 @@ fn logins_from(from_environment: Option<&str>, options: &Options, node: Option<&
     owner.into_iter().chain(explicit).map(str::trim).filter(|login| !login.is_empty()).map(str::to_string).collect()
 }
 
-fn ntfy_target(options: &Options) -> Result<Option<NtfyTarget>, String> {
-    let url = options.ntfy_url.clone().or_else(|| NTFY_URL_VARIABLE.value());
-    let Some(url) = url.filter(|url| !url.trim().is_empty()) else { return Ok(None) };
-    let token = NTFY_TOKEN_VARIABLE.value().unwrap_or_default();
-    NtfyTarget::new(&url, &token).map(Some).map_err(|error| error.to_string())
-}
-
-fn set_up_phone_alerts(hive: &Hive, options: &Options, node: Option<&TailnetNode>) -> Outcome {
-    hive.always_alert_phones();
-    let Some(target) = ntfy_target(options)? else { return Ok(()) };
-    println!("Phone notifications go to {}", target.url());
-    hive.link_phone_notifications_to(node.and_then(|node| node.magic_dns_name.clone()));
-    hive.send_phone_notifications_to(target);
-    Ok(())
-}
-
 fn print_pairing(ip: IpAddr, node: Option<&TailnetNode>, allowed_logins: &BTreeSet<String>) {
     match node.and_then(|node| node.magic_dns_name.as_deref()) {
         Some(name) => println!("Type this machine name in the phone app: {name} ({ip})"),
@@ -207,7 +183,6 @@ fn serve(options: &Options, data_dir: &Path) -> Result<Stop, Box<dyn Error>> {
     let node = tailnet_node().ok();
     let allowed_logins = allowed_logins(options, node.as_ref());
     let hive = Hive::open(data_dir)?;
-    set_up_phone_alerts(&hive, options, node.as_ref())?;
     hive.start_reaper();
     hive.start_outside_write_watcher();
     hive.start_search_indexer();

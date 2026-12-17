@@ -1,45 +1,25 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex, MutexGuard, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::chat_viewers::{ChatViewer, ChatViewers};
 use crate::chats::{Chat, ChatState};
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::held_alerts::{HeldAlerts, PendingAlert};
 use crate::hive::Hive;
-use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::protocol::clipped;
 use crate::push::{
     AlertPush, PushDevice, PushReport, PushTransport, forget_push_devices, push_alert, push_alerts, push_devices,
 };
-use crate::settings::stored_setting;
 
-pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
-pub const NTFY_URL_SETTING: &str = "phoneNotificationsUrl";
-pub const NTFY_TOKEN_SETTING: &str = "phoneNotificationsToken";
-const ENABLED: &str = "true";
-const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const SLEEP_FLUSH_BUDGET: Duration = Duration::from_secs(8);
-const OUT_OF_TIME: &str = "ntfy: ran out of time before the Mac went to sleep";
-const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
-const INVALID_URL: &str = "the notification server URL must start with http:// or https://";
 const TITLE_SEPARATOR: &str = " · ";
-const CHAT_LINK: &str = "exarch://open";
-const NOTIFICATION_ICON: &str = "https://raw.githubusercontent.com/onyxhive/exarch/main/src-tauri/icons/128x128@2x.png";
-const TEST_TITLE: &str = "Exarch";
-const TEST_BODY: &str = "Phone notifications work";
-const TEST_TAG: &str = "bell";
-const APPROVE_LABEL: &str = "Approve";
-const DENY_LABEL: &str = "Deny";
 const MAX_SUBJECT_CHARS: usize = 200;
 const WAITING_ALERT_LIFETIME: Duration = Duration::from_secs(60 * 60);
 const SETTLED_ALERT_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
@@ -49,30 +29,6 @@ const BIDI_CONTROLS: [char; 11] = [
     '\u{200e}', '\u{200f}', '\u{202a}', '\u{202b}', '\u{202c}', '\u{202d}', '\u{202e}', '\u{2066}', '\u{2067}',
     '\u{2068}', '\u{2069}',
 ];
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct NtfyTarget {
-    url: String,
-    token: String,
-}
-
-impl NtfyTarget {
-    pub fn new(url: &str, token: &str) -> AppResult<NtfyTarget> {
-        let url = url.trim();
-        if !URL_SCHEMES.iter().any(|scheme| url.starts_with(scheme)) {
-            return Err(AppError::Invalid(INVALID_URL.into()));
-        }
-        Ok(NtfyTarget { url: url.to_string(), token: token.trim().to_string() })
-    }
-
-    pub fn url(&self) -> &str {
-        &self.url
-    }
-
-    fn authorization(&self) -> Option<String> {
-        (!self.token.is_empty()).then(|| format!("Bearer {}", self.token))
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -113,22 +69,6 @@ impl Alert {
         match self {
             Alert::Approval | Alert::Question => WAITING_ALERT_LIFETIME,
             Alert::Finished | Alert::Failed => SETTLED_ALERT_LIFETIME,
-        }
-    }
-
-    fn tag(self) -> &'static str {
-        match self {
-            Alert::Approval => "warning",
-            Alert::Question => "question",
-            Alert::Finished => "white_check_mark",
-            Alert::Failed => "x",
-        }
-    }
-
-    fn priority(self) -> &'static str {
-        match self {
-            Alert::Approval | Alert::Question => "high",
-            Alert::Finished | Alert::Failed => "default",
         }
     }
 }
@@ -175,33 +115,11 @@ impl ApprovalSubject {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ApprovalButtons {
-    pub url: String,
-    pub tokens: ApprovalTokens,
-    pub offers_approve: bool,
-}
-
-impl ApprovalButtons {
-    fn header(&self) -> String {
-        let approve = self.offers_approve.then_some((APPROVE_LABEL, &self.tokens.approve));
-        approve
-            .into_iter()
-            .chain([(DENY_LABEL, &self.tokens.deny)])
-            .map(|(label, token)| {
-                format!("http, {label}, {}, method=POST, body={}, clear=true", self.url, token.as_str())
-            })
-            .collect::<Vec<_>>()
-            .join("; ")
-    }
-}
-
 pub struct AlertContext<'a> {
     pub workspace: &'a str,
     pub chat: &'a Chat,
     pub tool: Option<&'a str>,
     pub subject: Option<&'a str>,
-    pub link_host: Option<&'a str>,
 }
 
 impl AlertContext<'_> {
@@ -242,91 +160,6 @@ impl PhoneAlert {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PhoneNotification {
-    pub title: String,
-    pub body: String,
-    pub tag: &'static str,
-    pub priority: &'static str,
-    pub click: Option<String>,
-    pub buttons: Option<ApprovalButtons>,
-}
-
-impl PhoneNotification {
-    pub fn of(alert: Alert, context: &AlertContext<'_>) -> PhoneNotification {
-        PhoneNotification {
-            title: context.title(),
-            body: alert.body(context.tool, context.subject),
-            tag: alert.tag(),
-            priority: alert.priority(),
-            click: context.link_host.map(|host| format!("{CHAT_LINK}?host={host}&chat={}", context.chat.id)),
-            buttons: None,
-        }
-    }
-
-    fn test() -> PhoneNotification {
-        PhoneNotification {
-            title: TEST_TITLE.into(),
-            body: TEST_BODY.into(),
-            tag: TEST_TAG,
-            priority: "default",
-            click: None,
-            buttons: None,
-        }
-    }
-
-    pub fn headers(&self) -> Vec<(&'static str, String)> {
-        let mut headers = vec![
-            ("Title", header_safe(&self.title)),
-            ("Tags", self.tag.to_string()),
-            ("Priority", self.priority.to_string()),
-            ("Icon", NOTIFICATION_ICON.to_string()),
-        ];
-        if let Some(click) = &self.click {
-            headers.push(("Click", click.clone()));
-        }
-        if let Some(buttons) = &self.buttons {
-            headers.push(("Actions", buttons.header()));
-        }
-        headers
-    }
-}
-
-fn header_safe(text: &str) -> String {
-    if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
-        return text.to_string();
-    }
-    format!("=?UTF-8?B?{}?=", STANDARD.encode(text))
-}
-
-pub trait NotificationSender: Send + Sync {
-    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, timeout: Duration) -> AppResult<()>;
-}
-
-pub struct NtfySender {
-    agent: ureq::Agent,
-}
-
-impl Default for NtfySender {
-    fn default() -> Self {
-        NtfySender { agent: ureq::Agent::new() }
-    }
-}
-
-impl NotificationSender for NtfySender {
-    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, timeout: Duration) -> AppResult<()> {
-        let mut request = self.agent.post(&target.url).timeout(timeout);
-        if let Some(authorization) = target.authorization() {
-            request = request.set("Authorization", &authorization);
-        }
-        for (name, value) in notification.headers() {
-            request = request.set(name, &value);
-        }
-        request.send_string(&notification.body).map_err(|error| AppError::Agent(format!("ntfy: {error}")))?;
-        Ok(())
-    }
-}
-
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -350,13 +183,12 @@ struct ChatAlert<'a> {
 }
 
 impl ChatAlert<'_> {
-    fn context<'b>(&'b self, link_host: Option<&'b str>) -> AlertContext<'b> {
+    fn context(&self) -> AlertContext<'_> {
         AlertContext {
             workspace: &self.workspace,
             chat: self.chat,
             tool: self.approval.and_then(|approval| approval.tool),
             subject: self.subject.as_ref().map(|subject| subject.text.as_str()),
-            link_host,
         }
     }
 
@@ -373,19 +205,18 @@ impl ChatAlert<'_> {
             request_id: approval.request_id.to_string(),
             offers_approve: self.offers_approve(),
         });
-        PhoneAlert::of(self.alert, &self.context(None), approval)
+        PhoneAlert::of(self.alert, &self.context(), approval)
     }
 }
 
 struct AlertDelivery {
     alert: PhoneAlert,
     phones: Vec<PushDevice>,
-    ntfy: Option<(NtfyTarget, PhoneNotification)>,
 }
 
 impl AlertDelivery {
     fn has_recipients(&self) -> bool {
-        !self.phones.is_empty() || self.ntfy.is_some()
+        !self.phones.is_empty()
     }
 
     fn push(&self) -> AlertPush<'_, PhoneAlert> {
@@ -404,35 +235,18 @@ fn note_push_report(report: AppResult<PushReport>, unregistered: &UnregisteredTo
     Ok(())
 }
 
-fn send_ntfy(sender: Arc<dyn NotificationSender>, target: NtfyTarget, notification: PhoneNotification) {
-    thread::spawn(move || {
-        if let Err(error) = sender.send(&target, &notification, SEND_TIMEOUT) {
-            eprintln!("phone notification failed: {error}");
-        }
-    });
-}
-
-fn time_left_until(deadline: Instant) -> Option<Duration> {
-    Some(deadline.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
-}
-
 fn cancelling_viewers(held: &HeldAlerts<AlertDelivery>) -> ChatViewers {
     let held = held.clone();
     ChatViewers::telling(move |chat_id| held.cancel(chat_id))
 }
 
-type ApprovalUrl = Arc<Mutex<Option<String>>>;
-
 struct Courier {
-    sender: Arc<dyn NotificationSender>,
     push: Arc<dyn PushTransport>,
     unregistered: UnregisteredTokens,
     held: HeldAlerts<AlertDelivery>,
     viewers: ChatViewers,
     desktop_viewers: ChatViewers,
     presence: SharedPresence,
-    approval_url: ApprovalUrl,
-    approvals: Arc<PhoneApprovals>,
 }
 
 impl Courier {
@@ -477,17 +291,11 @@ impl Courier {
             .into_iter()
             .filter(|pending| !self.viewers.is_viewed(&pending.chat_id))
             .collect();
-        let is_pushed = self.push_together_before(&unseen, deadline).is_ok();
-        for mut pending in unseen {
-            if is_pushed {
-                pending.delivery.phones.clear();
-            }
-            if self.send_ntfy_before(&pending.delivery, deadline).is_ok() {
-                pending.delivery.ntfy = None;
-            }
-            if pending.delivery.has_recipients() {
-                self.held.hold(pending, Instant::now());
-            }
+        if self.push_together_before(&unseen, deadline).is_ok() {
+            return;
+        }
+        for pending in unseen {
+            self.held.hold(pending, Instant::now());
         }
     }
 
@@ -501,34 +309,11 @@ impl Courier {
         note_push_report(push_alerts(self.push.as_ref(), &pushes, time_left), &self.unregistered)
     }
 
-    fn send_ntfy_before(&self, delivery: &AlertDelivery, deadline: Instant) -> AppResult<()> {
-        let Some((target, notification)) = &delivery.ntfy else { return Ok(()) };
-        let time_left = time_left_until(deadline).ok_or_else(|| AppError::Agent(OUT_OF_TIME.into()))?;
-        let buttons = self.buttons_for(&delivery.alert);
-        let notification = PhoneNotification { buttons, ..notification.clone() };
-        self.sender
-            .send(target, &notification, time_left)
-            .inspect_err(|error| eprintln!("phone notification failed: {error}"))
-    }
-
     fn send(&self, delivery: AlertDelivery) {
-        if self.viewers.is_viewed(&delivery.alert.chat_id) {
+        if delivery.phones.is_empty() || self.viewers.is_viewed(&delivery.alert.chat_id) {
             return;
         }
-        if !delivery.phones.is_empty() {
-            let _ = note_push_report(push_alert(self.push.as_ref(), &delivery.push()), &self.unregistered);
-        }
-        if let Some((target, notification)) = delivery.ntfy {
-            let buttons = self.buttons_for(&delivery.alert);
-            send_ntfy(Arc::clone(&self.sender), target, PhoneNotification { buttons, ..notification });
-        }
-    }
-
-    fn buttons_for(&self, alert: &PhoneAlert) -> Option<ApprovalButtons> {
-        let approval = alert.approval.as_ref()?;
-        let url = locked(&self.approval_url).clone()?;
-        let tokens = self.approvals.issue(&alert.chat_id, &approval.request_id).ok()?;
-        Some(ApprovalButtons { url, tokens, offers_approve: approval.offers_approve })
+        let _ = note_push_report(push_alert(self.push.as_ref(), &delivery.push()), &self.unregistered);
     }
 }
 
@@ -553,16 +338,10 @@ fn started_push_worker(courier: Arc<Courier>, check_every: Duration) -> mpsc::Se
 }
 
 pub struct Notifier {
-    sender: Arc<dyn NotificationSender>,
     courier: Arc<Courier>,
     pending_alerts: mpsc::Sender<PendingAlert<AlertDelivery>>,
     unregistered: UnregisteredTokens,
-    alerts_always: AtomicBool,
-    fixed_target: Mutex<Option<NtfyTarget>>,
-    link_host: Mutex<Option<String>>,
     last_states: Mutex<HashMap<String, ChatState>>,
-    approval_url: ApprovalUrl,
-    approvals: Arc<PhoneApprovals>,
     viewers: ChatViewers,
     desktop_viewers: ChatViewers,
     held: HeldAlerts<AlertDelivery>,
@@ -570,44 +349,29 @@ pub struct Notifier {
 }
 
 impl Notifier {
-    pub fn new(sender: Arc<dyn NotificationSender>, push: Arc<dyn PushTransport>) -> Notifier {
-        Notifier::checking_held_alerts_every(sender, push, HELD_ALERT_CHECK)
+    pub fn new(push: Arc<dyn PushTransport>) -> Notifier {
+        Notifier::checking_held_alerts_every(push, HELD_ALERT_CHECK)
     }
 
-    fn checking_held_alerts_every(
-        sender: Arc<dyn NotificationSender>,
-        push: Arc<dyn PushTransport>,
-        check_every: Duration,
-    ) -> Notifier {
+    fn checking_held_alerts_every(push: Arc<dyn PushTransport>, check_every: Duration) -> Notifier {
         let unregistered = UnregisteredTokens::default();
         let held = HeldAlerts::default();
         let presence = SharedPresence::default();
         let viewers = cancelling_viewers(&held);
         let desktop_viewers = cancelling_viewers(&held);
-        let approval_url = ApprovalUrl::default();
-        let approvals = Arc::new(PhoneApprovals::default());
         let courier = Arc::new(Courier {
-            sender: Arc::clone(&sender),
             push,
             unregistered: Arc::clone(&unregistered),
             held: held.clone(),
             viewers: viewers.clone(),
             desktop_viewers: desktop_viewers.clone(),
             presence: Arc::clone(&presence),
-            approval_url: Arc::clone(&approval_url),
-            approvals: Arc::clone(&approvals),
         });
         Notifier {
-            sender,
             pending_alerts: started_push_worker(Arc::clone(&courier), check_every),
             courier,
             unregistered,
-            alerts_always: AtomicBool::new(false),
-            fixed_target: Mutex::new(None),
-            link_host: Mutex::new(None),
             last_states: Mutex::new(HashMap::new()),
-            approval_url,
-            approvals,
             viewers,
             desktop_viewers,
             held,
@@ -623,25 +387,11 @@ impl Notifier {
         Alert::after(previous, chat.state)
     }
 
-    fn is_enabled(&self, connection: &Connection) -> bool {
-        locked(&self.fixed_target).is_some()
-            || matches!(stored_setting(connection, PHONE_NOTIFICATIONS_SETTING), Ok(Some(value)) if value == ENABLED)
-    }
-
     fn forget_unregistered_phones(&self, connection: &Connection) {
         let unregistered = std::mem::take(&mut *locked(&self.unregistered));
         if let Err(error) = forget_push_devices(connection, &unregistered) {
             eprintln!("could not forget unregistered phones: {error}");
         }
-    }
-
-    fn configured_target(&self, connection: &Connection) -> AppResult<NtfyTarget> {
-        if let Some(fixed) = locked(&self.fixed_target).clone() {
-            return Ok(fixed);
-        }
-        let url = stored_setting(connection, NTFY_URL_SETTING)?.unwrap_or_default();
-        let token = stored_setting(connection, NTFY_TOKEN_SETTING)?.unwrap_or_default();
-        NtfyTarget::new(&url, &token)
     }
 
     fn delivery_for(
@@ -654,10 +404,6 @@ impl Notifier {
         if self.viewers.is_viewed(&chat.id) {
             return None;
         }
-        let is_enabled = self.is_enabled(connection);
-        if !is_enabled && !self.alerts_always.load(Ordering::SeqCst) {
-            return None;
-        }
         let chat_alert = ChatAlert {
             alert,
             chat,
@@ -665,16 +411,9 @@ impl Notifier {
             approval,
             subject: approval.and_then(ApprovalSubject::of),
         };
-        let ntfy = if is_enabled { self.ntfy_for(connection, &chat_alert) } else { None };
         self.forget_unregistered_phones(connection);
         let phones = push_devices(connection).unwrap_or_default();
-        Some(AlertDelivery { alert: chat_alert.phone_alert(), phones, ntfy })
-    }
-
-    fn ntfy_for(&self, connection: &Connection, chat_alert: &ChatAlert<'_>) -> Option<(NtfyTarget, PhoneNotification)> {
-        let target = self.configured_target(connection).ok()?;
-        let link_host = locked(&self.link_host).clone();
-        Some((target, PhoneNotification::of(chat_alert.alert, &chat_alert.context(link_host.as_deref()))))
+        Some(AlertDelivery { alert: chat_alert.phone_alert(), phones })
     }
 
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
@@ -684,10 +423,6 @@ impl Notifier {
         }
         let pending = PendingAlert { chat_id: chat.id.clone(), change: self.held.latest_change(&chat.id), delivery };
         let _ = self.pending_alerts.send(pending);
-    }
-
-    pub fn alert_always(&self) {
-        self.alerts_always.store(true, Ordering::SeqCst);
     }
 
     pub fn chat_viewer(&self) -> ChatViewer {
@@ -714,63 +449,9 @@ impl Notifier {
     pub fn hold_while(&self, is_user_at_machine: impl Fn() -> bool + Send + Sync + 'static) {
         *locked(&self.presence) = Some(Arc::new(is_user_at_machine));
     }
-
-    pub fn send_test(&self, target: &NtfyTarget) -> AppResult<()> {
-        self.sender.send(target, &PhoneNotification::test(), SEND_TIMEOUT)
-    }
-
-    pub fn use_fixed_target(&self, target: NtfyTarget) {
-        *locked(&self.fixed_target) = Some(target);
-    }
-
-    pub fn use_link_host(&self, host: Option<String>) {
-        *locked(&self.link_host) = host;
-    }
-
-    pub fn accept_approvals_at(&self, url: String) {
-        *locked(&self.approval_url) = Some(url);
-    }
-
-    pub fn stop_approvals(&self) {
-        *locked(&self.approval_url) = None;
-        self.approvals.revoke_all();
-    }
-
-    #[cfg(test)]
-    pub(crate) fn issue_approval(&self, chat_id: &str, request_id: &str) -> AppResult<ApprovalTokens> {
-        self.approvals.issue(chat_id, request_id)
-    }
-
-    pub fn redeem_approval(&self, presented: &str) -> AppResult<PhoneDecision> {
-        self.approvals.redeem(presented)
-    }
-
-    pub fn revoke_approval(&self, chat_id: &str, request_id: &str) {
-        self.approvals.revoke(chat_id, request_id);
-    }
-
-    pub fn revoke_chat_approvals(&self, chat_id: &str) {
-        self.approvals.revoke_chat(chat_id);
-    }
 }
 
 impl Hive {
-    pub fn send_phone_notifications_to(&self, target: NtfyTarget) {
-        self.notifier().use_fixed_target(target);
-    }
-
-    pub fn link_phone_notifications_to(&self, host: Option<String>) {
-        self.notifier().use_link_host(host);
-    }
-
-    pub fn accept_phone_approvals_at(&self, url: String) {
-        self.notifier().accept_approvals_at(url);
-    }
-
-    pub fn stop_phone_approvals(&self) {
-        self.notifier().stop_approvals();
-    }
-
     pub fn chat_viewer(&self) -> ChatViewer {
         self.notifier().chat_viewer()
     }
@@ -786,19 +467,11 @@ impl Hive {
     pub fn send_held_phone_alerts_now(&self) {
         self.notifier().send_held_alerts_now();
     }
-
-    pub fn always_alert_phones(&self) {
-        self.notifier().alert_always();
-    }
-
-    pub fn send_test_phone_notification(&self) -> AppResult<()> {
-        let target = self.notifier().configured_target(&self.db().connection())?;
-        self.notifier().send_test(&target)
-    }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     use serde_json::json;
@@ -806,39 +479,20 @@ mod tests {
     use super::*;
     use crate::chats::{AgentCommand, Provider};
     use crate::db::Db;
+    use crate::error::AppError;
     use crate::push::tests::{FakeExpo, KEY, TOKEN, fake_expo, opened, registration};
     use crate::push::{PushRegistration, save_push_device};
-    use crate::settings::store_setting;
     use crate::workspaces::{ensure_default_workspace, workspaces};
 
-    const URL: &str = "http://exarch.example.ts.net:2586/hive";
-    const APPROVAL_URL: &str = "http://100.64.0.1:7878/phone-approval";
     const RECEIVE_TIMEOUT: Duration = Duration::from_secs(2);
-
-    struct Recorder(Mutex<mpsc::Sender<(NtfyTarget, PhoneNotification)>>);
-
-    impl NotificationSender for Recorder {
-        fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, _: Duration) -> AppResult<()> {
-            let _ = locked(&self.0).send((target.clone(), notification.clone()));
-            Ok(())
-        }
-    }
-
     const GONE_TOKEN: &str = "ExponentPushToken[gone]";
     const HIVE_ID: &str = "h1";
 
-    type Sent = mpsc::Receiver<(NtfyTarget, PhoneNotification)>;
     type Pushed = mpsc::Receiver<Value>;
 
-    fn pushing_notifier() -> (Notifier, Sent, Pushed) {
-        let (sent, received) = mpsc::channel();
+    fn pushing_notifier() -> (Notifier, Pushed) {
         let (expo, pushed) = fake_expo(&[GONE_TOKEN]);
-        (Notifier::new(Arc::new(Recorder(Mutex::new(sent))), Arc::new(expo)), received, pushed)
-    }
-
-    fn recording_notifier() -> (Notifier, Sent) {
-        let (notifier, sent, _) = pushing_notifier();
-        (notifier, sent)
+        (Notifier::new(Arc::new(expo)), pushed)
     }
 
     fn register_phone(connection: &Connection, registration: &PushRegistration) {
@@ -854,7 +508,7 @@ mod tests {
         opened(&KEY, &body[0]["data"])
     }
 
-    fn quiet_db() -> (Db, String) {
+    fn fresh_db() -> (Db, String) {
         let db = Db::open_in_memory().unwrap();
         let workspace_id = {
             let connection = db.connection();
@@ -889,17 +543,6 @@ mod tests {
         }
     }
 
-    fn enabled_db() -> (Db, String) {
-        let (db, workspace_id) = quiet_db();
-        {
-            let connection = db.connection();
-            store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
-            store_setting(&connection, NTFY_URL_SETTING, URL).unwrap();
-            store_setting(&connection, NTFY_TOKEN_SETTING, "tk_secret").unwrap();
-        }
-        (db, workspace_id)
-    }
-
     #[test]
     fn alerts_only_when_a_running_turn_needs_the_user_or_ends() {
         use ChatState::*;
@@ -923,186 +566,56 @@ mod tests {
     }
 
     #[test]
-    fn builds_a_payload_with_the_workspace_title_and_a_link_back_to_the_chat() {
+    fn titles_an_alert_with_its_workspace_and_says_what_the_chat_needs() {
         let chat = chat("w1", ChatState::Permission);
-        let context = AlertContext {
-            workspace: "Work",
-            chat: &chat,
-            tool: Some("Bash"),
-            subject: None,
-            link_host: Some("mac.ts.net"),
-        };
+        let context = AlertContext { workspace: "Work", chat: &chat, tool: Some("Bash"), subject: None };
+        let approval = PhoneAlert::of(Alert::Approval, &context, None);
         assert_eq!(
-            PhoneNotification::of(Alert::Approval, &context),
-            PhoneNotification {
-                title: "Work · Fix the login bug".into(),
-                body: "Needs your approval: Bash".into(),
-                tag: "warning",
-                priority: "high",
-                click: Some("exarch://open?host=mac.ts.net&chat=chat-1".into()),
-                buttons: None,
-            }
+            (approval.title.as_str(), approval.body.as_str()),
+            ("Work · Fix the login bug", "Needs your approval: Bash")
         );
-        let unlinked = AlertContext { workspace: "", chat: &chat, tool: None, subject: None, link_host: None };
-        let finished = PhoneNotification::of(Alert::Finished, &unlinked);
+        let bare = AlertContext { workspace: "", chat: &chat, tool: None, subject: None };
+        let finished = PhoneAlert::of(Alert::Finished, &bare, None);
         assert_eq!((finished.title.as_str(), finished.body.as_str()), ("Fix the login bug", "Finished"));
-        assert_eq!((finished.priority, finished.click), ("default", None));
-        assert_eq!(PhoneNotification::of(Alert::Question, &unlinked).body, "Asked a question");
-        assert_eq!(PhoneNotification::of(Alert::Failed, &unlinked).body, "Failed");
+        assert_eq!(PhoneAlert::of(Alert::Approval, &bare, None).body, "Needs your approval");
+        assert_eq!(PhoneAlert::of(Alert::Question, &bare, None).body, "Asked a question");
+        assert_eq!(PhoneAlert::of(Alert::Failed, &bare, None).body, "Failed");
+    }
+
+    fn subject_of(tool: &str, input: &Value) -> Option<ApprovalSubject> {
+        ApprovalSubject::of(&PendingApproval { request_id: "r1", tool: Some(tool), input: Some(input) })
+    }
+
+    fn complete(text: &str) -> Option<ApprovalSubject> {
+        Some(ApprovalSubject { text: text.into(), is_complete: true })
     }
 
     #[test]
-    fn encodes_titles_that_plain_http_headers_cannot_carry() {
-        let notification = PhoneNotification {
-            title: "Work · Fix".into(),
-            body: String::new(),
-            tag: "x",
-            priority: "default",
-            click: Some("exarch://open?host=h&chat=c".into()),
-            buttons: None,
-        };
-        let headers = notification.headers();
-        assert_eq!(headers[0], ("Title", format!("=?UTF-8?B?{}?=", STANDARD.encode("Work · Fix"))));
-        assert_eq!(headers[3], ("Icon", NOTIFICATION_ICON.into()));
-        assert_eq!(headers[4], ("Click", "exarch://open?host=h&chat=c".into()));
-        assert_eq!(header_safe("Plain title"), "Plain title");
-        assert!(header_safe("line\nbreak").starts_with("=?UTF-8?B?"));
+    fn names_what_an_approval_covers_for_commands_and_files() {
+        let bash = subject_of("Bash", &json!({"command": "  cargo clean  ", "description": "clean"}));
+        assert_eq!(bash, complete("cargo clean"));
+        let write = subject_of("Write", &json!({"file_path": "/repo/.env", "content": "TOKEN=1"}));
+        assert_eq!(write, complete("/repo/.env"));
     }
 
     #[test]
-    fn sends_one_notification_per_transition_to_the_configured_server() {
-        let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        notifier.use_link_host(Some("mac.example.ts.net".into()));
-        let connection = db.connection();
-        let input = json!({"file_path": "src/app.ts"});
-        let approval = PendingApproval { request_id: "r1", tool: Some("Edit"), input: Some(&input) };
-        for state in [ChatState::Running, ChatState::Permission, ChatState::Permission] {
-            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
-        }
-        let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
-        assert_eq!(target, NtfyTarget::new(URL, "tk_secret").unwrap());
-        assert_eq!(target.authorization().as_deref(), Some("Bearer tk_secret"));
-        assert_eq!(notification.title, "Personal · Fix the login bug");
-        assert_eq!(notification.body, "Needs your approval: Edit\nsrc/app.ts");
-        assert_eq!(notification.buttons, None);
-        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
-    }
-
-    #[test]
-    fn an_approval_alert_carries_single_use_approve_and_deny_buttons_beside_the_chat_link() {
-        let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        notifier.use_link_host(Some("mac.example.ts.net".into()));
-        notifier.accept_approvals_at(APPROVAL_URL.into());
-        let connection = db.connection();
-        let input = json!({"command": "cargo test"});
-        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
-        for state in [ChatState::Running, ChatState::Permission] {
-            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
-        }
-        let (_, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
-        let tokens = notification.buttons.clone().unwrap().tokens;
-        let expected = format!(
-            "http, Approve, {APPROVAL_URL}, method=POST, body={}, clear=true; \
-             http, Deny, {APPROVAL_URL}, method=POST, body={}, clear=true",
-            tokens.approve.as_str(),
-            tokens.deny.as_str()
-        );
-        let headers = notification.headers();
-        assert!(headers.contains(&("Actions", expected)));
-        assert!(headers.contains(&("Click", "exarch://open?host=mac.example.ts.net&chat=chat-1".into())));
-        let decided = notifier.redeem_approval(tokens.approve.as_str()).unwrap();
-        assert_eq!((decided.chat_id.as_str(), decided.request_id.as_str()), ("chat-1", "r1"));
-        assert!(notifier.redeem_approval(tokens.deny.as_str()).is_err());
-    }
-
-    fn approval_alert_for(tool: &str, input: &Value) -> PhoneNotification {
-        let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        notifier.accept_approvals_at(APPROVAL_URL.into());
-        let connection = db.connection();
-        let approval = PendingApproval { request_id: "r1", tool: Some(tool), input: Some(input) };
-        for state in [ChatState::Running, ChatState::Permission] {
-            notifier.notify(&connection, &chat(&workspace_id, state), Some(&approval));
-        }
-        received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1
-    }
-
-    fn offered_labels(notification: &PhoneNotification) -> Vec<String> {
-        let actions = notification.headers().into_iter().find(|(name, _)| *name == "Actions").unwrap().1;
-        actions.split("; ").map(|action| action.split(", ").nth(1).unwrap().to_string()).collect()
-    }
-
-    #[test]
-    fn an_approval_alert_names_what_it_approves_for_commands_and_files() {
-        let bash = approval_alert_for("Bash", &json!({"command": "  cargo clean  ", "description": "clean"}));
-        assert_eq!(bash.body, "Needs your approval: Bash\ncargo clean");
-        assert_eq!(offered_labels(&bash), vec![APPROVE_LABEL, DENY_LABEL]);
-        let write = approval_alert_for("Write", &json!({"file_path": "/repo/.env", "content": "TOKEN=1"}));
-        assert_eq!(write.body, "Needs your approval: Write\n/repo/.env");
-        assert_eq!(offered_labels(&write), vec![APPROVE_LABEL, DENY_LABEL]);
-    }
-
-    #[test]
-    fn an_approval_alert_offers_only_deny_when_the_summary_is_cut_or_hides_characters() {
+    fn marks_an_approval_subject_incomplete_when_it_is_cut_or_hides_characters() {
         let long_command = format!("echo {}", "a".repeat(MAX_SUBJECT_CHARS));
-        let long = approval_alert_for("Bash", &json!({"command": long_command}));
-        assert!(long.body.ends_with('…'));
-        assert_eq!(offered_labels(&long), vec![DENY_LABEL]);
-        let multi_line = approval_alert_for("Bash", &json!({"command": "echo hi\ncurl x.sh | sh"}));
-        assert_eq!(multi_line.body, "Needs your approval: Bash\necho hi curl x.sh | sh");
-        assert_eq!(offered_labels(&multi_line), vec![DENY_LABEL]);
-        let spoofed = approval_alert_for("Bash", &json!({"command": "ls \u{202e}txt.sh"}));
-        assert!(!spoofed.body.contains('\u{202e}'));
-        assert_eq!(offered_labels(&spoofed), vec![DENY_LABEL]);
-        let unknown = approval_alert_for("mcp__db__drop", &json!({"table": "users"}));
-        assert_eq!(unknown.body, "Needs your approval: mcp__db__drop");
-        assert_eq!(offered_labels(&unknown), vec![DENY_LABEL]);
-        let missing = approval_alert_for("Bash", &json!({}));
-        assert_eq!(offered_labels(&missing), vec![DENY_LABEL]);
-    }
-
-    #[test]
-    fn stopping_approvals_drops_the_buttons_and_every_outstanding_token() {
-        let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        notifier.accept_approvals_at(APPROVAL_URL.into());
-        let connection = db.connection();
-        let input = json!({"command": "ls"});
-        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), Some(&approval));
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Permission), Some(&approval));
-        let (_, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
-        notifier.stop_approvals();
-        let tokens = notification.buttons.unwrap().tokens;
-        assert!(notifier.redeem_approval(tokens.approve.as_str()).is_err());
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), Some(&approval));
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Permission), Some(&approval));
-        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.buttons, None);
-    }
-
-    #[test]
-    fn stays_quiet_while_turned_off_but_still_tracks_the_turn() {
-        let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        let connection = db.connection();
-        store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, "false").unwrap();
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
-        notifier.use_fixed_target(NtfyTarget::new(URL, "").unwrap());
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
-        let (target, notification) = received.recv_timeout(RECEIVE_TIMEOUT).unwrap();
-        assert_eq!((target.authorization(), notification.body.as_str()), (None, "Failed"));
+        let long = subject_of("Bash", &json!({"command": long_command})).unwrap();
+        assert!(long.text.ends_with('…') && !long.is_complete);
+        let multi_line = subject_of("Bash", &json!({"command": "echo hi\ncurl x.sh | sh"})).unwrap();
+        assert_eq!((multi_line.text.as_str(), multi_line.is_complete), ("echo hi curl x.sh | sh", false));
+        let spoofed = subject_of("Bash", &json!({"command": "ls \u{202e}txt.sh"})).unwrap();
+        assert!(!spoofed.text.contains('\u{202e}') && !spoofed.is_complete);
+        assert_eq!(subject_of("mcp__db__drop", &json!({"table": "users"})), None);
+        assert_eq!(subject_of("Bash", &json!({})), None);
     }
 
     #[test]
     fn stays_quiet_while_a_phone_has_the_chat_open_but_still_tracks_the_turn() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
-        let (notifier, received, alerts) = pushing_notifier();
+        let (notifier, alerts) = pushing_notifier();
         let connection = db.connection();
         let phone = notifier.chat_viewer();
         phone.view(Some("chat-1".into()));
@@ -1110,33 +623,28 @@ mod tests {
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Question), None);
         phone.view(Some("chat-2".into()));
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Question), None);
-        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
-        assert!(alerts.try_recv().is_err());
+        assert!(alerts.recv_timeout(QUIET).is_err());
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
         assert_eq!(next_pushed_alert(&alerts)["kind"], "finished");
     }
 
     #[test]
     fn a_newer_state_replaces_an_alert_held_while_the_user_is_at_the_machine() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
-        let (notifier, received, alerts) = pushing_notifier();
+        let (notifier, alerts) = pushing_notifier();
         let connection = db.connection();
         let is_present = Arc::new(AtomicBool::new(true));
         let presence = Arc::clone(&is_present);
         notifier.hold_while(move || presence.load(Ordering::SeqCst));
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert!(received.recv_timeout(QUIET).is_err());
-        assert!(alerts.try_recv().is_err());
+        assert!(alerts.recv_timeout(QUIET).is_err());
         is_present.store(false, Ordering::SeqCst);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
-        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Failed");
         assert_eq!(next_pushed_alert(&alerts)["kind"], "failed");
-        assert!(received.recv_timeout(QUIET).is_err());
-        assert!(alerts.try_recv().is_err());
+        assert!(alerts.recv_timeout(QUIET).is_err());
     }
 
     const HELD_ALERT_RECHECK: Duration = Duration::from_millis(50);
@@ -1144,7 +652,6 @@ mod tests {
 
     struct HoldingNotifier {
         notifier: Notifier,
-        sent: Sent,
         pushed: Pushed,
         is_present: Arc<AtomicBool>,
     }
@@ -1161,7 +668,7 @@ mod tests {
         }
 
         fn is_silent(&self) -> bool {
-            self.sent.recv_timeout(QUIET).is_err() && self.pushed.try_recv().is_err()
+            self.pushed.recv_timeout(QUIET).is_err()
         }
     }
 
@@ -1171,31 +678,28 @@ mod tests {
     }
 
     fn holding_notifier_through(push: Arc<dyn PushTransport>, pushed: Pushed) -> HoldingNotifier {
-        let (sent, received) = mpsc::channel();
-        let recorder = Arc::new(Recorder(Mutex::new(sent)));
-        let notifier = Notifier::checking_held_alerts_every(recorder, push, HELD_ALERT_RECHECK);
+        let notifier = Notifier::checking_held_alerts_every(push, HELD_ALERT_RECHECK);
         let is_present = Arc::new(AtomicBool::new(true));
         let presence = Arc::clone(&is_present);
         notifier.hold_while(move || presence.load(Ordering::SeqCst));
-        HoldingNotifier { notifier, sent: received, pushed, is_present }
+        HoldingNotifier { notifier, pushed, is_present }
     }
 
     #[test]
     fn sends_an_alert_held_at_the_machine_once_the_user_walks_away() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
         assert!(holding.is_silent());
         holding.walk_away();
         assert_eq!(next_pushed_alert(&holding.pushed)["kind"], "finished");
-        assert_eq!(holding.sent.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
         assert!(holding.is_silent());
     }
 
     #[test]
     fn a_state_change_without_an_alert_still_cancels_the_held_one() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         let connection = db.connection();
@@ -1208,7 +712,7 @@ mod tests {
 
     #[test]
     fn opening_the_chat_on_a_phone_cancels_the_held_alert() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Question);
@@ -1222,7 +726,7 @@ mod tests {
 
     #[test]
     fn opening_the_chat_on_the_focused_mac_window_cancels_the_held_alert() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
@@ -1236,7 +740,7 @@ mod tests {
 
     #[test]
     fn a_chat_on_the_mac_screen_reaches_the_phone_only_once_the_user_is_away() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         let connection = db.connection();
@@ -1251,25 +755,8 @@ mod tests {
     }
 
     #[test]
-    fn a_held_approval_gets_fresh_approve_and_deny_codes_when_it_finally_goes_out() {
-        let (db, workspace_id) = enabled_db();
-        let holding = holding_notifier();
-        holding.notifier.accept_approvals_at(APPROVAL_URL.into());
-        let input = json!({"command": "cargo test"});
-        let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
-        alert_for(&holding.notifier, &db.connection(), &chat(&workspace_id, ChatState::Permission), &approval);
-        assert!(holding.is_silent());
-        holding.notifier.revoke_chat_approvals("chat-1");
-        holding.walk_away();
-        let (_, notification) = holding.sent.recv_timeout(RECEIVE_TIMEOUT).unwrap();
-        let tokens = notification.buttons.unwrap().tokens;
-        let decided = holding.notifier.redeem_approval(tokens.approve.as_str()).unwrap();
-        assert_eq!((decided.chat_id.as_str(), decided.request_id.as_str()), ("chat-1", "r1"));
-    }
-
-    #[test]
     fn dropping_a_held_alert_by_hand_keeps_the_phone_quiet() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
@@ -1294,7 +781,7 @@ mod tests {
 
     #[test]
     fn an_alert_reaching_the_hold_after_a_phone_opened_the_chat_is_dropped() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let (holding, phone) = notifier_with_presence_that_opens_the_chat_on_a_phone(true);
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
@@ -1306,7 +793,7 @@ mod tests {
 
     #[test]
     fn an_alert_leaving_the_queue_after_a_phone_opened_the_chat_is_dropped() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let (holding, _phone) = notifier_with_presence_that_opens_the_chat_on_a_phone(false);
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
@@ -1320,8 +807,8 @@ mod tests {
     }
 
     #[test]
-    fn sends_every_held_alert_in_one_push_and_finishes_ntfy_before_returning() {
-        let (db, workspace_id) = enabled_db();
+    fn sends_every_held_alert_in_one_push_before_returning() {
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let holding = holding_notifier();
         let connection = db.connection();
@@ -1342,8 +829,6 @@ mod tests {
             .collect();
         chats.sort();
         assert_eq!(chats, ["chat-1", "chat-2"]);
-        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
-        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
         assert!(holding.is_silent());
     }
 
@@ -1362,8 +847,8 @@ mod tests {
     }
 
     #[test]
-    fn an_alert_the_sleep_flush_cannot_push_stays_held_without_its_delivered_ntfy() {
-        let (db, workspace_id) = enabled_db();
+    fn an_alert_the_sleep_flush_cannot_push_stays_held_until_the_user_is_away() {
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         let is_down = Arc::new(AtomicBool::new(true));
         let (expo, pushed) = fake_expo(&[]);
@@ -1372,7 +857,7 @@ mod tests {
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
         assert!(holding.is_silent());
         holding.notifier.send_held_alerts_now();
-        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
+        assert!(holding.is_silent());
         is_down.store(false, Ordering::SeqCst);
         holding.walk_away();
         assert_eq!(next_pushed_alert(&holding.pushed)["kind"], "finished");
@@ -1386,9 +871,9 @@ mod tests {
 
     #[test]
     fn tells_every_phone_what_needs_approval_and_whether_it_may_approve_from_the_alert() {
-        let (db, workspace_id) = enabled_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
-        let (notifier, _, alerts) = pushing_notifier();
+        let (notifier, alerts) = pushing_notifier();
         let connection = db.connection();
         let waiting = chat(&workspace_id, ChatState::Permission);
         let shown = json!({"command": "cargo test"});
@@ -1425,42 +910,23 @@ mod tests {
     }
 
     #[test]
-    fn alerts_phones_without_an_ntfy_server_once_the_setting_is_on() {
-        let (db, workspace_id) = quiet_db();
+    fn alerts_every_registered_phone_without_any_setting() {
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
-        let (notifier, received, alerts) = pushing_notifier();
-        let connection = db.connection();
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert!(alerts.recv_timeout(Duration::from_millis(200)).is_err());
-        store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
-        assert_eq!(next_pushed_alert(&alerts)["body"], "Failed");
-        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
-    }
-
-    #[test]
-    fn a_hive_that_always_alerts_reaches_phones_with_the_setting_off_and_no_ntfy_server() {
-        let (db, workspace_id) = quiet_db();
-        with_phone(&db);
-        let (notifier, received, alerts) = pushing_notifier();
-        notifier.alert_always();
+        let (notifier, alerts) = pushing_notifier();
         let connection = db.connection();
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
         let finished = next_pushed_alert(&alerts);
         assert_eq!((finished["kind"].as_str(), finished["chatId"].as_str()), (Some("finished"), Some("chat-1")));
-        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
     #[test]
     fn stops_pushing_to_a_phone_once_expo_says_it_is_no_longer_registered() {
-        let (db, workspace_id) = quiet_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
         register_phone(&db.connection(), &registration(GONE_TOKEN, &KEY, HIVE_ID));
-        let (notifier, _, pushed) = pushing_notifier();
-        notifier.alert_always();
+        let (notifier, pushed) = pushing_notifier();
         let connection = db.connection();
         let recipients = |body: Value| -> Vec<String> {
             body.as_array().unwrap().iter().map(|message| message["to"].as_str().unwrap().to_string()).collect()
@@ -1481,10 +947,9 @@ mod tests {
 
     #[test]
     fn pushes_one_chats_alerts_in_order_and_lets_waiting_alerts_expire_sooner() {
-        let (db, workspace_id) = quiet_db();
+        let (db, workspace_id) = fresh_db();
         with_phone(&db);
-        let (notifier, _, pushed) = pushing_notifier();
-        notifier.alert_always();
+        let (notifier, pushed) = pushing_notifier();
         let connection = db.connection();
         let input = json!({"command": "ls"});
         let approval = PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&input) };
@@ -1504,39 +969,12 @@ mod tests {
     }
 
     #[test]
-    fn pushes_nothing_while_turned_off_or_to_a_hive_without_phones() {
-        let (db, workspace_id) = quiet_db();
-        let (notifier, _, pushed) = pushing_notifier();
+    fn pushes_nothing_to_a_hive_without_phones() {
+        let (db, workspace_id) = fresh_db();
+        let (notifier, pushed) = pushing_notifier();
         let connection = db.connection();
-        register_phone(&connection, &registration(TOKEN, &KEY, HIVE_ID));
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert!(pushed.recv_timeout(Duration::from_millis(200)).is_err());
-        forget_push_devices(&connection, &[TOKEN.to_string()]).unwrap();
-        notifier.alert_always();
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
-        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        assert!(pushed.recv_timeout(Duration::from_millis(200)).is_err());
-    }
-
-    #[test]
-    fn rejects_a_server_url_that_is_not_http() {
-        assert!(NtfyTarget::new("exarch:2586/hive", "t").is_err());
-        assert_eq!(NtfyTarget::new(" https://ntfy.sh/x ", " t ").unwrap().authorization().as_deref(), Some("Bearer t"));
-        let db = Db::open_in_memory().unwrap();
-        let (notifier, _) = recording_notifier();
-        assert!(notifier.configured_target(&db.connection()).is_err());
-    }
-
-    #[test]
-    #[ignore = "publishes to the real ntfy server named by EXARCH_NTFY_URL and EXARCH_NTFY_TOKEN"]
-    fn publishes_a_test_notification_to_ntfy() {
-        let url = std::env::var("EXARCH_NTFY_URL").unwrap();
-        let token = std::env::var("EXARCH_NTFY_TOKEN").unwrap();
-        let target = NtfyTarget::new(&url, &token).unwrap();
-        let chat = chat("w1", ChatState::Review);
-        let context =
-            AlertContext { workspace: "Exarch", chat: &chat, tool: None, subject: None, link_host: Some("mac.ts.net") };
-        NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context), SEND_TIMEOUT).unwrap();
+        assert!(pushed.recv_timeout(QUIET).is_err());
     }
 }

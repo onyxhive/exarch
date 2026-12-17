@@ -467,7 +467,6 @@ fn apply_event(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &Agent
         AgentEvent::TitleChanged { title } => rename_chat(hive, chat_id, title),
         AgentEvent::PermissionCancelled { request_id } => {
             locked(&process.permissions).remove(request_id);
-            hive.notifier().revoke_approval(chat_id, request_id);
             change_state(hive, chat_id, ChatState::Running);
         }
         AgentEvent::TurnEnded { .. } => {
@@ -883,7 +882,6 @@ impl Hive {
         let process = self.runtime().running_process(chat_id)?;
         locked(&process.activity).was_interrupted = true;
         locked(&process.permissions).clear();
-        self.notifier().revoke_chat_approvals(chat_id);
         process.write_line(&protocol::interrupt_request(&new_id()))?;
         announce(self, chat_id, AgentEvent::Interrupted);
         Ok(())
@@ -896,7 +894,6 @@ impl Hive {
             save_project_rules(self.db(), chat_id, &process.permission(&answer.request_id)?)?;
         }
         let request = process.take_permission(&answer.request_id)?;
-        self.notifier().revoke_approval(chat_id, &answer.request_id);
         let reply = match (answer.decision, scope) {
             (PermissionDecision::Always, Some(scope)) => protocol::allow_with_rules(&request, scope),
             (PermissionDecision::Deny, _) => protocol::deny(&request, DENY_MESSAGE),
@@ -1306,32 +1303,6 @@ mod tests {
             serde_json::json!({"kind": "permissionDecided", "requestId": "r1", "decision": "deny"}),
             serde_json::json!({"kind": "questionAnswered", "requestId": "r2", "answers": {"Color?": "Blue"}}),
             serde_json::json!({"kind": "interrupted"}),
-        ];
-        assert_eq!(*locked(&seen), expected);
-    }
-
-    #[test]
-    fn a_phone_token_answers_its_request_once_and_a_desktop_answer_voids_the_other_tokens() {
-        let (hive, _) = scratch_hive();
-        let (process, _written) = stand_in_agent(&hive, "c1");
-        locked(&process.permissions).insert("r1".into(), pending_request("r1", "Bash", serde_json::json!({})));
-        locked(&process.permissions).insert("r2".into(), pending_request("r2", "Edit", serde_json::json!({})));
-        hive.accept_phone_approvals_at("http://100.64.0.1:7878/phone-approval".into());
-        let first = hive.notifier().issue_approval("c1", "r1").unwrap();
-        let second = hive.notifier().issue_approval("c1", "r2").unwrap();
-        let seen = recorded_chat_events(&hive);
-        hive.answer_permission_from_phone(first.approve.as_str()).unwrap();
-        let replayed = hive.answer_permission_from_phone(first.approve.as_str());
-        let answered =
-            PermissionAnswer { request_id: "r2".into(), decision: PermissionDecision::Deny, suggestion: None };
-        hive.answer_permission("c1", &answered).unwrap();
-        let stale = hive.answer_permission_from_phone(second.approve.as_str());
-        stop_stand_in(&process);
-        assert!(matches!(replayed, Err(AppError::NotFound(_))));
-        assert!(matches!(stale, Err(AppError::NotFound(_))));
-        let expected = vec![
-            serde_json::json!({"kind": "permissionDecided", "requestId": "r1", "decision": "once"}),
-            serde_json::json!({"kind": "permissionDecided", "requestId": "r2", "decision": "deny"}),
         ];
         assert_eq!(*locked(&seen), expected);
     }

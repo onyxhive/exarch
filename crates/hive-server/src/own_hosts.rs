@@ -60,13 +60,6 @@ impl OwnHosts {
         is_same_origin && self.includes(host).await
     }
 
-    pub async fn admits_host_of(&self, headers: &HeaderMap) -> bool {
-        match host_of(headers) {
-            Some(host) => self.includes(host).await,
-            None => false,
-        }
-    }
-
     async fn includes(&self, host: &str) -> bool {
         let Some(name) = name_of(host) else { return false };
         if self.is_known_locally(&name) {

@@ -149,7 +149,6 @@ pub fn run() {
             commands::remove_chat_worktree,
             commands::get_settings,
             commands::set_setting,
-            commands::send_test_phone_notification,
             chat_focus::view_chat_on_desktop,
             commands::send_message,
             commands::interrupt_chat,

@@ -174,11 +174,6 @@ pub fn set_setting(app: AppHandle, hive: State<'_, Hive>, key: String, value: St
 }
 
 #[tauri::command]
-pub async fn send_test_phone_notification(hive: State<'_, Hive>) -> AppResult<()> {
-    on_hive(&hive, |hive| hive.send_test_phone_notification()).await
-}
-
-#[tauri::command]
 pub async fn send_message(
     hive: State<'_, Hive>,
     chat_id: String,

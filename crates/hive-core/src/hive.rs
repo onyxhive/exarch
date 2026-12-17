@@ -8,7 +8,7 @@ use crate::db::Db;
 use crate::error::AppResult;
 use crate::events::EventBus;
 use crate::machine_health::HealthProbe;
-use crate::notifier::{Notifier, NtfySender};
+use crate::notifier::Notifier;
 use crate::project_files::ProjectFiles;
 use crate::prs::GitHub;
 use crate::push::ExpoPushTransport;
@@ -69,7 +69,7 @@ impl Hive {
         let shared = Shared {
             db,
             data_dir: data_dir.to_path_buf(),
-            notifier: Notifier::new(Arc::new(NtfySender::default()), Arc::new(ExpoPushTransport::default())),
+            notifier: Notifier::new(Arc::new(ExpoPushTransport::default())),
             events,
             runtime: AgentRuntime::default(),
             github: GitHub::default(),

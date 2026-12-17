@@ -39,16 +39,7 @@ The phone can restart a hive from its machine page. `exarch serve` then stops it
 
 Data lives in `~/.local/share/exarch` on Linux (`--data-dir` to change it). `exarch workspace list` shows workspaces and projects, `exarch token` prints the token and `exarch token --rotate` replaces it, which signs out every phone that uses the token within 30 seconds, even while `serve` is running. Phones signed in through Tailscale stay connected. `serve` takes `--bind ADDR`, `--port N` (default 7878) and `--allow-login LOGIN`.
 
-To get phone notifications when a chat needs you, finishes or fails, point the hive at an [ntfy](https://ntfy.sh) topic and subscribe to it in the ntfy phone app. Tapping a notification opens that chat in the Exarch app. Set the topic URL with `--ntfy-url` or `EXARCH_NTFY_URL`, and the access token in `EXARCH_NTFY_TOKEN`. The systemd unit reads both from `~/.config/exarch/env`, so the token stays out of the unit file:
-
-```sh
-mkdir -p ~/.config/exarch
-printf 'EXARCH_NTFY_URL=%s\nEXARCH_NTFY_TOKEN=%s\n' 'https://ntfy.example/hive' 'tk_...' > ~/.config/exarch/env
-chmod 600 ~/.config/exarch/env
-systemctl --user restart exarch
-```
-
-On the Mac app, the same settings live under **Settings > Phone notifications**.
+Phones get an alert when a chat needs you, finishes or fails, through push, once the Exarch app is paired with the hive and allowed to show notifications. Tapping an alert opens that chat.
 
 ## Phone app
 
