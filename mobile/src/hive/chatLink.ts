@@ -4,6 +4,7 @@ import type { SavedHive } from "./savedHives.ts";
 type LinkParam = string | string[] | undefined;
 
 export interface ChatLinkParams {
+  hive?: LinkParam;
   host?: LinkParam;
   chat?: LinkParam;
 }
@@ -36,11 +37,18 @@ function hiveAt(host: string, hives: SavedHive[]): SavedHive | undefined {
   return hives.find((hive) => shortNameOf(hostOf(hive.address)) === shortNameOf(host));
 }
 
-export function chatLinkTarget(params: ChatLinkParams, hives: SavedHive[]): ChatLinkTarget | null {
+function linkedHive(params: ChatLinkParams, hives: SavedHive[]): SavedHive | undefined {
+  const hiveId = firstOf(params.hive);
+  const named = hives.find((hive) => hive.id === hiveId);
+  if (named) return named;
   const host = hostOf(firstOf(params.host));
+  return host ? hiveAt(host, hives) : undefined;
+}
+
+export function chatLinkTarget(params: ChatLinkParams, hives: SavedHive[]): ChatLinkTarget | null {
   const chatId = firstOf(params.chat);
-  if (!host || !chatId) return null;
-  const hive = hiveAt(host, hives);
+  if (!chatId) return null;
+  const hive = linkedHive(params, hives);
   return hive ? { hiveId: hive.id, chatId } : null;
 }
 

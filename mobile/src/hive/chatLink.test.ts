@@ -29,6 +29,15 @@ test("matches a hive saved under its short name to the full name in the link", (
   assert.deepEqual(chatLinkTarget({ host: "exarch", chat: "c3" }, hives), { hiveId: "server", chatId: "c3" });
 });
 
+test("prefers the saved hive the link names and falls back to its host for a hive it does not know", () => {
+  assert.deepEqual(chatLinkTarget({ hive: "ip", host: "exarch", chat: "c" }, hives), { hiveId: "ip", chatId: "c" });
+  assert.deepEqual(chatLinkTarget({ hive: "gone", host: "exarch", chat: "c" }, hives), {
+    hiveId: "server",
+    chatId: "c",
+  });
+  assert.equal(chatLinkTarget({ hive: "ip" }, hives), null);
+});
+
 test("takes the first value of repeated params", () => {
   assert.deepEqual(chatLinkTarget({ host: ["exarch", "my-macbook"], chat: ["a", "b"] }, hives), {
     hiveId: "server",
