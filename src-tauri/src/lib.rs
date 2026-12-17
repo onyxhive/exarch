@@ -5,6 +5,7 @@ mod desktop;
 mod editors;
 mod presence;
 mod remote;
+#[cfg(target_os = "macos")]
 mod sleep_watch;
 mod theme;
 mod voice;
@@ -92,6 +93,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     hive.start_search_indexer();
     hive.start_scheduler();
     hive.hold_phone_alerts_while(presence::is_user_at_mac);
+    #[cfg(target_os = "macos")]
     sleep_watch::send_held_phone_alerts_before_sleep(&hive);
     app.manage(FocusedChat::new(hive.desktop_chat_viewer()));
     resume_remote_access(app, &hive);
