@@ -88,7 +88,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     hive.start_reaper();
     hive.start_search_indexer();
     hive.start_scheduler();
-    hive.skip_phone_notifications_while(presence::is_user_at_mac);
+    hive.hold_phone_alerts_while(presence::is_user_at_mac);
     resume_remote_access(app, &hive);
     app.manage(hive);
     app.manage(voice::VoiceRecorder::default());

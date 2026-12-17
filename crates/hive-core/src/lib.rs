@@ -12,6 +12,7 @@ pub mod file_edits;
 pub mod folders;
 pub mod git;
 pub mod git_review;
+pub mod held_alerts;
 pub mod hive;
 pub mod legacy_data;
 pub mod machine_health;
