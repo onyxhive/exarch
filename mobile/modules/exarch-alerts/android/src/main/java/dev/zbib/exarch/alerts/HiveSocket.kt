@@ -166,11 +166,9 @@ class HiveSocket(val hive: Hive, private val events: HiveEvents?) {
 
   private fun handleClose(code: Int) {
     disconnect()
-    if (code == UNAUTHORIZED_CLOSE_CODE) {
-      stop()
-      return
-    }
-    if (isRunning) scheduleRetry()
+    if (!isRunning) return
+    if (code == UNAUTHORIZED_CLOSE_CODE) attempt = RETRY_DELAYS_MS.lastIndex
+    scheduleRetry()
   }
 
   private fun scheduleRetry() {
