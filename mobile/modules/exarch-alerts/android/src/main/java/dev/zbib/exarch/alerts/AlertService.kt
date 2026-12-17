@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -16,15 +17,41 @@ import org.json.JSONObject
 
 private const val HIVES_EXTRA = "dev.zbib.exarch.alerts.hives"
 private const val CONNECTED_NOTICE_ID = 7878
+private const val NETWORK_SETTLE_MS = 2_000L
+private val WATCHED_TRANSPORTS = intArrayOf(
+  NetworkCapabilities.TRANSPORT_WIFI,
+  NetworkCapabilities.TRANSPORT_CELLULAR,
+  NetworkCapabilities.TRANSPORT_ETHERNET,
+  NetworkCapabilities.TRANSPORT_VPN,
+)
+
+private fun shapeOf(network: Network, capabilities: NetworkCapabilities): String {
+  val transports = WATCHED_TRANSPORTS.filter(capabilities::hasTransport)
+  return "$network:${transports.joinToString(",")}"
+}
 
 class AlertService : Service(), HiveEvents {
   private val handler = Handler(Looper.getMainLooper())
   private val sockets = mutableMapOf<String, HiveSocket>()
   private lateinit var notices: AlertNotices
   private lateinit var connectivity: ConnectivityManager
+  private val reconnectAll = Runnable { sockets.values.forEach(HiveSocket::reconnect) }
+  private var networkShape: String? = null
+  private var hasNetworkShape = false
   private val networkWatch = object : ConnectivityManager.NetworkCallback() {
     override fun onAvailable(network: Network) {
-      handler.post { sockets.values.forEach(HiveSocket::reconnectSoon) }
+      val capabilities = connectivity.getNetworkCapabilities(network) ?: return
+      val shape = shapeOf(network, capabilities)
+      handler.post { noticeNetwork(shape) }
+    }
+
+    override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+      val shape = shapeOf(network, capabilities)
+      handler.post { noticeNetwork(shape) }
+    }
+
+    override fun onLost(network: Network) {
+      handler.post { noticeNetwork(null) }
     }
   }
 
@@ -49,6 +76,7 @@ class AlertService : Service(), HiveEvents {
   }
 
   override fun onDestroy() {
+    handler.removeCallbacks(reconnectAll)
     connectivity.unregisterNetworkCallback(networkWatch)
     sockets.values.forEach(HiveSocket::stop)
     sockets.clear()
@@ -59,6 +87,15 @@ class AlertService : Service(), HiveEvents {
   override fun onAlert(hive: Hive, alert: JSONObject) = notices.post(hive, alert)
 
   override fun onChatUpdated(hive: Hive, chat: JSONObject) = notices.clearSettled(hive, chat)
+
+  private fun noticeNetwork(shape: String?) {
+    val isChange = hasNetworkShape && shape != networkShape
+    networkShape = shape
+    hasNetworkShape = true
+    if (!isChange || shape == null) return
+    handler.removeCallbacks(reconnectAll)
+    handler.postDelayed(reconnectAll, NETWORK_SETTLE_MS)
+  }
 
   private fun stopListening(): Int {
     stopSelf()

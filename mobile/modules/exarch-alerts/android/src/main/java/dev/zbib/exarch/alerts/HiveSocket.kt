@@ -85,6 +85,13 @@ class HiveSocket(val hive: Hive, private val events: HiveEvents?) {
     open()
   }
 
+  fun reconnect() {
+    if (!isRunning) return
+    disconnect()
+    attempt = 0
+    open()
+  }
+
   fun call(command: String, args: JSONObject, done: (Boolean) -> Unit) {
     callCount += 1
     val id = "answer-$callCount"
