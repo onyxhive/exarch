@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import org.json.JSONObject
 
 private const val HIVES_EXTRA = "dev.zbib.exarch.alerts.hives"
+private const val STOP_ACTION = "dev.zbib.exarch.alerts.STOP"
 private const val CONNECTED_NOTICE_ID = 7878
 private const val NETWORK_SETTLE_MS = 2_000L
 private val WATCHED_TRANSPORTS = intArrayOf(
@@ -67,6 +68,10 @@ class AlertService : Service(), HiveEvents {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == STOP_ACTION) {
+      HiveStore.clear(this)
+      return stopListening()
+    }
     if (!enterForeground()) return stopListening()
     intent?.getStringExtra(HIVES_EXTRA)?.let { hives -> HiveStore.save(this, hives) }
     val hives = HiveStore.load(this)
@@ -138,8 +143,7 @@ class AlertService : Service(), HiveEvents {
     }
 
     fun stop(context: Context) {
-      HiveStore.clear(context)
-      context.stopService(serviceIntent(context))
+      runCatching { context.startService(serviceIntent(context).setAction(STOP_ACTION)) }
     }
 
     private fun serviceIntent(context: Context): Intent = Intent(context, AlertService::class.java)
