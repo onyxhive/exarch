@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { FlashList } from "@shopify/flash-list";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHiveQuery, useHiveStatus, type HiveConnection } from "@/hive/connections";
@@ -36,7 +37,7 @@ function FileText({ content, bottomInset }: { content: FileContent; bottomInset:
     <Text style={styles.note}>{`Showing the first part of this ${byteSizeLabel(content.size)} file.`}</Text>
   ) : undefined;
   return (
-    <FlatList
+    <FlashList
       data={lines}
       keyExtractor={(line) => String(line.number)}
       contentContainerStyle={[styles.code, { paddingBottom: bottomInset + space.lg }]}
