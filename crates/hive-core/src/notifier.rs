@@ -285,6 +285,8 @@ fn workspace_name(connection: &Connection, workspace_id: &str) -> AppResult<Stri
     Ok(name.unwrap_or_default())
 }
 
+type PresenceCheck = Arc<dyn Fn() -> bool + Send + Sync>;
+
 pub struct Notifier {
     sender: Arc<dyn NotificationSender>,
     fixed_target: Mutex<Option<NtfyTarget>>,
@@ -293,6 +295,7 @@ pub struct Notifier {
     approval_url: Mutex<Option<String>>,
     approvals: PhoneApprovals,
     viewers: ChatViewers,
+    is_user_at_machine: Mutex<Option<PresenceCheck>>,
 }
 
 impl Default for Notifier {
@@ -311,6 +314,7 @@ impl Notifier {
             approval_url: Mutex::new(None),
             approvals: PhoneApprovals::default(),
             viewers: ChatViewers::default(),
+            is_user_at_machine: Mutex::new(None),
         }
     }
 
@@ -376,7 +380,11 @@ impl Notifier {
         let Some(notification) = self.notification_for(connection, chat, approval) else { return };
         let Ok(target) = self.configured_target(connection) else { return };
         let sender = self.sender.clone();
+        let is_user_at_machine = locked(&self.is_user_at_machine).clone();
         thread::spawn(move || {
+            if is_user_at_machine.is_some_and(|is_present| is_present()) {
+                return;
+            }
             if let Err(error) = sender.send(&target, &notification) {
                 eprintln!("phone notification failed: {error}");
             }
@@ -385,6 +393,10 @@ impl Notifier {
 
     pub fn chat_viewer(&self) -> ChatViewer {
         self.viewers.viewer()
+    }
+
+    pub fn skip_while(&self, is_user_at_machine: impl Fn() -> bool + Send + Sync + 'static) {
+        *locked(&self.is_user_at_machine) = Some(Arc::new(is_user_at_machine));
     }
 
     pub fn send_test(&self, target: &NtfyTarget) -> AppResult<()> {
@@ -447,6 +459,10 @@ impl Hive {
         self.notifier().chat_viewer()
     }
 
+    pub fn skip_phone_notifications_while(&self, is_user_at_machine: impl Fn() -> bool + Send + Sync + 'static) {
+        self.notifier().skip_while(is_user_at_machine);
+    }
+
     pub fn send_test_phone_notification(&self) -> AppResult<()> {
         let target = self.notifier().configured_target(&self.db().connection())?;
         self.notifier().send_test(&target)
@@ -455,6 +471,7 @@ impl Hive {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::mpsc;
 
     use serde_json::json;
@@ -733,6 +750,23 @@ mod tests {
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
         assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
+    }
+
+    #[test]
+    fn stays_quiet_while_the_user_is_at_the_machine() {
+        let (db, workspace_id) = enabled_db();
+        let (notifier, received) = recording_notifier();
+        let connection = db.connection();
+        let is_present = Arc::new(AtomicBool::new(true));
+        let presence = Arc::clone(&is_present);
+        notifier.skip_while(move || presence.load(Ordering::SeqCst));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+        is_present.store(false, Ordering::SeqCst);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
+        assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Failed");
     }
 
     #[test]
