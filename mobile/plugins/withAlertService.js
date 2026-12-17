@@ -9,6 +9,8 @@ const PERMISSIONS = [
   "android.permission.POST_NOTIFICATIONS",
   "android.permission.RECEIVE_BOOT_COMPLETED",
 ];
+const BACKUP_RULES = "@xml/exarch_backup_rules";
+const DATA_EXTRACTION_RULES = "@xml/exarch_data_extraction_rules";
 const RESTART_ACTIONS = ["android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED"];
 
 const ALERT_SERVICE = {
@@ -39,6 +41,8 @@ function withAlertComponents(config) {
     application.service = [...withoutComponent(application.service, ALERT_SERVICE), ALERT_SERVICE];
     const receivers = [ANSWER_RECEIVER, RESTART_RECEIVER].reduce(withoutComponent, application.receiver);
     application.receiver = [...receivers, ANSWER_RECEIVER, RESTART_RECEIVER];
+    application.$["android:fullBackupContent"] = BACKUP_RULES;
+    application.$["android:dataExtractionRules"] = DATA_EXTRACTION_RULES;
     return manifestConfig;
   });
 }

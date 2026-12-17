@@ -45,7 +45,7 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-secure-store",
+      ["expo-secure-store", { "configureAndroidBackup": false }],
       [
         "expo-splash-screen",
         {
