@@ -40,7 +40,7 @@ const SOCKET_ROUTE: &str = "/ws";
 const EVENT_BACKLOG: usize = 1024;
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 const THREAD_NAME: &str = "hive-server";
-const FORWARDED_EVENTS: [&str; 10] = [
+const FORWARDED_EVENTS: [&str; 9] = [
     "chat-event",
     "chat-updated",
     "chat-option-rejected",
@@ -50,7 +50,6 @@ const FORWARDED_EVENTS: [&str; 10] = [
     "schedules-updated",
     "voice-status",
     "hive-restarting",
-    "phone-alert",
 ];
 
 pub struct ServerOptions {

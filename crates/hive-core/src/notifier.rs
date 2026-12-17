@@ -13,16 +13,15 @@ use serde_json::Value;
 use crate::chat_viewers::{ChatViewer, ChatViewers};
 use crate::chats::{Chat, ChatState};
 use crate::error::{AppError, AppResult};
-use crate::events::EventBus;
 use crate::hive::Hive;
 use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::protocol::clipped;
+use crate::push::{PushDevice, PushTransport, forget_push_devices, push_alert, push_devices};
 use crate::settings::stored_setting;
 
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
 pub const NTFY_URL_SETTING: &str = "phoneNotificationsUrl";
 pub const NTFY_TOKEN_SETTING: &str = "phoneNotificationsToken";
-pub const PHONE_ALERT: &str = "phone-alert";
 const ENABLED: &str = "true";
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
@@ -362,12 +361,26 @@ impl ChatAlert<'_> {
 
 struct AlertDelivery {
     alert: PhoneAlert,
+    phones: Vec<PushDevice>,
     ntfy: Option<(NtfyTarget, PhoneNotification)>,
+}
+
+type UnregisteredTokens = Arc<Mutex<Vec<String>>>;
+
+fn push_to_phones(push: &dyn PushTransport, delivery: &AlertDelivery, unregistered: &UnregisteredTokens) {
+    if delivery.phones.is_empty() {
+        return;
+    }
+    match push_alert(push, &delivery.phones, &delivery.alert) {
+        Ok(tokens) => locked(unregistered).extend(tokens),
+        Err(error) => eprintln!("phone push failed: {error}"),
+    }
 }
 
 pub struct Notifier {
     sender: Arc<dyn NotificationSender>,
-    events: Arc<EventBus>,
+    push: Arc<dyn PushTransport>,
+    unregistered: UnregisteredTokens,
     alerts_always: AtomicBool,
     fixed_target: Mutex<Option<NtfyTarget>>,
     link_host: Mutex<Option<String>>,
@@ -379,10 +392,11 @@ pub struct Notifier {
 }
 
 impl Notifier {
-    pub fn new(sender: Arc<dyn NotificationSender>, events: Arc<EventBus>) -> Notifier {
+    pub fn new(sender: Arc<dyn NotificationSender>, push: Arc<dyn PushTransport>) -> Notifier {
         Notifier {
             sender,
-            events,
+            push,
+            unregistered: Arc::default(),
             alerts_always: AtomicBool::new(false),
             fixed_target: Mutex::new(None),
             link_host: Mutex::new(None),
@@ -402,6 +416,13 @@ impl Notifier {
     fn is_enabled(&self, connection: &Connection) -> bool {
         locked(&self.fixed_target).is_some()
             || matches!(stored_setting(connection, PHONE_NOTIFICATIONS_SETTING), Ok(Some(value)) if value == ENABLED)
+    }
+
+    fn forget_unregistered_phones(&self, connection: &Connection) {
+        let unregistered = std::mem::take(&mut *locked(&self.unregistered));
+        if let Err(error) = forget_push_devices(connection, &unregistered) {
+            eprintln!("could not forget unregistered phones: {error}");
+        }
     }
 
     fn configured_target(&self, connection: &Connection) -> AppResult<NtfyTarget> {
@@ -435,7 +456,9 @@ impl Notifier {
             subject: approval.and_then(ApprovalSubject::of),
         };
         let ntfy = if is_enabled { self.ntfy_for(connection, &chat_alert) } else { None };
-        Some(AlertDelivery { alert: chat_alert.phone_alert(), ntfy })
+        self.forget_unregistered_phones(connection);
+        let phones = push_devices(connection).unwrap_or_default();
+        Some(AlertDelivery { alert: chat_alert.phone_alert(), phones, ntfy })
     }
 
     fn ntfy_for(&self, connection: &Connection, chat_alert: &ChatAlert<'_>) -> Option<(NtfyTarget, PhoneNotification)> {
@@ -462,13 +485,14 @@ impl Notifier {
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
         let Some(delivery) = self.delivery_for(connection, chat, approval) else { return };
         let sender = self.sender.clone();
-        let events = Arc::clone(&self.events);
+        let push = Arc::clone(&self.push);
+        let unregistered = Arc::clone(&self.unregistered);
         let is_user_at_machine = locked(&self.is_user_at_machine).clone();
         thread::spawn(move || {
             if is_user_at_machine.is_some_and(|is_present| is_present()) {
                 return;
             }
-            events.publish(PHONE_ALERT, &delivery.alert);
+            push_to_phones(push.as_ref(), &delivery, &unregistered);
             let Some((target, notification)) = delivery.ntfy else { return };
             if let Err(error) = sender.send(&target, &notification) {
                 eprintln!("phone notification failed: {error}");
@@ -571,6 +595,8 @@ mod tests {
     use super::*;
     use crate::chats::{AgentCommand, Provider};
     use crate::db::Db;
+    use crate::push::tests::{KEY, TOKEN, fake_expo, opened, registration};
+    use crate::push::{PushRegistration, save_push_device};
     use crate::settings::store_setting;
     use crate::workspaces::{ensure_default_workspace, workspaces};
 
@@ -587,20 +613,34 @@ mod tests {
         }
     }
 
-    fn recording_notifier() -> (Notifier, mpsc::Receiver<(NtfyTarget, PhoneNotification)>) {
+    const GONE_TOKEN: &str = "ExponentPushToken[gone]";
+    const HIVE_ID: &str = "h1";
+
+    type Sent = mpsc::Receiver<(NtfyTarget, PhoneNotification)>;
+    type Pushed = mpsc::Receiver<Value>;
+
+    fn pushing_notifier() -> (Notifier, Sent, Pushed) {
         let (sent, received) = mpsc::channel();
-        (Notifier::new(Arc::new(Recorder(Mutex::new(sent))), Arc::default()), received)
+        let (expo, pushed) = fake_expo(&[GONE_TOKEN]);
+        (Notifier::new(Arc::new(Recorder(Mutex::new(sent))), Arc::new(expo)), received, pushed)
     }
 
-    fn recorded_alerts(notifier: &Notifier) -> mpsc::Receiver<Value> {
-        let (sent, received) = mpsc::channel();
-        let sent = Mutex::new(sent);
-        notifier.events.subscribe(move |event| {
-            if event.name == PHONE_ALERT {
-                let _ = locked(&sent).send(serde_json::from_str(event.payload.get()).unwrap());
-            }
-        });
-        received
+    fn recording_notifier() -> (Notifier, Sent) {
+        let (notifier, sent, _) = pushing_notifier();
+        (notifier, sent)
+    }
+
+    fn register_phone(connection: &Connection, registration: &PushRegistration) {
+        save_push_device(connection, &PushDevice::try_from(registration).unwrap()).unwrap();
+    }
+
+    fn with_phone(db: &Db) {
+        register_phone(&db.connection(), &registration(TOKEN, &KEY, HIVE_ID));
+    }
+
+    fn next_pushed_alert(pushed: &Pushed) -> Value {
+        let body = pushed.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        opened(&KEY, &body[0]["data"])
     }
 
     fn quiet_db() -> (Db, String) {
@@ -850,8 +890,8 @@ mod tests {
     #[test]
     fn stays_quiet_while_a_phone_has_the_chat_open_but_still_tracks_the_turn() {
         let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        let alerts = recorded_alerts(&notifier);
+        with_phone(&db);
+        let (notifier, received, alerts) = pushing_notifier();
         let connection = db.connection();
         let phone = notifier.chat_viewer();
         phone.view(Some("chat-1".into()));
@@ -863,14 +903,14 @@ mod tests {
         assert!(alerts.try_recv().is_err());
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
         assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
-        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["kind"], "finished");
+        assert_eq!(next_pushed_alert(&alerts)["kind"], "finished");
     }
 
     #[test]
     fn stays_quiet_while_the_user_is_at_the_machine() {
         let (db, workspace_id) = enabled_db();
-        let (notifier, received) = recording_notifier();
-        let alerts = recorded_alerts(&notifier);
+        with_phone(&db);
+        let (notifier, received, alerts) = pushing_notifier();
         let connection = db.connection();
         let is_present = Arc::new(AtomicBool::new(true));
         let presence = Arc::clone(&is_present);
@@ -883,7 +923,7 @@ mod tests {
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
         assert_eq!(received.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Failed");
-        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["kind"], "failed");
+        assert_eq!(next_pushed_alert(&alerts)["kind"], "failed");
     }
 
     fn alert_for(notifier: &Notifier, connection: &Connection, chat: &Chat, approval: &PendingApproval<'_>) {
@@ -894,8 +934,8 @@ mod tests {
     #[test]
     fn tells_every_phone_what_needs_approval_and_whether_it_may_approve_from_the_alert() {
         let (db, workspace_id) = enabled_db();
-        let (notifier, _) = recording_notifier();
-        let alerts = recorded_alerts(&notifier);
+        with_phone(&db);
+        let (notifier, _, alerts) = pushing_notifier();
         let connection = db.connection();
         let waiting = chat(&workspace_id, ChatState::Permission);
         let shown = json!({"command": "cargo test"});
@@ -906,8 +946,9 @@ mod tests {
             &PendingApproval { request_id: "r1", tool: Some("Bash"), input: Some(&shown) },
         );
         assert_eq!(
-            alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap(),
+            next_pushed_alert(&alerts),
             json!({
+                "hiveId": HIVE_ID,
                 "chatId": "chat-1",
                 "kind": "approval",
                 "title": "Personal · Fix the login bug",
@@ -922,19 +963,19 @@ mod tests {
             &waiting,
             &PendingApproval { request_id: "r2", tool: Some("Bash"), input: Some(&hidden) },
         );
-        let deny_only = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        let deny_only = next_pushed_alert(&alerts);
         assert_eq!(deny_only["approval"], json!({"requestId": "r2", "offersApprove": false}));
         let question = chat(&workspace_id, ChatState::Question);
         alert_for(&notifier, &connection, &question, &PendingApproval { request_id: "r3", tool: None, input: None });
-        let asked = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        let asked = next_pushed_alert(&alerts);
         assert_eq!((asked["kind"].as_str(), asked["approval"].is_null()), (Some("question"), true));
     }
 
     #[test]
     fn alerts_phones_without_an_ntfy_server_once_the_setting_is_on() {
         let (db, workspace_id) = quiet_db();
-        let (notifier, received) = recording_notifier();
-        let alerts = recorded_alerts(&notifier);
+        with_phone(&db);
+        let (notifier, received, alerts) = pushing_notifier();
         let connection = db.connection();
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
@@ -942,22 +983,63 @@ mod tests {
         store_setting(&connection, PHONE_NOTIFICATIONS_SETTING, ENABLED).unwrap();
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Failed), None);
-        assert_eq!(alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap()["body"], "Failed");
+        assert_eq!(next_pushed_alert(&alerts)["body"], "Failed");
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
     #[test]
     fn a_hive_that_always_alerts_reaches_phones_with_the_setting_off_and_no_ntfy_server() {
         let (db, workspace_id) = quiet_db();
-        let (notifier, received) = recording_notifier();
-        let alerts = recorded_alerts(&notifier);
+        with_phone(&db);
+        let (notifier, received, alerts) = pushing_notifier();
         notifier.alert_always();
         let connection = db.connection();
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
         notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
-        let finished = alerts.recv_timeout(RECEIVE_TIMEOUT).unwrap();
+        let finished = next_pushed_alert(&alerts);
         assert_eq!((finished["kind"].as_str(), finished["chatId"].as_str()), (Some("finished"), Some("chat-1")));
         assert!(received.recv_timeout(Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
+    fn stops_pushing_to_a_phone_once_expo_says_it_is_no_longer_registered() {
+        let (db, workspace_id) = quiet_db();
+        with_phone(&db);
+        register_phone(&db.connection(), &registration(GONE_TOKEN, &KEY, HIVE_ID));
+        let (notifier, _, pushed) = pushing_notifier();
+        notifier.alert_always();
+        let connection = db.connection();
+        let recipients = |body: Value| -> Vec<String> {
+            body.as_array().unwrap().iter().map(|message| message["to"].as_str().unwrap().to_string()).collect()
+        };
+        for state in [ChatState::Running, ChatState::Review] {
+            notifier.notify(&connection, &chat(&workspace_id, state), None);
+        }
+        let mut first = recipients(pushed.recv_timeout(RECEIVE_TIMEOUT).unwrap());
+        first.sort();
+        assert_eq!(first, [TOKEN, GONE_TOKEN]);
+        thread::sleep(Duration::from_millis(200));
+        for state in [ChatState::Running, ChatState::Failed] {
+            notifier.notify(&connection, &chat(&workspace_id, state), None);
+        }
+        assert_eq!(recipients(pushed.recv_timeout(RECEIVE_TIMEOUT).unwrap()), [TOKEN]);
+        assert_eq!(push_devices(&connection).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn pushes_nothing_while_turned_off_or_to_a_hive_without_phones() {
+        let (db, workspace_id) = quiet_db();
+        let (notifier, _, pushed) = pushing_notifier();
+        let connection = db.connection();
+        register_phone(&connection, &registration(TOKEN, &KEY, HIVE_ID));
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert!(pushed.recv_timeout(Duration::from_millis(200)).is_err());
+        forget_push_devices(&connection, &[TOKEN.to_string()]).unwrap();
+        notifier.alert_always();
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Running), None);
+        notifier.notify(&connection, &chat(&workspace_id, ChatState::Review), None);
+        assert!(pushed.recv_timeout(Duration::from_millis(200)).is_err());
     }
 
     #[test]

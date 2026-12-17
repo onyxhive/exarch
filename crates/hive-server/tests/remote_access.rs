@@ -465,23 +465,6 @@ async fn streams_chat_events_only_for_the_chats_a_phone_watches() {
 }
 
 #[tokio::test]
-async fn sends_phone_alerts_to_every_phone_even_for_chats_it_does_not_watch() {
-    let (hive, server, token) = started_server("phone-alert", HEARTBEAT);
-    let mut watching = connect(&server, &token).await;
-    assert_eq!(next_json(&mut watching).await["type"], "hello");
-    let watched = call(&mut watching, "1", "watch_chats", json!({"chatIds": ["c1"]})).await;
-    assert_eq!(watched["ok"], true);
-
-    let alert =
-        json!({"chatId": "c2", "kind": "finished", "title": "Work · Fix", "body": "Finished", "approval": null});
-    hive.emit("phone-alert", &alert);
-
-    assert_eq!(next_json(&mut watching).await, json!({"type": "event", "name": "phone-alert", "payload": alert}));
-    server.stop();
-    hive.shutdown();
-}
-
-#[tokio::test]
 async fn a_phone_can_ask_for_image_references_and_fetch_an_image_on_its_own() {
     let (hive, server, token) = started_server("image-refs", HEARTBEAT);
     let mut phone = connect(&server, &token).await;
