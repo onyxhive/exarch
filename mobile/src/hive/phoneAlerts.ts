@@ -24,7 +24,7 @@ import { openSealedAlert } from "./sealedAlert";
 const ALERT_TASK = "exarch-chat-alert";
 const RETIRED_CONNECTION_CHANNEL = "hiveConnection";
 const ANSWER_COMMAND = "answer_permission";
-const ANSWER_WAIT_MS = 10_000;
+const ANSWER_WAIT_MS = 5_000;
 const ALERTS_CHANNEL_NAME = "Chat alerts";
 const ALERTS_CHANNEL_DESCRIPTION = "A chat needs your approval, asked a question, finished or failed";
 const APPROVE_BUTTON: Notifications.NotificationAction = {
