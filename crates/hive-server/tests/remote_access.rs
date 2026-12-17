@@ -299,7 +299,7 @@ async fn lets_a_phone_read_usage_costs_and_restart_the_hive_after_announcing_it(
     let mut client = connect(&server, &token).await;
     next_json(&mut client).await;
     assert!(
-        ["usage_costs", "machine_health", "restart_hive", "register_push"]
+        ["usage_costs", "machine_health", "restart_hive", "register_push", "unregister_push"]
             .iter()
             .all(|command| REMOTE_COMMANDS.contains(command))
     );

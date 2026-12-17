@@ -227,6 +227,7 @@ fn route_machine(hive: &Hive, command: &str, args: &Value) -> Routed {
         "machine_health" => reply(hive.machine_health()),
         "restart_hive" => reply(hive.restart_hive(&all_args(args)?)),
         "register_push" => reply(hive.register_push(&all_args(args)?)),
+        "unregister_push" => reply(hive.unregister_push(&text(args, "token")?)),
         _ => return Ok(None),
     };
     value.map(Some)
@@ -500,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn registers_a_phone_for_pushes_only_with_a_valid_token_key_and_hive_id() {
+    fn registers_and_forgets_a_phone_for_pushes_only_with_valid_arguments() {
         let (hive, _) = scratch_hive();
         let key = "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=";
         let valid = json!({"token": "ExponentPushToken[abc123]", "key": key, "hiveId": "mj3k-x9a2b"});
@@ -509,13 +510,19 @@ mod tests {
             json!({"token": "ExponentPushToken[abc123]", "key": "c2hvcnQ=", "hiveId": "h1"}),
             json!({"token": "https://evil.example", "key": key, "hiveId": "h1"}),
             json!({"token": "ExponentPushToken[abc123]", "key": key}),
-            json!({"token": "ExponentPushToken[abc123]", "key": key, "hiveId": "h1", "extra": true}),
         ];
         for args in refused {
             assert!(hive.dispatch("register_push", &args).is_err(), "{args}");
         }
-        let stored = crate::push::push_devices(&hive.db().connection()).unwrap();
-        assert_eq!(stored.len(), 1);
+        let newer_phone = json!({"token": "ExpoPushToken[newer]", "key": key, "hiveId": "h1", "platform": "android"});
+        assert_eq!(hive.dispatch("register_push", &newer_phone), Ok(Value::Null));
+        let stored = || crate::push::push_devices(&hive.db().connection()).unwrap().len();
+        assert_eq!(stored(), 2);
+        assert!(hive.dispatch("unregister_push", &json!({"token": "drop table"})).is_err());
+        assert!(hive.dispatch("unregister_push", &json!({})).is_err());
+        assert_eq!(hive.dispatch("unregister_push", &json!({"token": "ExponentPushToken[abc123]"})), Ok(Value::Null));
+        assert_eq!(hive.dispatch("unregister_push", &json!({"token": "ExponentPushToken[abc123]"})), Ok(Value::Null));
+        assert_eq!(stored(), 1);
     }
 
     #[test]
