@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { AppState } from "react-native";
 import { HiveClient, type HiveStatus } from "./client";
 import { forgetHiveCache, hiveCacheKey } from "./deviceCache";
+import { unregisterPush } from "./pushRegistration";
 import { removeHive, useSavedHives, type SavedHive } from "./savedHives";
 
 interface Connection {
@@ -59,6 +60,7 @@ export function cacheKeyOf(client: HiveClient): string {
 }
 
 export async function removeMachine(hiveId: string): Promise<void> {
+  await unregisterPush(connections.get(hiveId)?.client);
   await removeHive(hiveId);
   connections.get(hiveId)?.client.stop();
   connections.delete(hiveId);
