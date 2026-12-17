@@ -1,0 +1,10 @@
+{
+  "key": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "nonce": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX",
+  "plaintext": "{\"hiveId\":\"mj3k-x9a2b\",\"chatId\":\"chat-1\",\"kind\":\"approval\",\"title\":\"Work · Fix the login bug\",\"body\":\"Needs your approval: Bash\\ncargo test\",\"approval\":{\"requestId\":\"r1\",\"offersApprove\":true}}",
+  "sealed": {
+    "v": 1,
+    "n": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZX",
+    "c": "rxttGaaFMHKtzqXTxa8Ov+qDzPZxe3+4CVmcMUBgAao0mmoPIb+1MtOQnyVkvvjLuQoNmB3qwv3a3iTWZ9s4OD8JwlBD3DejpcEH35oQ5M+Cr2MLRFIDHj6DZeGiRx8HRBrTsJrfSfi4xAbpZ26m/u3Tcq5ZuOyWbdNtMmCmCPeDPyRvo7m5kNTFgURLi/wxnlcakENNMD93UYPLWKp/1EqITdhceMIMYN/i4QSxWpvzmYuR/JOb+IzgPfto4E/k12aKTOwkZJ2oBcDUCemjxeo="
+  }
+}

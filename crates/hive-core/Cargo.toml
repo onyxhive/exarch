@@ -20,6 +20,7 @@ sha2 = "0.10"
 symphonia = { version = "0.6", default-features = false, features = ["aac", "isomp4", "wav", "pcm"] }
 whisper-rs = "0.16"
 sysinfo = { version = "0.38", default-features = false, features = ["system", "disk"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 whisper-rs = { version = "0.16", features = ["metal"] }

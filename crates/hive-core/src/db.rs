@@ -151,6 +151,14 @@ CREATE INDEX schedules_by_next_run ON schedules (enabled, next_run_at);
      'This session is being continued from a previous conversation that ran out of context.%';",
     "DELETE FROM chat_search_rows WHERE kind = 'user' \
      AND (body LIKE '<task-notification>%' OR body LIKE '<local-command-stdout>%');",
+    r#"
+CREATE TABLE push_devices (
+    token TEXT PRIMARY KEY,
+    key BLOB NOT NULL,
+    hive_id TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#,
 ];
 
 pub struct Db(Mutex<Connection>);
