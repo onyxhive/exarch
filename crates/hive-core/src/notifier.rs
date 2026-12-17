@@ -483,7 +483,7 @@ impl Courier {
     }
 }
 
-fn deliver_in_order(alerts: mpsc::Receiver<PendingAlert<AlertDelivery>>, courier: Courier, check_every: Duration) {
+fn deliver_in_order(alerts: mpsc::Receiver<PendingAlert<AlertDelivery>>, courier: Arc<Courier>, check_every: Duration) {
     loop {
         match alerts.recv_timeout(check_every) {
             Ok(pending) => courier.deliver_or_hold(pending),
@@ -493,7 +493,7 @@ fn deliver_in_order(alerts: mpsc::Receiver<PendingAlert<AlertDelivery>>, courier
     }
 }
 
-fn started_push_worker(courier: Courier, check_every: Duration) -> mpsc::Sender<PendingAlert<AlertDelivery>> {
+fn started_push_worker(courier: Arc<Courier>, check_every: Duration) -> mpsc::Sender<PendingAlert<AlertDelivery>> {
     let (alerts, queued) = mpsc::channel();
     let spawned =
         thread::Builder::new().name(PUSH_THREAD.into()).spawn(move || deliver_in_order(queued, courier, check_every));
@@ -505,6 +505,7 @@ fn started_push_worker(courier: Courier, check_every: Duration) -> mpsc::Sender<
 
 pub struct Notifier {
     sender: Arc<dyn NotificationSender>,
+    courier: Arc<Courier>,
     pending_alerts: mpsc::Sender<PendingAlert<AlertDelivery>>,
     unregistered: UnregisteredTokens,
     alerts_always: AtomicBool,
@@ -536,7 +537,7 @@ impl Notifier {
         let desktop_viewers = cancelling_viewers(&held);
         let approval_url = ApprovalUrl::default();
         let approvals = Arc::new(PhoneApprovals::default());
-        let courier = Courier {
+        let courier = Arc::new(Courier {
             sender: Arc::clone(&sender),
             push,
             unregistered: Arc::clone(&unregistered),
@@ -546,10 +547,11 @@ impl Notifier {
             presence: Arc::clone(&presence),
             approval_url: Arc::clone(&approval_url),
             approvals: Arc::clone(&approvals),
-        };
+        });
         Notifier {
             sender,
-            pending_alerts: started_push_worker(courier, check_every),
+            pending_alerts: started_push_worker(Arc::clone(&courier), check_every),
+            courier,
             unregistered,
             alerts_always: AtomicBool::new(false),
             fixed_target: Mutex::new(None),
@@ -651,6 +653,10 @@ impl Notifier {
         self.held.supersede(chat_id);
     }
 
+    pub fn send_held_alerts_now(&self) {
+        self.courier.send_held();
+    }
+
     #[cfg(test)]
     pub(crate) fn latest_alert_change(&self, chat_id: &str) -> u64 {
         self.held.latest_change(chat_id)
@@ -726,6 +732,10 @@ impl Hive {
 
     pub fn hold_phone_alerts_while(&self, is_user_at_machine: impl Fn() -> bool + Send + Sync + 'static) {
         self.notifier().hold_while(is_user_at_machine);
+    }
+
+    pub fn send_held_phone_alerts_now(&self) {
+        self.notifier().send_held_alerts_now();
     }
 
     pub fn always_alert_phones(&self) {
@@ -1247,6 +1257,19 @@ mod tests {
         with_phone(&db);
         let (holding, _phone) = notifier_with_presence_that_opens_the_chat_on_a_phone(false);
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
+        assert!(holding.is_silent());
+    }
+
+    #[test]
+    fn sends_held_alerts_on_demand_even_while_the_user_still_looks_present() {
+        let (db, workspace_id) = enabled_db();
+        with_phone(&db);
+        let holding = holding_notifier();
+        holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
+        assert!(holding.is_silent());
+        holding.notifier.send_held_alerts_now();
+        assert_eq!(next_pushed_alert(&holding.pushed)["kind"], "finished");
+        assert_eq!(holding.sent.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
         assert!(holding.is_silent());
     }
 
