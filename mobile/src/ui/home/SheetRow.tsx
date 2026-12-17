@@ -20,6 +20,13 @@ interface SheetRowProps {
 
 const ICON_SIZE = 26;
 const ICON_STROKE = 1.6;
+const ROW_HEIGHT = 56;
+const ROW_INSET = 10;
+
+export const sheetRowIcon = {
+  center: ROW_INSET + ICON_SIZE / 2,
+  clearance: (ROW_HEIGHT - ICON_SIZE) / 2,
+};
 
 export function SheetRow({
   icon,
@@ -71,8 +78,8 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 13,
-    minHeight: 56,
-    paddingLeft: 10,
+    minHeight: ROW_HEIGHT,
+    paddingLeft: ROW_INSET,
     paddingRight: 12,
     borderRadius: radii.card,
   },

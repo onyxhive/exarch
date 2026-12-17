@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import Animated, { FadeIn, LayoutAnimationConfig, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { scopeKey, type Scope } from "@/hive/board";
@@ -20,7 +21,7 @@ import { StatusGlyph } from "@/ui/StatusGlyph";
 import { colors, motion, radii, space, TOUCH_TARGET } from "@/ui/theme";
 import { useNow } from "@/ui/useNow";
 import { openHiveForm, openMachinePage } from "./links";
-import { SheetRow } from "./SheetRow";
+import { SheetRow, sheetRowIcon } from "./SheetRow";
 import { MACHINE_STATUS_LABEL } from "./StatusDot";
 import { NewWorkspaceRow, WorkspaceRow } from "./WorkspaceRow";
 
@@ -39,6 +40,8 @@ interface MachineSectionProps {
 
 const CHEVRON_SIZE = 22;
 const SIGNAL_SIZE = 17;
+const BRANCH_LINE = 1;
+const BRANCH_INDENT = 36;
 const appearing = FadeIn.duration(motion.durations.fadeIn);
 
 function Chevron({ isUp }: { isUp: boolean }) {
@@ -49,6 +52,16 @@ function Chevron({ isUp }: { isUp: boolean }) {
     <Animated.View style={turn}>
       <Icon name="chevronDown" size={CHEVRON_SIZE} strokeWidth={2} color={colors.soft} />
     </Animated.View>
+  );
+}
+
+function Branch({ isLast, children }: { isLast: boolean; children: ReactNode }) {
+  return (
+    <View style={styles.branch}>
+      <View style={[styles.trunk, isLast && styles.lastTrunk]} />
+      <View style={styles.elbow} />
+      {children}
+    </View>
   );
 }
 
@@ -124,22 +137,27 @@ export function MachineSection({
         <LayoutAnimationConfig skipEntering>
           {isShown && (
             <Animated.View entering={appearing}>
-              {workspaces?.map((workspace) => {
+              {workspaces?.map((workspace, index) => {
                 const known = countsIn(workspace.id);
                 return (
-                  <WorkspaceRow
-                    key={workspace.id}
-                    workspace={workspace}
-                    counts={known?.counts}
-                    isCurrent={workspace.id === currentId}
-                    isOnline={isOnline}
-                    hasOldCounts={known !== undefined && isOldReading(known.countedAt, now)}
-                    onPress={() => onPick(workspace.id)}
-                    onManage={() => onLeave(() => onManage(workspace.id))}
-                  />
+                  <Branch key={workspace.id} isLast={!isOnline && index === workspaces.length - 1}>
+                    <WorkspaceRow
+                      workspace={workspace}
+                      counts={known?.counts}
+                      isCurrent={workspace.id === currentId}
+                      isOnline={isOnline}
+                      hasOldCounts={known !== undefined && isOldReading(known.countedAt, now)}
+                      onPress={() => onPick(workspace.id)}
+                      onManage={() => onLeave(() => onManage(workspace.id))}
+                    />
+                  </Branch>
                 );
               })}
-              {isOnline && <NewWorkspaceRow onPress={onNewWorkspace} />}
+              {isOnline && (
+                <Branch isLast>
+                  <NewWorkspaceRow onPress={onNewWorkspace} />
+                </Branch>
+              )}
             </Animated.View>
           )}
         </LayoutAnimationConfig>
@@ -152,6 +170,24 @@ const styles = StyleSheet.create({
   machine: { marginTop: space.sm },
   header: { flexDirection: "row" },
   menuSpace: { width: TOUCH_TARGET - 8 },
+  branch: { paddingLeft: BRANCH_INDENT },
+  trunk: {
+    position: "absolute",
+    top: space.xs - sheetRowIcon.clearance,
+    bottom: 0,
+    left: sheetRowIcon.center - BRANCH_LINE / 2,
+    width: BRANCH_LINE,
+    backgroundColor: colors.outline,
+  },
+  lastTrunk: { bottom: "50%" },
+  elbow: {
+    position: "absolute",
+    top: "50%",
+    left: sheetRowIcon.center - BRANCH_LINE / 2,
+    width: BRANCH_INDENT - space.xs - sheetRowIcon.center + BRANCH_LINE / 2,
+    height: BRANCH_LINE,
+    backgroundColor: colors.outline,
+  },
   menuButton: {
     position: "absolute",
     top: 4,
