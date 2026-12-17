@@ -24,6 +24,7 @@ const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 const INVALID_URL: &str = "the notification server URL must start with http:// or https://";
 const TITLE_SEPARATOR: &str = " · ";
 const CHAT_LINK: &str = "exarch://open";
+const NOTIFICATION_ICON: &str = "https://raw.githubusercontent.com/onyxhive/exarch/main/src-tauri/icons/128x128@2x.png";
 const TEST_TITLE: &str = "Exarch";
 const TEST_BODY: &str = "Phone notifications work";
 const TEST_TAG: &str = "bell";
@@ -225,6 +226,7 @@ impl PhoneNotification {
             ("Title", header_safe(&self.title)),
             ("Tags", self.tag.to_string()),
             ("Priority", self.priority.to_string()),
+            ("Icon", NOTIFICATION_ICON.to_string()),
         ];
         if let Some(click) = &self.click {
             headers.push(("Click", click.clone()));
@@ -571,7 +573,8 @@ mod tests {
         };
         let headers = notification.headers();
         assert_eq!(headers[0], ("Title", format!("=?UTF-8?B?{}?=", STANDARD.encode("Work · Fix"))));
-        assert_eq!(headers[3], ("Click", "exarch://open?host=h&chat=c".into()));
+        assert_eq!(headers[3], ("Icon", NOTIFICATION_ICON.into()));
+        assert_eq!(headers[4], ("Click", "exarch://open?host=h&chat=c".into()));
         assert_eq!(header_safe("Plain title"), "Plain title");
         assert!(header_safe("line\nbreak").starts_with("=?UTF-8?B?"));
     }
