@@ -18,7 +18,9 @@ use crate::held_alerts::{HeldAlerts, PendingAlert};
 use crate::hive::Hive;
 use crate::phone_approvals::{ApprovalTokens, PhoneApprovals, PhoneDecision};
 use crate::protocol::clipped;
-use crate::push::{AlertPush, PushDevice, PushTransport, forget_push_devices, push_alert, push_devices};
+use crate::push::{
+    AlertPush, PushDevice, PushReport, PushTransport, forget_push_devices, push_alert, push_alerts, push_devices,
+};
 use crate::settings::stored_setting;
 
 pub const PHONE_NOTIFICATIONS_SETTING: &str = "phoneNotifications";
@@ -26,6 +28,8 @@ pub const NTFY_URL_SETTING: &str = "phoneNotificationsUrl";
 pub const NTFY_TOKEN_SETTING: &str = "phoneNotificationsToken";
 const ENABLED: &str = "true";
 const SEND_TIMEOUT: Duration = Duration::from_secs(5);
+const SLEEP_FLUSH_BUDGET: Duration = Duration::from_secs(8);
+const OUT_OF_TIME: &str = "ntfy: ran out of time before the Mac went to sleep";
 const URL_SCHEMES: [&str; 2] = ["http://", "https://"];
 const INVALID_URL: &str = "the notification server URL must start with http:// or https://";
 const TITLE_SEPARATOR: &str = " · ";
@@ -296,7 +300,7 @@ fn header_safe(text: &str) -> String {
 }
 
 pub trait NotificationSender: Send + Sync {
-    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()>;
+    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, timeout: Duration) -> AppResult<()>;
 }
 
 pub struct NtfySender {
@@ -305,13 +309,13 @@ pub struct NtfySender {
 
 impl Default for NtfySender {
     fn default() -> Self {
-        NtfySender { agent: ureq::AgentBuilder::new().timeout(SEND_TIMEOUT).build() }
+        NtfySender { agent: ureq::Agent::new() }
     }
 }
 
 impl NotificationSender for NtfySender {
-    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()> {
-        let mut request = self.agent.post(&target.url);
+    fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, timeout: Duration) -> AppResult<()> {
+        let mut request = self.agent.post(&target.url).timeout(timeout);
         if let Some(authorization) = target.authorization() {
             request = request.set("Authorization", &authorization);
         }
@@ -383,29 +387,33 @@ impl AlertDelivery {
     fn has_recipients(&self) -> bool {
         !self.phones.is_empty() || self.ntfy.is_some()
     }
+
+    fn push(&self) -> AlertPush<'_, PhoneAlert> {
+        AlertPush { phones: &self.phones, alert: &self.alert, lifetime: self.alert.kind.push_lifetime() }
+    }
 }
 
 type UnregisteredTokens = Arc<Mutex<Vec<String>>>;
 
-fn push_to_phones(push: &dyn PushTransport, delivery: &AlertDelivery, unregistered: &UnregisteredTokens) {
-    let alert = &delivery.alert;
-    let lifetime = alert.kind.push_lifetime();
-    let report = match push_alert(push, &AlertPush { phones: &delivery.phones, alert, lifetime }) {
-        Ok(report) => report,
-        Err(error) => return eprintln!("phone push failed: {error}"),
-    };
+fn note_push_report(report: AppResult<PushReport>, unregistered: &UnregisteredTokens) -> AppResult<()> {
+    let report = report.inspect_err(|error| eprintln!("phone push failed: {error}"))?;
     for error in &report.errors {
         eprintln!("phone push failed: {error}");
     }
     locked(unregistered).extend(report.unregistered);
+    Ok(())
 }
 
 fn send_ntfy(sender: Arc<dyn NotificationSender>, target: NtfyTarget, notification: PhoneNotification) {
     thread::spawn(move || {
-        if let Err(error) = sender.send(&target, &notification) {
+        if let Err(error) = sender.send(&target, &notification, SEND_TIMEOUT) {
             eprintln!("phone notification failed: {error}");
         }
     });
+}
+
+fn time_left_until(deadline: Instant) -> Option<Duration> {
+    Some(deadline.saturating_duration_since(Instant::now())).filter(|left| !left.is_zero())
 }
 
 fn cancelling_viewers(held: &HeldAlerts<AlertDelivery>) -> ChatViewers {
@@ -462,12 +470,53 @@ impl Courier {
         }
     }
 
+    fn send_held_before(&self, deadline: Instant) {
+        let unseen: Vec<PendingAlert<AlertDelivery>> = self
+            .held
+            .release(Instant::now())
+            .into_iter()
+            .filter(|pending| !self.viewers.is_viewed(&pending.chat_id))
+            .collect();
+        let is_pushed = self.push_together_before(&unseen, deadline).is_ok();
+        for mut pending in unseen {
+            if is_pushed {
+                pending.delivery.phones.clear();
+            }
+            if self.send_ntfy_before(&pending.delivery, deadline).is_ok() {
+                pending.delivery.ntfy = None;
+            }
+            if pending.delivery.has_recipients() {
+                self.held.hold(pending, Instant::now());
+            }
+        }
+    }
+
+    fn push_together_before(&self, pending: &[PendingAlert<AlertDelivery>], deadline: Instant) -> AppResult<()> {
+        let pushes: Vec<AlertPush<'_, PhoneAlert>> =
+            pending.iter().map(|pending| pending.delivery.push()).filter(|push| !push.phones.is_empty()).collect();
+        if pushes.is_empty() {
+            return Ok(());
+        }
+        let time_left = deadline.saturating_duration_since(Instant::now());
+        note_push_report(push_alerts(self.push.as_ref(), &pushes, time_left), &self.unregistered)
+    }
+
+    fn send_ntfy_before(&self, delivery: &AlertDelivery, deadline: Instant) -> AppResult<()> {
+        let Some((target, notification)) = &delivery.ntfy else { return Ok(()) };
+        let time_left = time_left_until(deadline).ok_or_else(|| AppError::Agent(OUT_OF_TIME.into()))?;
+        let buttons = self.buttons_for(&delivery.alert);
+        let notification = PhoneNotification { buttons, ..notification.clone() };
+        self.sender
+            .send(target, &notification, time_left)
+            .inspect_err(|error| eprintln!("phone notification failed: {error}"))
+    }
+
     fn send(&self, delivery: AlertDelivery) {
         if self.viewers.is_viewed(&delivery.alert.chat_id) {
             return;
         }
         if !delivery.phones.is_empty() {
-            push_to_phones(self.push.as_ref(), &delivery, &self.unregistered);
+            let _ = note_push_report(push_alert(self.push.as_ref(), &delivery.push()), &self.unregistered);
         }
         if let Some((target, notification)) = delivery.ntfy {
             let buttons = self.buttons_for(&delivery.alert);
@@ -654,7 +703,7 @@ impl Notifier {
     }
 
     pub fn send_held_alerts_now(&self) {
-        self.courier.send_held();
+        self.courier.send_held_before(Instant::now() + SLEEP_FLUSH_BUDGET);
     }
 
     #[cfg(test)]
@@ -667,7 +716,7 @@ impl Notifier {
     }
 
     pub fn send_test(&self, target: &NtfyTarget) -> AppResult<()> {
-        self.sender.send(target, &PhoneNotification::test())
+        self.sender.send(target, &PhoneNotification::test(), SEND_TIMEOUT)
     }
 
     pub fn use_fixed_target(&self, target: NtfyTarget) {
@@ -757,7 +806,7 @@ mod tests {
     use super::*;
     use crate::chats::{AgentCommand, Provider};
     use crate::db::Db;
-    use crate::push::tests::{KEY, TOKEN, fake_expo, opened, registration};
+    use crate::push::tests::{FakeExpo, KEY, TOKEN, fake_expo, opened, registration};
     use crate::push::{PushRegistration, save_push_device};
     use crate::settings::store_setting;
     use crate::workspaces::{ensure_default_workspace, workspaces};
@@ -769,7 +818,7 @@ mod tests {
     struct Recorder(Mutex<mpsc::Sender<(NtfyTarget, PhoneNotification)>>);
 
     impl NotificationSender for Recorder {
-        fn send(&self, target: &NtfyTarget, notification: &PhoneNotification) -> AppResult<()> {
+        fn send(&self, target: &NtfyTarget, notification: &PhoneNotification, _: Duration) -> AppResult<()> {
             let _ = locked(&self.0).send((target.clone(), notification.clone()));
             Ok(())
         }
@@ -1117,10 +1166,14 @@ mod tests {
     }
 
     fn holding_notifier() -> HoldingNotifier {
-        let (sent, received) = mpsc::channel();
         let (expo, pushed) = fake_expo(&[GONE_TOKEN]);
+        holding_notifier_through(Arc::new(expo), pushed)
+    }
+
+    fn holding_notifier_through(push: Arc<dyn PushTransport>, pushed: Pushed) -> HoldingNotifier {
+        let (sent, received) = mpsc::channel();
         let recorder = Arc::new(Recorder(Mutex::new(sent)));
-        let notifier = Notifier::checking_held_alerts_every(recorder, Arc::new(expo), HELD_ALERT_RECHECK);
+        let notifier = Notifier::checking_held_alerts_every(recorder, push, HELD_ALERT_RECHECK);
         let is_present = Arc::new(AtomicBool::new(true));
         let presence = Arc::clone(&is_present);
         notifier.hold_while(move || presence.load(Ordering::SeqCst));
@@ -1260,16 +1313,69 @@ mod tests {
         assert!(holding.is_silent());
     }
 
+    fn hold_finished_turn(holding: &HoldingNotifier, connection: &Connection, held_chat: &Chat) {
+        for state in [ChatState::Running, ChatState::Review] {
+            holding.notifier.notify(connection, &Chat { state, ..held_chat.clone() }, None);
+        }
+    }
+
     #[test]
-    fn sends_held_alerts_on_demand_even_while_the_user_still_looks_present() {
+    fn sends_every_held_alert_in_one_push_and_finishes_ntfy_before_returning() {
         let (db, workspace_id) = enabled_db();
         with_phone(&db);
         let holding = holding_notifier();
+        let connection = db.connection();
+        hold_finished_turn(&holding, &connection, &chat(&workspace_id, ChatState::Review));
+        hold_finished_turn(
+            &holding,
+            &connection,
+            &Chat { id: "chat-2".into(), ..chat(&workspace_id, ChatState::Review) },
+        );
+        assert!(holding.is_silent());
+        holding.notifier.send_held_alerts_now();
+        let messages = holding.pushed.try_recv().unwrap();
+        let mut chats: Vec<String> = messages
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| opened(&KEY, &message["data"])["chatId"].as_str().unwrap().to_string())
+            .collect();
+        chats.sort();
+        assert_eq!(chats, ["chat-1", "chat-2"]);
+        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
+        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
+        assert!(holding.is_silent());
+    }
+
+    struct SwitchableExpo {
+        is_down: Arc<AtomicBool>,
+        expo: FakeExpo,
+    }
+
+    impl PushTransport for SwitchableExpo {
+        fn post(&self, messages: &Value, timeout: Duration) -> AppResult<Value> {
+            if self.is_down.load(Ordering::SeqCst) {
+                return Err(AppError::Agent("expo push: offline".into()));
+            }
+            self.expo.post(messages, timeout)
+        }
+    }
+
+    #[test]
+    fn an_alert_the_sleep_flush_cannot_push_stays_held_without_its_delivered_ntfy() {
+        let (db, workspace_id) = enabled_db();
+        with_phone(&db);
+        let is_down = Arc::new(AtomicBool::new(true));
+        let (expo, pushed) = fake_expo(&[]);
+        let switchable = SwitchableExpo { is_down: Arc::clone(&is_down), expo };
+        let holding = holding_notifier_through(Arc::new(switchable), pushed);
         holding.finish_turn(&db.connection(), &workspace_id, ChatState::Review);
         assert!(holding.is_silent());
         holding.notifier.send_held_alerts_now();
+        assert_eq!(holding.sent.try_recv().unwrap().1.body, "Finished");
+        is_down.store(false, Ordering::SeqCst);
+        holding.walk_away();
         assert_eq!(next_pushed_alert(&holding.pushed)["kind"], "finished");
-        assert_eq!(holding.sent.recv_timeout(RECEIVE_TIMEOUT).unwrap().1.body, "Finished");
         assert!(holding.is_silent());
     }
 
@@ -1431,6 +1537,6 @@ mod tests {
         let chat = chat("w1", ChatState::Review);
         let context =
             AlertContext { workspace: "Exarch", chat: &chat, tool: None, subject: None, link_host: Some("mac.ts.net") };
-        NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context)).unwrap();
+        NtfySender::default().send(&target, &PhoneNotification::of(Alert::Finished, &context), SEND_TIMEOUT).unwrap();
     }
 }

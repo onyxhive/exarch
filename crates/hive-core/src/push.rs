@@ -1,5 +1,5 @@
 use std::fmt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
@@ -33,6 +33,7 @@ const INVALID_TOKEN: &str = "the push token must look like ExponentPushToken[...
 const INVALID_KEY: &str = "the push key must be 32 bytes of base64";
 const INVALID_HIVE_ID: &str = "the hive id must be 1 to 64 letters, digits, - or _";
 const SEAL_FAILED: &str = "could not seal the phone alert";
+const OUT_OF_TIME: &str = "ran out of time before every alert was sent";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -228,7 +229,7 @@ pub struct PushReport {
 }
 
 impl PushReport {
-    fn add_tickets(&mut self, batch: &[PushDevice], reply: &Value) {
+    fn add_tickets(&mut self, batch: &[&PushDevice], reply: &Value) {
         let tickets = reply["data"].as_array().map(Vec::as_slice).unwrap_or_default();
         for (phone, ticket) in batch.iter().zip(tickets).filter(|(_, ticket)| ticket["status"] == ERROR_STATUS) {
             let error = PushError::of(ERROR_STATUS, ticket);
@@ -242,7 +243,7 @@ impl PushReport {
 }
 
 pub trait PushTransport: Send + Sync {
-    fn post(&self, messages: &Value) -> AppResult<Value>;
+    fn post(&self, messages: &Value, timeout: Duration) -> AppResult<Value>;
 }
 
 pub struct ExpoPushTransport {
@@ -251,7 +252,7 @@ pub struct ExpoPushTransport {
 
 impl Default for ExpoPushTransport {
     fn default() -> Self {
-        ExpoPushTransport { agent: ureq::AgentBuilder::new().timeout(PUSH_TIMEOUT).build() }
+        ExpoPushTransport { agent: ureq::Agent::new() }
     }
 }
 
@@ -270,10 +271,11 @@ fn http_failure(status: u16, response: ureq::Response) -> AppError {
 }
 
 impl PushTransport for ExpoPushTransport {
-    fn post(&self, messages: &Value) -> AppResult<Value> {
+    fn post(&self, messages: &Value, timeout: Duration) -> AppResult<Value> {
         let sent = self
             .agent
             .post(EXPO_PUSH_URL)
+            .timeout(timeout)
             .set("Content-Type", "application/json")
             .set("Accept", "application/json")
             .send_string(&messages.to_string());
@@ -288,11 +290,31 @@ impl PushTransport for ExpoPushTransport {
 }
 
 pub fn push_alert<T: Serialize>(transport: &dyn PushTransport, push: &AlertPush<'_, T>) -> AppResult<PushReport> {
+    push_alerts(transport, std::slice::from_ref(push), PUSH_TIMEOUT)
+}
+
+fn addressed_messages<'a, T: Serialize>(
+    pushes: &'a [AlertPush<'a, T>],
+) -> AppResult<Vec<(&'a PushDevice, PushMessage<'a>)>> {
+    pushes.iter().flat_map(|push| push.phones.iter().map(move |phone| Ok((phone, push.message_for(phone)?)))).collect()
+}
+
+pub fn push_alerts<T: Serialize>(
+    transport: &dyn PushTransport,
+    pushes: &[AlertPush<'_, T>],
+    timeout: Duration,
+) -> AppResult<PushReport> {
+    let deadline = Instant::now() + timeout;
     let mut report = PushReport::default();
-    for batch in push.phones.chunks(MAX_MESSAGES_PER_REQUEST) {
-        let messages = batch.iter().map(|phone| push.message_for(phone)).collect::<AppResult<Vec<_>>>()?;
+    for batch in addressed_messages(pushes)?.chunks(MAX_MESSAGES_PER_REQUEST) {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(push_failure(OUT_OF_TIME));
+        }
+        let (phones, messages): (Vec<&PushDevice>, Vec<&PushMessage<'_>>) =
+            batch.iter().map(|(phone, message)| (*phone, message)).unzip();
         let body = serde_json::to_value(&messages).map_err(push_failure)?;
-        report.add_tickets(batch, &transport.post(&body)?);
+        report.add_tickets(&phones, &transport.post(&body, remaining)?);
     }
     Ok(report)
 }
@@ -367,7 +389,7 @@ pub(crate) mod tests {
     }
 
     impl PushTransport for FakeExpo {
-        fn post(&self, messages: &Value) -> AppResult<Value> {
+        fn post(&self, messages: &Value, _: Duration) -> AppResult<Value> {
             let _ = self.bodies.lock().unwrap().send(messages.clone());
             let tickets: Vec<Value> = messages
                 .as_array()
@@ -479,10 +501,20 @@ pub(crate) mod tests {
         assert_ne!(messages[0]["data"]["n"], messages[1]["data"]["n"]);
     }
 
+    #[test]
+    fn posts_nothing_once_the_time_to_push_has_run_out() {
+        let devices = [PushDevice::try_from(&registration(TOKEN, &KEY, "h1")).unwrap()];
+        let (expo, bodies) = fake_expo(&[]);
+        let alert = json!({"chatId": "c1", "kind": "finished"});
+        let push = AlertPush { phones: &devices, alert: &alert, lifetime: Duration::from_secs(90) };
+        assert!(push_alerts(&expo, &[push], Duration::ZERO).is_err());
+        assert!(bodies.try_recv().is_err());
+    }
+
     struct CannedExpo(Value);
 
     impl PushTransport for CannedExpo {
-        fn post(&self, _: &Value) -> AppResult<Value> {
+        fn post(&self, _: &Value, _: Duration) -> AppResult<Value> {
             Ok(self.0.clone())
         }
     }
