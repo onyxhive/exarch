@@ -20,19 +20,9 @@ const connections = new Map<string, Connection>();
 const cacheKeysByClient = new WeakMap<HiveClient, string>();
 let openedConnectionCount = 0;
 
-function enterForeground(client: HiveClient): void {
-  client.enterForeground();
-  client.resume();
-}
-
-function enterBackground(client: HiveClient): void {
-  client.enterBackground();
-  client.suspend();
-}
-
 AppState.addEventListener("change", (state) => {
-  if (state === "active") connections.forEach(({ client }) => enterForeground(client));
-  if (state === "background") connections.forEach(({ client }) => enterBackground(client));
+  if (state === "active") connections.forEach(({ client }) => client.resume());
+  if (state === "background") connections.forEach(({ client }) => client.suspend());
 });
 
 function connectionKey(hive: SavedHive): string {

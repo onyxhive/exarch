@@ -327,30 +327,6 @@ test("names the chat on screen on every hello and clears it only for the screen 
   hive.client.stop();
 });
 
-test("in the background the hive hears no chat is on screen until the app comes back", () => {
-  const hive = fakeHive();
-  hive.client.start();
-  hive.greet();
-  hive.client.viewChat("c1");
-  assert.equal(hive.client.shownChatId(), "c1");
-
-  hive.client.enterBackground();
-  hive.client.enterBackground();
-  assert.equal(hive.client.shownChatId(), null);
-  assert.deepEqual(viewCalls(hive.latest()), [{ chatId: "c1" }, { chatId: null }]);
-
-  hive.latest().handlers.onClose(1006);
-  hive.client.resume();
-  hive.greet();
-  assert.deepEqual(viewCalls(hive.latest()), []);
-
-  hive.client.enterForeground();
-  hive.client.enterForeground();
-  assert.equal(hive.client.shownChatId(), "c1");
-  assert.deepEqual(viewCalls(hive.latest()), [{ chatId: "c1" }]);
-  hive.client.stop();
-});
-
 test("suspend closes the socket without retrying and resume reconnects at once", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
