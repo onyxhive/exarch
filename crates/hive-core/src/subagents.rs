@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::chats;
+use crate::chats::{self, Chat, ChatState};
 use crate::error::AppResult;
 use crate::git::validated_id;
 use crate::hive::Hive;
@@ -222,24 +222,26 @@ pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
     Ok(roster.subagents)
 }
 
-fn settle_stopped(subagents: &mut [Subagent], is_working: impl Fn(&str) -> bool) {
-    for subagent in subagents.iter_mut().filter(|subagent| subagent.status == SubagentStatus::Running) {
-        if !is_working(&subagent.tool_use_id) {
-            subagent.status = SubagentStatus::Completed;
-        }
-    }
-}
-
 impl Hive {
     pub fn list_subagents(&self, chat_id: &str) -> AppResult<Vec<Subagent>> {
         validated_id(chat_id, "chat")?;
-        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
-        let Some(transcript) = transcripts::find(&session_id) else {
+        let chat = chats::chat(&self.db().connection(), chat_id)?;
+        let Some(transcript) = transcripts::find(&chat.session_id) else {
             return Ok(Vec::new());
         };
-        let mut subagents = subagents_of(&transcript)?;
-        settle_stopped(&mut subagents, |tool_use_id| self.runtime().has_unfinished_subagent(chat_id, tool_use_id));
-        Ok(subagents)
+        Ok(self.settled_once_done(&chat, subagents_of(&transcript)?))
+    }
+
+    fn settled_once_done(&self, chat: &Chat, mut subagents: Vec<Subagent>) -> Vec<Subagent> {
+        if chat.state != ChatState::Done {
+            return subagents;
+        }
+        for subagent in subagents.iter_mut().filter(|subagent| subagent.status == SubagentStatus::Running) {
+            if !self.runtime().has_unfinished_subagent(&chat.id, &subagent.tool_use_id) {
+                subagent.status = SubagentStatus::Completed;
+            }
+        }
+        subagents
     }
 }
 
@@ -254,13 +256,26 @@ mod tests {
     }
 
     #[test]
-    fn shows_only_subagents_a_live_agent_still_works_on_as_running() {
+    fn settles_cut_off_subagents_only_in_done_chats() {
+        let folder = scratch_session().parent().unwrap().to_path_buf();
+        let hive = Hive::in_memory(&folder).unwrap();
+        let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+        let project = hive.add_project(&workspace_id, &folder).unwrap();
+        let draft = serde_json::json!({"projectId": project.id, "provider": "Claude Code", "command": "claude",
+            "model": "default", "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.create_chat(serde_json::from_value(draft).unwrap()).unwrap();
         let mut roster = Roster::default();
-        ["stopped", "working", "failed"].iter().for_each(|id| roster.start(id, "coding", ""));
+        ["cut-off", "failed"].iter().for_each(|id| roster.start(id, "coding", ""));
         roster.find("failed").unwrap().status = SubagentStatus::Failed;
-        settle_stopped(&mut roster.subagents, |tool_use_id| tool_use_id == "working");
-        let statuses: Vec<_> = roster.subagents.iter().map(|subagent| subagent.status).collect();
-        assert_eq!(statuses, [SubagentStatus::Completed, SubagentStatus::Running, SubagentStatus::Failed]);
+        let statuses_in = |state: ChatState| {
+            let chat = Chat { state, ..chat.clone() };
+            let settled = hive.settled_once_done(&chat, roster.subagents.clone());
+            settled.iter().map(|subagent| subagent.status).collect::<Vec<_>>()
+        };
+        for state in [ChatState::Review, ChatState::Failed, ChatState::Running] {
+            assert_eq!(statuses_in(state), [SubagentStatus::Running, SubagentStatus::Failed]);
+        }
+        assert_eq!(statuses_in(ChatState::Done), [SubagentStatus::Completed, SubagentStatus::Failed]);
     }
 
     #[test]
