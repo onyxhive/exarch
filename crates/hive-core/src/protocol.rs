@@ -33,7 +33,7 @@ const UNKNOWN_CONTROL_ERROR: &str = "the agent refused the request";
 pub const SUMMARY_LENGTH: usize = 400;
 const HUMAN_ORIGIN: &str = "human";
 const COMMAND_OUTPUT_TAG: &str = "<local-command-stdout>";
-const QUIET_TURN_END: AgentEvent = AgentEvent::TurnEnded { is_error: false, cost_usd: None, message: None };
+pub(crate) const QUIET_TURN_END: AgentEvent = AgentEvent::TurnEnded { is_error: false, cost_usd: None, message: None };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]

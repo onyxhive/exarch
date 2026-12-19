@@ -222,6 +222,14 @@ pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
     Ok(roster.subagents)
 }
 
+fn settle_stopped(subagents: &mut [Subagent], is_working: impl Fn(&str) -> bool) {
+    for subagent in subagents.iter_mut().filter(|subagent| subagent.status == SubagentStatus::Running) {
+        if !is_working(&subagent.tool_use_id) {
+            subagent.status = SubagentStatus::Completed;
+        }
+    }
+}
+
 impl Hive {
     pub fn list_subagents(&self, chat_id: &str) -> AppResult<Vec<Subagent>> {
         validated_id(chat_id, "chat")?;
@@ -229,7 +237,9 @@ impl Hive {
         let Some(transcript) = transcripts::find(&session_id) else {
             return Ok(Vec::new());
         };
-        subagents_of(&transcript)
+        let mut subagents = subagents_of(&transcript)?;
+        settle_stopped(&mut subagents, |tool_use_id| self.runtime().has_unfinished_subagent(chat_id, tool_use_id));
+        Ok(subagents)
     }
 }
 
@@ -241,6 +251,16 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("exarch-subagents-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&folder).unwrap();
         folder.join("session.jsonl")
+    }
+
+    #[test]
+    fn shows_only_subagents_a_live_agent_still_works_on_as_running() {
+        let mut roster = Roster::default();
+        ["stopped", "working", "failed"].iter().for_each(|id| roster.start(id, "coding", ""));
+        roster.find("failed").unwrap().status = SubagentStatus::Failed;
+        settle_stopped(&mut roster.subagents, |tool_use_id| tool_use_id == "working");
+        let statuses: Vec<_> = roster.subagents.iter().map(|subagent| subagent.status).collect();
+        assert_eq!(statuses, [SubagentStatus::Completed, SubagentStatus::Running, SubagentStatus::Failed]);
     }
 
     #[test]

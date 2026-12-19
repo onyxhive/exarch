@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::attachments::{self, Attachment};
@@ -19,7 +20,8 @@ use crate::notifier::PendingApproval;
 use crate::process::{self, Launch, SessionFlag};
 use crate::project_rules;
 use crate::protocol::{
-    self, AgentEvent, Capabilities, ControlNotice, LineEvent, PermissionRequest, RuleScope, Source, StreamParser,
+    self, AgentEvent, Capabilities, ControlNotice, LineEvent, PermissionRequest, QUIET_TURN_END, RuleScope, Source,
+    StreamParser,
 };
 use crate::transcripts;
 use crate::usage::{PlanUsage, RateLimitWindows, UsageReport};
@@ -31,6 +33,7 @@ pub const CHAT_OPTION_REJECTED: &str = "chat-option-rejected";
 pub const USAGE_UPDATED: &str = "usage-updated";
 const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
+const DONE_UNDO_WINDOW: Duration = Duration::from_secs(5);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(45);
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(10);
 const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -219,8 +222,10 @@ struct Activity {
     is_turn_active: bool,
     was_interrupted: bool,
     is_closing: bool,
+    done_at: Option<Instant>,
     has_requested_title: bool,
     unfinished_subagents: HashSet<String>,
+    background_shells: HashSet<String>,
     last_turn_outcome: ChatState,
 }
 
@@ -231,8 +236,10 @@ impl Activity {
             is_turn_active: false,
             was_interrupted: false,
             is_closing: false,
+            done_at: None,
             has_requested_title: false,
             unfinished_subagents: HashSet::new(),
+            background_shells: HashSet::new(),
             last_turn_outcome: ChatState::Review,
         }
     }
@@ -242,7 +249,15 @@ impl Activity {
     }
 
     fn is_idle_for(&self, limit: Duration) -> bool {
-        !self.is_busy() && self.last_seen.elapsed() >= limit
+        !self.is_busy() && !self.is_closing && self.last_seen.elapsed() >= limit
+    }
+
+    fn is_done_for(&self, window: Duration) -> bool {
+        self.done_at.is_some_and(|done_at| done_at.elapsed() >= window)
+    }
+
+    fn accepts_agent_states(&self) -> bool {
+        self.done_at.is_none() && !self.is_closing
     }
 
     fn settled_state(&self) -> Option<ChatState> {
@@ -278,6 +293,39 @@ impl AgentProcess {
 
     fn is_idle_for(&self, limit: Duration) -> bool {
         locked(&self.activity).is_idle_for(limit)
+    }
+
+    fn is_closing(&self) -> bool {
+        locked(&self.activity).is_closing
+    }
+
+    fn has_work_cut_short(&self) -> bool {
+        let activity = locked(&self.activity);
+        activity.is_busy() && !activity.is_closing
+    }
+
+    fn live_state(&self) -> ChatState {
+        if let Some(request) = locked(&self.permissions).values().next() {
+            let is_question = matches!(request.prompt, AgentEvent::QuestionAsked { .. });
+            return if is_question { ChatState::Question } else { ChatState::Permission };
+        }
+        locked(&self.activity).settled_state().unwrap_or(ChatState::Running)
+    }
+
+    fn take_unfinished_work(&self) -> Vec<AgentEvent> {
+        let requests = std::mem::take(&mut *locked(&self.permissions));
+        let mut activity = locked(&self.activity);
+        let subagents = std::mem::take(&mut activity.unfinished_subagents);
+        let shells = std::mem::take(&mut activity.background_shells);
+        let was_turn_active = std::mem::take(&mut activity.is_turn_active);
+        let cancelled = requests.into_keys().map(|request_id| AgentEvent::PermissionCancelled { request_id });
+        let finished = subagents.into_iter().map(|tool_use_id| AgentEvent::SubagentFinished {
+            tool_use_id,
+            is_error: false,
+            summary: String::new(),
+        });
+        let stopped = shells.into_iter().map(|tool_use_id| AgentEvent::ShellFinished { tool_use_id });
+        cancelled.chain(finished).chain(stopped).chain(was_turn_active.then_some(QUIET_TURN_END)).collect()
     }
 
     fn permission(&self, request_id: &str) -> AppResult<PermissionRequest> {
@@ -318,8 +366,8 @@ fn announce(hive: &Hive, chat_id: &str, event: AgentEvent) {
     emit_event(hive, chat_id, &LineEvent::happening_now(event));
 }
 
-fn change_state(hive: &Hive, chat_id: &str, state: ChatState) {
-    record_state(hive, chat_id, state, None);
+fn change_state(hive: &Hive, chat_id: &str, process: &AgentProcess, state: ChatState) {
+    record_agent_state(hive, chat_id, process, state, None);
 }
 
 fn ask_permission(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id: &str) {
@@ -329,17 +377,35 @@ fn ask_permission(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id
         tool: request.as_ref().map(|request| request.tool_name.as_str()),
         input: request.as_ref().map(|request| &request.input),
     };
-    record_state(hive, chat_id, ChatState::Permission, Some(&approval));
+    record_agent_state(hive, chat_id, process, ChatState::Permission, Some(&approval));
 }
 
-fn record_state(hive: &Hive, chat_id: &str, state: ChatState, approval: Option<&PendingApproval<'_>>) {
+fn record_agent_state(
+    hive: &Hive,
+    chat_id: &str,
+    process: &AgentProcess,
+    state: ChatState,
+    approval: Option<&PendingApproval<'_>>,
+) {
     let connection = hive.db().connection();
-    if chats::update_state(&connection, chat_id, state).is_err() {
+    if locked(&process.activity).accepts_agent_states() {
+        record_state(hive, &connection, chat_id, state, approval);
+    }
+}
+
+fn record_state(
+    hive: &Hive,
+    connection: &Connection,
+    chat_id: &str,
+    state: ChatState,
+    approval: Option<&PendingApproval<'_>>,
+) {
+    if chats::update_state(connection, chat_id, state).is_err() {
         return;
     }
-    if let Ok(chat) = chats::chat(&connection, chat_id) {
+    if let Ok(chat) = chats::chat(connection, chat_id) {
         hive.emit(CHAT_UPDATED, &chat);
-        hive.notifier().notify(&connection, &chat, approval);
+        hive.notifier().notify(connection, &chat, approval);
     }
 }
 
@@ -444,6 +510,14 @@ fn state_after_event(activity: &mut Activity, event: &AgentEvent) -> Option<Chat
         AgentEvent::SubagentFinished { tool_use_id, .. } => {
             activity.unfinished_subagents.remove(tool_use_id).then(|| activity.settled_state()).flatten()
         }
+        AgentEvent::ShellBackgrounded { tool_use_id } => {
+            activity.background_shells.insert(tool_use_id.clone());
+            None
+        }
+        AgentEvent::ShellFinished { tool_use_id } => {
+            activity.background_shells.remove(tool_use_id);
+            None
+        }
         output if is_main_agent_output(output) && !activity.is_turn_active => {
             activity.is_turn_active = true;
             Some(ChatState::Running)
@@ -455,7 +529,7 @@ fn state_after_event(activity: &mut Activity, event: &AgentEvent) -> Option<Chat
 fn apply_activity(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &AgentEvent) {
     let state = state_after_event(&mut locked(&process.activity), event);
     if let Some(state) = state {
-        change_state(hive, chat_id, state);
+        change_state(hive, chat_id, process, state);
     }
 }
 
@@ -463,11 +537,11 @@ fn apply_event(hive: &Hive, chat_id: &str, process: &AgentProcess, event: &Agent
     match event {
         AgentEvent::Session { session_id } => remember_session(hive, chat_id, session_id),
         AgentEvent::PermissionRequested { request_id, .. } => ask_permission(hive, chat_id, process, request_id),
-        AgentEvent::QuestionAsked { .. } => change_state(hive, chat_id, ChatState::Question),
+        AgentEvent::QuestionAsked { .. } => change_state(hive, chat_id, process, ChatState::Question),
         AgentEvent::TitleChanged { title } => rename_chat(hive, chat_id, title),
         AgentEvent::PermissionCancelled { request_id } => {
             locked(&process.permissions).remove(request_id);
-            change_state(hive, chat_id, ChatState::Running);
+            change_state(hive, chat_id, process, ChatState::Running);
         }
         AgentEvent::TurnEnded { .. } => {
             sync_branch_of(hive, chat_id);
@@ -521,6 +595,9 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
         let mut parser = StreamParser::new(Source::Live);
         read_lines(stdout, |line| {
             process.touch();
+            if process.is_closing() {
+                return;
+            }
             let events = parser.parse_line_events(line);
             for request in parser.take_permission_requests() {
                 locked(&process.permissions).insert(request.request_id.clone(), request);
@@ -535,11 +612,10 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
         });
         wait_for_exit(&process);
         hive.runtime().forget(&chat_id, &process);
-        let activity = locked(&process.activity);
-        if activity.is_busy() && !activity.is_closing {
+        if process.has_work_cut_short() {
             let exited = AgentEvent::ProcessExited { message: exit_message(&process) };
             announce(&hive, &chat_id, exited);
-            change_state(&hive, &chat_id, ChatState::Failed);
+            change_state(&hive, &chat_id, &process, ChatState::Failed);
         }
     });
 }
@@ -666,7 +742,44 @@ fn worktree_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::
 
 impl AgentRuntime {
     fn process(&self, chat_id: &str) -> Option<Arc<AgentProcess>> {
-        locked(&self.processes).get(chat_id).cloned()
+        locked(&self.processes).get(chat_id).filter(|process| !process.is_closing()).cloned()
+    }
+
+    fn process_to_continue(&self, chat_id: &str) -> Option<Arc<AgentProcess>> {
+        let process = self.process(chat_id)?;
+        {
+            let mut activity = locked(&process.activity);
+            if activity.is_closing {
+                return None;
+            }
+            activity.done_at = None;
+        }
+        Some(process)
+    }
+
+    fn process_awaiting(&self, chat_id: &str, request_id: &str) -> AppResult<Arc<AgentProcess>> {
+        self.running_process(chat_id)?.permission(request_id)?;
+        self.process_to_continue(chat_id).ok_or(AppError::NotFound("running agent"))
+    }
+
+    pub(crate) fn reopened_state(&self, chat_id: &str, requested: ChatState) -> ChatState {
+        let process = self.process_to_continue(chat_id);
+        if !requested.is_turn_active() {
+            return requested;
+        }
+        process.map_or(ChatState::Review, |process| process.live_state())
+    }
+
+    pub(crate) fn has_unfinished_subagent(&self, chat_id: &str, tool_use_id: &str) -> bool {
+        self.process(chat_id)
+            .is_some_and(|process| locked(&process.activity).unfinished_subagents.contains(tool_use_id))
+    }
+
+    fn wait_for_closing(&self, chat_id: &str) {
+        let closing = locked(&self.processes).get(chat_id).cloned();
+        if let Some(process) = closing {
+            wait_for_exit(&process);
+        }
     }
 
     fn running_process(&self, chat_id: &str) -> AppResult<Arc<AgentProcess>> {
@@ -685,9 +798,10 @@ impl AgentRuntime {
     }
 
     fn process_for(&self, hive: &Hive, chat: &Chat, cwd: &Path) -> AppResult<Arc<AgentProcess>> {
-        if let Some(existing) = self.process(&chat.id) {
+        if let Some(existing) = self.process_to_continue(&chat.id) {
             return Ok(existing);
         }
+        self.wait_for_closing(&chat.id);
         let launch = Launch {
             command: chat.command,
             model: &chat.model,
@@ -762,8 +876,19 @@ fn validated_message(text: &str, attachments: &[Attachment]) -> AppResult<()> {
     attachments::validated(attachments)
 }
 
-fn resume_running(hive: &Hive, chat_id: &str) {
-    change_state(hive, chat_id, ChatState::Running);
+fn resume_running(hive: &Hive, chat_id: &str, process: &AgentProcess) {
+    let connection = hive.db().connection();
+    locked(&process.activity).done_at = None;
+    record_state(hive, &connection, chat_id, ChatState::Running, None);
+}
+
+fn begin_closing_once_done(process: &AgentProcess, window: Duration) -> bool {
+    let mut activity = locked(&process.activity);
+    if activity.is_closing || !activity.is_done_for(window) {
+        return false;
+    }
+    activity.is_closing = true;
+    true
 }
 
 fn is_turn_running(runtime: &AgentRuntime, chat: &Chat) -> bool {
@@ -819,6 +944,28 @@ impl Hive {
         });
     }
 
+    pub(crate) fn close_after_undo_window(&self, chat_id: &str) {
+        let Some(process) = self.runtime().process(chat_id) else { return };
+        locked(&process.activity).done_at = Some(Instant::now());
+        let (hive, chat_id) = (self.clone(), chat_id.to_string());
+        thread::spawn(move || {
+            thread::sleep(DONE_UNDO_WINDOW);
+            hive.close_done_process(&chat_id);
+        });
+    }
+
+    fn close_done_process(&self, chat_id: &str) {
+        let Some(process) = self.runtime().process(chat_id) else { return };
+        if !begin_closing_once_done(&process, DONE_UNDO_WINDOW) {
+            return;
+        }
+        for event in process.take_unfinished_work() {
+            announce(self, chat_id, event);
+        }
+        close_processes(vec![process.clone()]);
+        self.runtime().forget(chat_id, &process);
+    }
+
     pub fn send_message(&self, chat_id: &str, text: &str, attachments: Option<Vec<Attachment>>) -> AppResult<()> {
         let attachments = attachments.unwrap_or_default();
         validated_message(text, &attachments)?;
@@ -846,7 +993,7 @@ impl Hive {
             let description: String = text.chars().take(MAX_TITLE_DESCRIPTION_LENGTH).collect();
             process.write_line(&protocol::title_request(&new_id(), &description))?;
         }
-        resume_running(self, chat_id);
+        resume_running(self, chat_id, &process);
         Ok(())
     }
 
@@ -858,6 +1005,9 @@ impl Hive {
             LiveChange::Respawn => {
                 runtime.forget(&updated.id, &process);
                 close_processes(vec![process]);
+                if updated.state == ChatState::Done {
+                    return Ok(());
+                }
                 let cwd = chats::chat_root(&self.db().connection(), updated)?;
                 runtime.process_for(self, updated, &cwd)?;
                 Ok(())
@@ -893,6 +1043,7 @@ impl Hive {
         if scope == Some(RuleScope::LocalSettings) {
             save_project_rules(self.db(), chat_id, &process.permission(&answer.request_id)?)?;
         }
+        let process = self.runtime().process_awaiting(chat_id, &answer.request_id)?;
         let request = process.take_permission(&answer.request_id)?;
         let reply = match (answer.decision, scope) {
             (PermissionDecision::Always, Some(scope)) => protocol::allow_with_rules(&request, scope),
@@ -902,17 +1053,17 @@ impl Hive {
         process.write_line(&reply)?;
         let request_id = answer.request_id.clone();
         announce(self, chat_id, AgentEvent::PermissionDecided { request_id, decision: answer.decision });
-        resume_running(self, chat_id);
+        resume_running(self, chat_id, &process);
         Ok(())
     }
 
     pub fn answer_question(&self, chat_id: &str, request_id: &str, answers: &HashMap<String, String>) -> AppResult<()> {
-        let process = self.runtime().running_process(chat_id)?;
+        let process = self.runtime().process_awaiting(chat_id, request_id)?;
         let request = process.take_permission(request_id)?;
         process.write_line(&protocol::answer_questions(&request, answers))?;
         let answered = AgentEvent::QuestionAnswered { request_id: request_id.to_string(), answers: answers.clone() };
         announce(self, chat_id, answered);
-        resume_running(self, chat_id);
+        resume_running(self, chat_id, &process);
         Ok(())
     }
 
@@ -955,6 +1106,8 @@ impl Hive {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::process::CommandExt;
+
     use super::*;
 
     fn chat_with(command: AgentCommand, model: &str, effort: &str) -> Chat {
@@ -1218,13 +1371,20 @@ mod tests {
     }
 
     fn stand_in_agent(hive: &Hive, chat_id: &str) -> (Arc<AgentProcess>, BufReader<ChildStdout>) {
-        let mut child = std::process::Command::new("cat")
+        let (process, stdout) = scripted_agent(hive, chat_id, "exec cat");
+        (process, BufReader::new(stdout))
+    }
+
+    fn scripted_agent(hive: &Hive, chat_id: &str, script: &str) -> (Arc<AgentProcess>, ChildStdout) {
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", script])
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
+            .process_group(0)
             .spawn()
             .unwrap();
         let stdin = child.stdin.take().unwrap();
-        let written = BufReader::new(child.stdout.take().unwrap());
+        let stdout = child.stdout.take().unwrap();
         let process = Arc::new(AgentProcess {
             child: Mutex::new(child),
             stdin: Mutex::new(stdin),
@@ -1234,7 +1394,7 @@ mod tests {
             stderr_tail: Arc::default(),
         });
         locked(&hive.runtime().processes).insert(chat_id.to_string(), process.clone());
-        (process, written)
+        (process, stdout)
     }
 
     fn stop_stand_in(process: &AgentProcess) {
@@ -1329,6 +1489,192 @@ mod tests {
         assert!(matches!(&asked[0].event, AgentEvent::PermissionRequested { request_id, .. } if request_id == "b1"));
         assert_eq!(waiting.events, asked);
         assert!(settled.events.is_empty(), "{:?}", settled.events);
+    }
+
+    const FAILS_WHEN_TERMINATED: &str = r#"trap 'echo "{\"type\":\"result\",\"subtype\":\"error\",\"is_error\":true,\"result\":\"killed\"}"; exit 1' TERM
+        echo "{\"type\":\"ready\"}"; while :; do sleep 0.05; done"#;
+    const SLOW_TO_STOP: &str = r#"trap 'sleep 0.4; exit 0' TERM; echo ready; while :; do sleep 0.05; done"#;
+
+    fn set_state(hive: &Hive, chat_id: &str, state: &str) -> serde_json::Value {
+        let changed = hive.dispatch("set_chat_state", &serde_json::json!({"chatId": chat_id, "state": state})).unwrap();
+        changed["state"].clone()
+    }
+
+    fn state_of(hive: &Hive, chat_id: &str) -> ChatState {
+        chats::chat(&hive.db().connection(), chat_id).unwrap().state
+    }
+
+    fn pass_undo_window(process: &AgentProcess) {
+        let mut activity = locked(&process.activity);
+        activity.done_at = activity.done_at.map(|done_at| done_at - DONE_UNDO_WINDOW);
+    }
+
+    fn has_stopped(process: &AgentProcess) -> bool {
+        !matches!(locked(&process.child).try_wait(), Ok(None))
+    }
+
+    fn wait_until(is_met: impl Fn() -> bool) {
+        let deadline = Instant::now() + DONE_UNDO_WINDOW * 3;
+        while !is_met() {
+            assert!(Instant::now() < deadline, "the awaited change never happened");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn failed_turn() -> AgentEvent {
+        AgentEvent::TurnEnded { is_error: true, cost_usd: None, message: Some("boom".into()) }
+    }
+
+    #[test]
+    fn closes_only_the_done_chats_agent_once_the_undo_window_has_passed() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        let (other, _other_written) = stand_in_agent(&hive, "other");
+        let seen = recorded_chat_events(&hive);
+        let marked_at = Instant::now();
+        assert_eq!(set_state(&hive, &chat_id, "done"), "done");
+        wait_until(|| has_stopped(&process));
+        assert!(marked_at.elapsed() >= DONE_UNDO_WINDOW);
+        wait_until(|| !locked(&hive.runtime().processes).contains_key(&chat_id));
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Done);
+        assert!(locked(&seen).is_empty());
+        assert!(!has_stopped(&other));
+        stop_stand_in(&other);
+    }
+
+    #[test]
+    fn keeps_a_reopened_chat_open_and_counts_from_the_last_done() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        set_state(&hive, &chat_id, "done");
+        pass_undo_window(&process);
+        set_state(&hive, &chat_id, "review");
+        hive.close_done_process(&chat_id);
+        assert!(!has_stopped(&process));
+        set_state(&hive, &chat_id, "done");
+        hive.close_done_process(&chat_id);
+        assert!(!has_stopped(&process));
+        pass_undo_window(&process);
+        hive.close_done_process(&chat_id);
+        assert!(has_stopped(&process));
+    }
+
+    #[test]
+    fn closes_a_busy_agent_without_a_failure_or_anything_left_running() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, stdout) = scripted_agent(&hive, &chat_id, FAILS_WHEN_TERMINATED);
+        pump_stdout(hive.clone(), chat_id.clone(), process.clone(), stdout);
+        let spawned_at = locked(&process.activity).last_seen;
+        wait_until(|| locked(&process.activity).last_seen > spawned_at);
+        resume_running(&hive, &chat_id, &process);
+        {
+            let mut activity = locked(&process.activity);
+            activity.is_turn_active = true;
+            activity.unfinished_subagents.insert("agent".into());
+            activity.background_shells.insert("shell".into());
+        }
+        let request = pending_request("r1", "Bash", serde_json::json!({}));
+        locked(&process.permissions).insert("r1".into(), request);
+        set_state(&hive, &chat_id, "done");
+        let alerts = hive.notifier().latest_alert_change(&chat_id);
+        let seen = recorded_chat_events(&hive);
+        ask_permission(&hive, &chat_id, &process, "r1");
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Done);
+        pass_undo_window(&process);
+        hive.close_done_process(&chat_id);
+        wait_until(|| Arc::strong_count(&process) == 1);
+        let expected = vec![
+            serde_json::json!({"kind": "permissionCancelled", "requestId": "r1"}),
+            serde_json::json!({"kind": "subagentFinished", "toolUseId": "agent", "isError": false, "summary": ""}),
+            serde_json::json!({"kind": "shellFinished", "toolUseId": "shell"}),
+            serde_json::json!({"kind": "turnEnded", "isError": false, "costUsd": null, "message": null}),
+        ];
+        assert_eq!(*locked(&seen), expected);
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Done);
+        assert_eq!(hive.notifier().latest_alert_change(&chat_id), alerts);
+        assert_eq!(hive.runtime().busy_agent_count(), 0);
+        assert!(hive.runtime().pending_prompts(&chat_id).is_empty());
+    }
+
+    #[test]
+    fn a_message_within_the_undo_window_keeps_the_agent_and_is_delivered() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, mut written) = stand_in_agent(&hive, &chat_id);
+        set_state(&hive, &chat_id, "done");
+        pass_undo_window(&process);
+        hive.send_message(&chat_id, "one more thing", None).unwrap();
+        hive.close_done_process(&chat_id);
+        let mut first_line = String::new();
+        written.read_line(&mut first_line).unwrap();
+        assert!(first_line.contains("one more thing") && !has_stopped(&process));
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Running);
+        apply_event(&hive, &chat_id, &process, &QUIET_TURN_END);
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Review);
+        stop_stand_in(&process);
+    }
+
+    #[test]
+    fn a_message_during_the_close_waits_for_the_old_agent_and_never_reaches_it() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, stdout) = scripted_agent(&hive, &chat_id, SLOW_TO_STOP);
+        BufReader::new(stdout).read_line(&mut String::new()).unwrap();
+        set_state(&hive, &chat_id, "done");
+        pass_undo_window(&process);
+        let closing = thread::spawn({
+            let (hive, chat_id) = (hive.clone(), chat_id.clone());
+            move || hive.close_done_process(&chat_id)
+        });
+        wait_until(|| process.is_closing());
+        assert!(hive.runtime().process_to_continue(&chat_id).is_none());
+        hive.runtime().wait_for_closing(&chat_id);
+        assert!(has_stopped(&process));
+        closing.join().unwrap();
+        let (resumed, _written) = stand_in_agent(&hive, &chat_id);
+        hive.send_message(&chat_id, "still there?", None).unwrap();
+        apply_event(&hive, &chat_id, &process, &failed_turn());
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Running);
+        assert!(!has_stopped(&resumed));
+        stop_stand_in(&resumed);
+    }
+
+    #[test]
+    fn an_undo_shows_what_the_agent_is_really_doing() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        locked(&process.activity).is_turn_active = true;
+        set_state(&hive, &chat_id, "done");
+        assert_eq!(set_state(&hive, &chat_id, "running"), "running");
+        let request = pending_request("r1", "AskUserQuestion", serde_json::json!({}));
+        locked(&process.permissions).insert("r1".into(), request);
+        set_state(&hive, &chat_id, "done");
+        assert_eq!(set_state(&hive, &chat_id, "running"), "question");
+        set_state(&hive, &chat_id, "done");
+        pass_undo_window(&process);
+        hive.close_done_process(&chat_id);
+        assert_eq!(set_state(&hive, &chat_id, "running"), "review");
+    }
+
+    #[test]
+    fn answering_a_waiting_request_in_the_undo_window_keeps_the_agent() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        locked(&process.permissions).insert("r1".into(), pending_request("r1", "Bash", serde_json::json!({})));
+        set_state(&hive, &chat_id, "done");
+        pass_undo_window(&process);
+        let approval =
+            PermissionAnswer { request_id: "r1".into(), decision: PermissionDecision::Once, suggestion: None };
+        hive.answer_permission(&chat_id, &approval).unwrap();
+        hive.close_done_process(&chat_id);
+        assert!(!has_stopped(&process));
+        assert_eq!(state_of(&hive, &chat_id), ChatState::Running);
+        stop_stand_in(&process);
     }
 }
 
@@ -1450,6 +1796,39 @@ mod live_tests {
             run_turn(&resumed, "Which single word did you reply with before? Answer with just it.", |_| unreachable!());
         assert!(streamed_text(&events).to_lowercase().contains("ok"), "{events:?}");
         close_processes(vec![resumed.process]);
+    }
+
+    #[test]
+    #[ignore = "spawns real claude processes"]
+    fn live_message_during_a_done_close_resumes_the_chat() {
+        let folder = scratch_dir();
+        let hive = Hive::in_memory(&folder).unwrap();
+        let workspace_id = hive.list_workspaces().unwrap()[0].id.clone();
+        let project = hive.add_project(&workspace_id, &folder).unwrap();
+        let draft = serde_json::json!({"projectId": project.id, "provider": "Claude Code", "command": "claude",
+            "model": MODEL, "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &serde_json::json!({"draft": draft})).unwrap();
+        let chat_id = chat["id"].as_str().unwrap();
+        let state = || chats::chat(&hive.db().connection(), chat_id).unwrap().state;
+        let wait_for_review = || {
+            let deadline = Instant::now() + TURN_TIMEOUT;
+            while state() != ChatState::Review {
+                assert!(Instant::now() < deadline, "the turn never settled");
+                thread::sleep(EXIT_POLL_INTERVAL);
+            }
+        };
+        hive.send_message(chat_id, "Reply with the word ok and nothing else.", None).unwrap();
+        let first = hive.runtime().process(chat_id).unwrap();
+        wait_for_review();
+        hive.set_chat_state(chat_id, ChatState::Done).unwrap();
+        while !first.is_closing() {
+            thread::sleep(Duration::from_millis(1));
+        }
+        hive.send_message(chat_id, "Reply with that word again.", None).unwrap();
+        assert!(!matches!(locked(&first.child).try_wait(), Ok(None)));
+        assert!(!Arc::ptr_eq(&first, &hive.runtime().process(chat_id).unwrap()));
+        wait_for_review();
+        hive.shutdown();
     }
 
     #[test]

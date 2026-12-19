@@ -539,13 +539,19 @@ impl Hive {
         worktrees::remove(&project_root, &self.worktrees_root(), Path::new(&worktree))?;
         let connection = self.db().connection();
         update_state(&connection, chat_id, ChatState::Done)?;
+        self.close_after_undo_window(chat_id);
         self.notifier().drop_held_alert(chat_id);
         self::chat(&connection, chat_id)
     }
 
     pub fn set_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
         let connection = self.db().connection();
-        update_state(&connection, chat_id, state)?;
+        if state == ChatState::Done {
+            update_state(&connection, chat_id, state)?;
+            self.close_after_undo_window(chat_id);
+        } else {
+            update_state(&connection, chat_id, self.runtime().reopened_state(chat_id, state))?;
+        }
         self.notifier().drop_held_alert(chat_id);
         let updated = chat(&connection, chat_id)?;
         self.emit(CHAT_UPDATED, &updated);
