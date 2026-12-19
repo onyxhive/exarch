@@ -33,7 +33,7 @@ pub const CHAT_OPTION_REJECTED: &str = "chat-option-rejected";
 pub const USAGE_UPDATED: &str = "usage-updated";
 const IDLE_LIMIT: Duration = Duration::from_secs(10 * 60);
 const REAP_INTERVAL: Duration = Duration::from_secs(30);
-const DONE_UNDO_WINDOW: Duration = Duration::from_secs(5);
+const DONE_UNDO_WINDOW: Duration = Duration::from_secs(8);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(45);
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(10);
 const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
@@ -1666,6 +1666,7 @@ mod tests {
         stop_stand_in(&resumed);
     }
 
+    const PHONE_UNDO_VISIBLE: Duration = Duration::from_secs(6);
     const STAND_IN_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/fixtures/stand_in_agent.sh");
 
     struct LaunchedChat {
@@ -1805,6 +1806,22 @@ mod tests {
         pass_undo_window(&relaunched);
         chat.hive.close_done_process(&chat.chat_id);
         assert!(has_stopped(&relaunched) && chat.agent().is_none());
+    }
+
+    #[test]
+    fn keeps_the_agent_for_as_long_as_the_phone_offers_undo() {
+        let (hive, folder) = scratch_hive();
+        let chat_id = created_chat_id(&hive, &folder);
+        let (process, _written) = stand_in_agent(&hive, &chat_id);
+        set_state(&hive, &chat_id, "done");
+        {
+            let mut activity = locked(&process.activity);
+            activity.done_at = activity.done_at.map(|done_at| done_at - PHONE_UNDO_VISIBLE);
+        }
+        hive.close_done_process(&chat_id);
+        let has_closed = has_stopped(&process);
+        stop_stand_in(&process);
+        assert!(!has_closed);
     }
 
     #[test]
