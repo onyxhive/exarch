@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -28,6 +29,9 @@ const FALLBACK_SHELL: &str = "/bin/zsh";
 #[cfg(not(target_os = "macos"))]
 const FALLBACK_SHELL: &str = "/bin/sh";
 pub const DEFAULT_MODEL: &str = "default";
+#[cfg(test)]
+pub const STAND_IN_AGENT: &str = "stand-in-agent";
+const ZOMBIE_STATUS: char = 'Z';
 const GRACE_PERIOD: Duration = Duration::from_secs(3);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const STREAM_FLAGS: &[&str] = &[
@@ -116,8 +120,19 @@ pub fn login_shell() -> String {
     std::env::var("SHELL").ok().filter(|shell| shell.starts_with('/')).unwrap_or_else(|| FALLBACK_SHELL.to_string())
 }
 
+#[cfg(not(test))]
+fn agent_shell(_: &Path) -> String {
+    login_shell()
+}
+
+#[cfg(test)]
+fn agent_shell(cwd: &Path) -> String {
+    let stand_in = cwd.join(STAND_IN_AGENT);
+    if stand_in.exists() { stand_in.to_string_lossy().into_owned() } else { login_shell() }
+}
+
 pub fn spawn(launch: &Launch<'_>) -> std::io::Result<Child> {
-    let mut command = Command::new(login_shell());
+    let mut command = Command::new(agent_shell(launch.cwd));
     command
         .args(["-l", "-i", "-c", &command_line(launch)])
         .current_dir(launch.cwd)
@@ -131,9 +146,10 @@ pub fn spawn(launch: &Launch<'_>) -> std::io::Result<Child> {
     command.spawn()
 }
 
-fn signal_group(process_group: u32, signal: &str) {
+fn signal_groups(process_groups: &HashSet<u32>, signal: &str) {
     let _ = Command::new("/bin/kill")
-        .args([signal, "--", &format!("-{process_group}")])
+        .args([signal, "--"])
+        .args(process_groups.iter().map(|process_group| format!("-{process_group}")))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status();
@@ -143,25 +159,93 @@ fn has_exited(child: &mut Child) -> bool {
     !matches!(child.try_wait(), Ok(None))
 }
 
-pub fn terminate_all(children: &mut [&mut Child]) {
-    for child in children.iter() {
-        signal_group(child.id(), "-TERM");
+fn is_living_member(listed: &str, process_groups: &HashSet<u32>) -> bool {
+    let mut columns = listed.split_whitespace();
+    let is_member = columns.next().and_then(|id| id.parse().ok()).is_some_and(|id| process_groups.contains(&id));
+    is_member && !columns.next().is_some_and(|status| status.starts_with(ZOMBIE_STATUS))
+}
+
+fn has_living_member(process_groups: &HashSet<u32>) -> bool {
+    let listing = Command::new("/bin/ps").args(["-A", "-o", "pgid=", "-o", "stat="]).stderr(Stdio::null()).output();
+    match listing {
+        Ok(listing) if listing.status.success() => {
+            String::from_utf8_lossy(&listing.stdout).lines().any(|line| is_living_member(line, process_groups))
+        }
+        _ => true,
     }
+}
+
+pub fn terminate_all(children: &mut [&mut Child]) {
+    let mut unreaped: Vec<&mut Child> = children
+        .iter_mut()
+        .map(|child| &mut **child)
+        .filter_map(|child| (!has_exited(child)).then_some(child))
+        .collect();
+    if unreaped.is_empty() {
+        return;
+    }
+    let process_groups: HashSet<u32> = unreaped.iter().map(|child| child.id()).collect();
+    signal_groups(&process_groups, "-TERM");
     let deadline = Instant::now() + GRACE_PERIOD;
-    while Instant::now() < deadline && !children.iter_mut().all(|child| has_exited(child)) {
+    while Instant::now() < deadline && has_living_member(&process_groups) {
         thread::sleep(EXIT_POLL_INTERVAL);
     }
-    for child in children.iter_mut() {
-        if !has_exited(child) {
-            signal_group(child.id(), "-KILL");
-            let _ = child.wait();
-        }
+    signal_groups(&process_groups, "-KILL");
+    for child in &mut unreaped {
+        let _ = child.wait();
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader};
+
     use super::*;
+
+    fn stopped_group(script: &str) -> (HashSet<u32>, Duration, std::path::PathBuf) {
+        let folder = std::env::temp_dir().join(format!("exarch-process-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", script])
+            .current_dir(&folder)
+            .stdout(Stdio::piped())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        BufReader::new(child.stdout.as_mut().unwrap()).read_line(&mut String::new()).unwrap();
+        let process_groups = HashSet::from([child.id()]);
+        let started = Instant::now();
+        terminate_all(&mut [&mut child]);
+        (process_groups, started.elapsed(), folder)
+    }
+
+    #[test]
+    fn kills_a_child_that_ignores_the_stop_after_its_main_process_has_exited() {
+        let (process_groups, took, _) = stopped_group(
+            r#"sh -c 'trap "" TERM; echo ready; while :; do sleep 0.1; done' & trap 'exit 0' TERM; wait"#,
+        );
+        let has_survivor = has_living_member(&process_groups);
+        signal_groups(&process_groups, "-KILL");
+        assert!(!has_survivor);
+        assert!(took >= GRACE_PERIOD);
+    }
+
+    #[test]
+    fn lets_a_child_finish_its_cleanup_after_its_main_process_has_exited() {
+        let (_, took, folder) = stopped_group(
+            r#"sh -c 'trap "sleep 0.3; echo saved > cleanup; exit 0" TERM; echo ready; while :; do sleep 0.05; done' &
+            trap 'exit 0' TERM; wait"#,
+        );
+        assert_eq!(std::fs::read_to_string(folder.join("cleanup")).unwrap().trim(), "saved");
+        assert!(took < GRACE_PERIOD);
+    }
+
+    #[test]
+    fn stops_waiting_as_soon_as_the_whole_group_is_gone() {
+        let (process_groups, took, _) = stopped_group("echo ready; exec sleep 30");
+        assert!(!has_living_member(&process_groups));
+        assert!(took < GRACE_PERIOD / 2, "{took:?}");
+    }
 
     #[test]
     fn quotes_only_what_the_shell_would_split() {
