@@ -354,6 +354,7 @@ impl AgentProcess {
 #[derive(Default)]
 pub struct AgentRuntime {
     processes: Mutex<HashMap<String, Arc<AgentProcess>>>,
+    launch_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     capabilities: Mutex<HashMap<(AgentCommand, String, String), Capabilities>>,
     usage: Mutex<HashMap<AgentCommand, UsageReport>>,
 }
@@ -797,11 +798,17 @@ impl AgentRuntime {
         }
     }
 
-    fn process_for(&self, hive: &Hive, chat: &Chat, cwd: &Path) -> AppResult<Arc<AgentProcess>> {
-        if let Some(existing) = self.process_to_continue(&chat.id) {
+    fn launch_lock(&self, chat_id: &str) -> Arc<Mutex<()>> {
+        locked(&self.launch_locks).entry(chat_id.to_string()).or_default().clone()
+    }
+
+    fn process_for(&self, hive: &Hive, chat_id: &str) -> AppResult<Arc<AgentProcess>> {
+        if let Some(existing) = self.process_to_continue(chat_id) {
             return Ok(existing);
         }
-        self.wait_for_closing(&chat.id);
+        self.wait_for_closing(chat_id);
+        let (chat, cwd) = chat_and_cwd(hive.db(), chat_id)?;
+        let cwd = Path::new(&cwd);
         let launch = Launch {
             command: chat.command,
             model: &chat.model,
@@ -810,8 +817,8 @@ impl AgentRuntime {
             is_fast_mode: chat.is_fast_mode,
             is_ultracode: chat.is_ultracode,
             agent: &chat.agent,
-            project_permissions: worktree_permissions(hive.db(), chat, cwd),
-            session: session_flag(chat),
+            project_permissions: worktree_permissions(hive.db(), &chat, cwd),
+            session: session_flag(&chat),
             cwd,
         };
         let (process, stdout) = spawn_process(&launch)?;
@@ -966,22 +973,28 @@ impl Hive {
         self.runtime().forget(chat_id, &process);
     }
 
+    fn process_for_message(&self, chat_id: &str) -> AppResult<Arc<AgentProcess>> {
+        let launch_lock = self.runtime().launch_lock(chat_id);
+        let _launching = locked(&launch_lock);
+        let process = self.runtime().process_for(self, chat_id)?;
+        chats::stamp_user_message(&self.db().connection(), chat_id)?;
+        let mut activity = locked(&process.activity);
+        activity.is_turn_active = true;
+        activity.last_seen = Instant::now();
+        drop(activity);
+        Ok(process)
+    }
+
     pub fn send_message(&self, chat_id: &str, text: &str, attachments: Option<Vec<Attachment>>) -> AppResult<()> {
         let attachments = attachments.unwrap_or_default();
         validated_message(text, &attachments)?;
         let has_text = !text.trim().is_empty();
-        let (chat, cwd) = chat_and_cwd(self.db(), chat_id)?;
+        let (chat, _) = chat_and_cwd(self.db(), chat_id)?;
         if chat.provider == Provider::Codex {
             return Err(AppError::Agent(CODEX_UNSUPPORTED.into()));
         }
-        let process = self.runtime().process_for(self, &chat, Path::new(&cwd))?;
-        chats::stamp_user_message(&self.db().connection(), chat_id)?;
-        let is_first_message = {
-            let mut activity = locked(&process.activity);
-            activity.is_turn_active = true;
-            activity.last_seen = Instant::now();
-            has_text && !std::mem::replace(&mut activity.has_requested_title, true)
-        };
+        let process = self.process_for_message(chat_id)?;
+        let is_first_message = has_text && !std::mem::replace(&mut locked(&process.activity).has_requested_title, true);
         let message_id = new_id();
         process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
         let sent = LineEvent {
@@ -997,20 +1010,30 @@ impl Hive {
         Ok(())
     }
 
+    fn relaunch(&self, chat_id: &str) -> AppResult<()> {
+        if chats::chat(&self.db().connection(), chat_id)?.state == ChatState::Done {
+            return Ok(());
+        }
+        self.runtime().process_for(self, chat_id)?;
+        let connection = self.db().connection();
+        if chats::chat(&connection, chat_id)?.state == ChatState::Done {
+            self.close_after_undo_window(chat_id);
+        }
+        Ok(())
+    }
+
     fn apply_live_change(&self, before: &Chat, updated: &Chat) -> AppResult<()> {
         let runtime = self.runtime();
+        let launch_lock = runtime.launch_lock(&updated.id);
+        let _launching = locked(&launch_lock);
         let Some(process) = runtime.process(&updated.id) else { return Ok(()) };
         match live_change(before, &chat_options(updated)) {
             LiveChange::Switch(switches) => switches.iter().try_for_each(|switch| process.send_switch(switch, before)),
+            LiveChange::Respawn if locked(&process.activity).is_turn_active => Ok(()),
             LiveChange::Respawn => {
                 runtime.forget(&updated.id, &process);
                 close_processes(vec![process]);
-                if updated.state == ChatState::Done {
-                    return Ok(());
-                }
-                let cwd = chats::chat_root(&self.db().connection(), updated)?;
-                runtime.process_for(self, updated, &cwd)?;
-                Ok(())
+                self.relaunch(&updated.id)
             }
         }
     }
@@ -1024,6 +1047,7 @@ impl Hive {
         chats::update_options(&self.db().connection(), chat_id, options)?;
         let updated = chats::chat(&self.db().connection(), chat_id)?;
         self.apply_live_change(&before, &updated)?;
+        let updated = chats::chat(&self.db().connection(), chat_id)?;
         self.emit(CHAT_UPDATED, &updated);
         Ok(updated)
     }
@@ -1640,6 +1664,147 @@ mod tests {
         assert_eq!(state_of(&hive, &chat_id), ChatState::Running);
         assert!(!has_stopped(&resumed));
         stop_stand_in(&resumed);
+    }
+
+    const STAND_IN_SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/fixtures/stand_in_agent.sh");
+
+    struct LaunchedChat {
+        hive: Hive,
+        folder: std::path::PathBuf,
+        chat_id: String,
+        process: Arc<AgentProcess>,
+    }
+
+    impl LaunchedChat {
+        fn idle() -> LaunchedChat {
+            let (hive, folder) = scratch_hive();
+            let chat_id = created_chat_id(&hive, &folder);
+            std::os::unix::fs::symlink(STAND_IN_SCRIPT, folder.join(process::STAND_IN_AGENT)).unwrap();
+            hive.send_message(&chat_id, "first", None).unwrap();
+            let process = hive.runtime().process(&chat_id).unwrap();
+            let chat = LaunchedChat { hive, folder, chat_id, process };
+            wait_until(|| chat.recorded("received").contains("first"));
+            apply_event(&chat.hive, &chat.chat_id, &chat.process, &QUIET_TURN_END);
+            chat
+        }
+
+        fn recorded(&self, file: &str) -> String {
+            std::fs::read_to_string(self.folder.join(file)).unwrap_or_default()
+        }
+
+        fn start_closing(&self) -> thread::JoinHandle<()> {
+            set_state(&self.hive, &self.chat_id, "done");
+            pass_undo_window(&self.process);
+            let (hive, chat_id) = (self.hive.clone(), self.chat_id.clone());
+            let closing = thread::spawn(move || hive.close_done_process(&chat_id));
+            wait_until(|| self.process.is_closing());
+            closing
+        }
+
+        fn living_agents(&self) -> usize {
+            let is_living = |pid: &&str| {
+                let mut probe = std::process::Command::new("/bin/kill");
+                probe.args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
+            };
+            self.recorded("pids").lines().filter(is_living).count()
+        }
+
+        fn change_options(&self, change: ChatOptions) -> thread::JoinHandle<Chat> {
+            let (hive, chat_id) = (self.hive.clone(), self.chat_id.clone());
+            thread::spawn(move || hive.update_chat_options(&chat_id, &change).unwrap())
+        }
+
+        fn agent(&self) -> Option<Arc<AgentProcess>> {
+            self.hive.runtime().process(&self.chat_id)
+        }
+    }
+
+    fn messages_sharing_one_agent(gap: Duration) {
+        let chat = LaunchedChat::idle();
+        let closing = chat.start_closing();
+        thread::scope(|scope| {
+            scope.spawn(|| chat.hive.send_message(&chat.chat_id, "message A", None).unwrap());
+            thread::sleep(gap);
+            scope.spawn(|| chat.hive.send_message(&chat.chat_id, "message B", None).unwrap());
+        });
+        closing.join().unwrap();
+        wait_until(|| ["message A", "message B"].iter().all(|text| chat.recorded("received").contains(text)));
+        let (launches, living) = (chat.recorded("launches").lines().count(), chat.living_agents());
+        chat.hive.shutdown();
+        let left_after_shutdown = chat.living_agents();
+        for pid in chat.recorded("pids").lines().skip(1) {
+            let _ = std::process::Command::new("/bin/kill").args(["-KILL", pid]).output();
+        }
+        assert_eq!((launches, living, left_after_shutdown), (2, 1, 0), "messages {gap:?} apart");
+    }
+
+    #[test]
+    fn messages_sent_during_one_close_share_a_single_new_agent() {
+        thread::scope(|scope| {
+            for gap in [0, 5, 250] {
+                scope.spawn(move || messages_sharing_one_agent(Duration::from_millis(gap)));
+            }
+        });
+    }
+
+    #[test]
+    fn a_message_waiting_for_the_close_launches_with_the_newest_options() {
+        let chat = LaunchedChat::idle();
+        let closing = chat.start_closing();
+        let launch_lock = chat.hive.runtime().launch_lock(&chat.chat_id);
+        thread::scope(|scope| {
+            scope.spawn(|| chat.hive.send_message(&chat.chat_id, "second", None).unwrap());
+            wait_until(|| launch_lock.try_lock().is_err());
+            let chosen = options(AgentCommand::Claude, "opus", "max");
+            chat.hive.update_chat_options(&chat.chat_id, &chosen).unwrap();
+        });
+        closing.join().unwrap();
+        wait_until(|| chat.recorded("received").contains("second"));
+        let launches = chat.recorded("launches");
+        chat.hive.shutdown();
+        assert_eq!(launches.lines().count(), 2);
+        assert!(launches.lines().last().unwrap().contains("--model opus --effort max"), "{launches}");
+    }
+
+    #[test]
+    fn done_during_a_restarting_option_change_starts_no_new_agent() {
+        let chat = LaunchedChat::idle();
+        let changing = chat.change_options(options(AgentCommand::Claude, "default", "max"));
+        wait_until(|| chat.process.is_closing());
+        set_state(&chat.hive, &chat.chat_id, "done");
+        let updated = changing.join().unwrap();
+        let has_agent = chat.agent().is_some();
+        chat.hive.shutdown();
+        assert!(!has_agent);
+        assert_eq!(updated.state, ChatState::Done);
+    }
+
+    #[test]
+    fn done_just_before_the_new_agent_is_tracked_still_closes_it() {
+        let chat = LaunchedChat::idle();
+        let changing = chat.change_options(options(AgentCommand::Claude, "default", "max"));
+        wait_until(|| chat.process.is_closing());
+        {
+            let _untracked = locked(&chat.hive.runtime().processes);
+            wait_until(|| has_stopped(&chat.process));
+            thread::sleep(Duration::from_millis(100));
+            chats::update_state(&chat.hive.db().connection(), &chat.chat_id, ChatState::Done).unwrap();
+        }
+        changing.join().unwrap();
+        let is_kept = chat.agent().is_some_and(|agent| locked(&agent.activity).done_at.is_none());
+        chat.hive.shutdown();
+        assert!(!is_kept);
+    }
+
+    #[test]
+    fn done_just_after_the_new_agent_is_tracked_closes_it() {
+        let chat = LaunchedChat::idle();
+        chat.change_options(options(AgentCommand::Claude, "default", "max")).join().unwrap();
+        let relaunched = chat.agent().unwrap();
+        set_state(&chat.hive, &chat.chat_id, "done");
+        pass_undo_window(&relaunched);
+        chat.hive.close_done_process(&chat.chat_id);
+        assert!(has_stopped(&relaunched) && chat.agent().is_none());
     }
 
     #[test]
