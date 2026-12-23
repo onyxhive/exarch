@@ -67,7 +67,7 @@ function CommitForm({ canPushAfterCommit, isBusy, onSubmit }: CommitFormProps) {
         spellCheck={false}
         autoFocus
         rows={3}
-        placeholder="Commit message"
+        placeholder="Commit message…"
         value={message}
         onChange={(event) => setMessage(event.target.value)}
         onKeyDown={(event) => event.key === "Enter" && event.metaKey && submit(event)}
@@ -169,7 +169,7 @@ export function CommitRow({ target, status, hasOpenPr, onStatusChanged, onCreate
         </button>
         {popup.isOpen && (
           <div role="menu" aria-label="Commit" className={cn(MENU_POPUP, DETAILS_ANCHORED_POPUP)}>
-            {items.length === 0 && <p className="px-[9px] py-[3px] text-soft">Reading the repository</p>}
+            {items.length === 0 && <p className="px-[9px] py-[3px] text-soft">Reading the repository…</p>}
             {items.map((item) => {
               const Icon = MENU_ICONS[item.action];
               return (

@@ -162,7 +162,7 @@ export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, act
                 <span aria-hidden="true" className={PROJECT_MARK}>
                   {projectLetter(project.name)}
                 </span>
-                <span className="truncate">{project.name}</span>
+                <span className="truncate" translate="no">{project.name}</span>
               </li>
               <li aria-hidden="true" className="mx-px shrink-0 text-[15px] text-ghost">
                 /
