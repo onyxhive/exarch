@@ -27,3 +27,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Mona Sans and Mona Sans Mono
+
+The fonts in `src/assets/fonts` are Mona Sans and Mona Sans Mono (https://github.com/github/mona-sans), Copyright 2022 The Mona Sans Project Authors, used under the SIL Open Font License 1.1. The full license text is in `src/assets/fonts/OFL.txt`.

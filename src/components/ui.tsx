@@ -9,17 +9,27 @@ export function cn(...parts: ClassPart[]): string {
 export const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
 export const SIDE_PANEL = cn(
-  "flex h-full w-(--diff-panel-width) shrink-0 flex-col overflow-hidden border-l border-border",
-  "bg-background",
+  "flex h-full w-(--diff-panel-width) shrink-0 flex-col overflow-hidden border-l border-line",
+  "bg-main",
 );
 
-export const SIDE_PANEL_TOOLBAR = "flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm";
+export const SIDE_PANEL_TOOLBAR = "flex h-10 shrink-0 items-center gap-2 border-b border-line px-3 text-sm";
 
 export const ICON_BUTTON = cn(
-  "inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius)",
-  "text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-  "disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-accent aria-pressed:text-foreground",
+  "relative inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full",
+  "text-soft transition-[background-color,color,transform] duration-150 ease-fluid hover:bg-press hover:text-bright",
+  "active:scale-96 disabled:pointer-events-none disabled:opacity-45",
+  "aria-pressed:bg-raised aria-pressed:text-bright aria-pressed:shadow-lift-btn",
+  "aria-expanded:bg-raised aria-expanded:text-bright aria-expanded:shadow-lift-btn",
   "[&_svg]:size-4 [&_svg]:shrink-0",
+  FOCUS_RING,
+);
+
+export const CAPSULE_BUTTON = cn(
+  "relative inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-soft",
+  "transition-[background-color,color,opacity] duration-150 hover:text-bright active:opacity-70",
+  "aria-pressed:bg-thumb aria-pressed:text-bright aria-expanded:bg-thumb aria-expanded:text-bright",
+  "disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
   FOCUS_RING,
 );
 
@@ -28,40 +38,34 @@ export const INLINE_BUTTON = cn(
   "focus-visible:outline-2 focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60",
 );
 
-export const OUTLINE_BUTTON = cn(
-  "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-(--control-radius) border",
-  "border-input bg-popover px-3 text-sm font-medium text-foreground shadow-xs/5 transition-colors",
-  "hover:bg-accent/50 dark:bg-input/32 dark:hover:bg-input/64 [&_svg]:size-4 [&_svg]:text-muted-foreground",
+const PILL = cn(
+  "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3.5 text-[13.5px]",
+  "font-semibold whitespace-nowrap transition-[background-color,color,transform,opacity] duration-150 ease-fluid",
+  "active:scale-96 disabled:pointer-events-none disabled:opacity-45 [&_svg]:size-4 [&_svg]:shrink-0",
   FOCUS_RING,
 );
+
+export const OUTLINE_BUTTON = cn(PILL, "bg-control text-bright hover:bg-control-on [&_svg]:text-soft");
 
 export const TEXT_INPUT = cn(
-  "h-8 w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-sm text-foreground shadow-xs/5",
-  "outline-none transition-shadow placeholder:text-placeholder focus-visible:border-ring",
-  "focus-visible:ring-2 focus-visible:ring-ring/24 dark:bg-input/32",
+  "h-8 w-full min-w-0 rounded-[10px] bg-well px-[11px] text-sm text-bright shadow-[inset_0_0_0_1px_var(--line)]",
+  "outline-none transition-shadow placeholder:text-dim focus-visible:shadow-[inset_0_0_0_1.5px_var(--call)]",
+  "aria-invalid:shadow-[inset_0_0_0_1.5px_var(--bad)]",
 );
 
-export const PRIMARY_BUTTON = cn(
-  "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-primary px-3",
-  "text-sm font-medium whitespace-nowrap text-primary-foreground shadow-xs/5 transition-colors hover:bg-primary/90",
-  "disabled:pointer-events-none disabled:opacity-64 [&_svg]:size-4",
-  FOCUS_RING,
-);
+export const PRIMARY_BUTTON = cn(PILL, "bg-bright text-ink shadow-[0_1px_2px_rgb(0_0_0/20%)] hover:bg-bright-on");
 
-export const GHOST_BUTTON = cn(
-  "inline-flex h-8 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-sm",
-  "font-medium whitespace-nowrap text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
-  "disabled:pointer-events-none disabled:opacity-64 [&_svg]:size-4",
-  FOCUS_RING,
-);
+export const GHOST_BUTTON = cn(PILL, "font-medium text-soft hover:bg-press hover:text-bright");
 
-export const MENU_POPUP = "dropdown-glass z-50 rounded-lg p-1 text-sm text-foreground";
+export const DANGER_BUTTON = cn(PILL, "bg-control text-bad hover:bg-control-on");
+
+export const MENU_POPUP = "surface-pop z-50 p-[5px] text-[13px] text-text";
 
 export const MENU_ITEM = cn(
-  "flex min-h-7 w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1 text-left text-sm",
-  "text-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:cursor-not-allowed",
-  "disabled:opacity-60 disabled:hover:bg-transparent aria-checked:bg-foreground/[0.06]",
-  "[&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-muted-foreground",
+  "flex min-h-6.5 w-full cursor-pointer select-none items-center gap-[9px] rounded-menu-item px-[9px] py-[3px]",
+  "text-left text-[13px] leading-[18px] font-medium text-text outline-none hover:bg-pop-on hover:text-bright",
+  "focus-visible:bg-pop-on focus-visible:text-bright disabled:cursor-not-allowed disabled:text-soft",
+  "disabled:hover:bg-transparent aria-checked:text-bright [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-soft",
 );
 
 export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
@@ -69,7 +73,7 @@ export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
     <kbd
       className={cn(
         "pointer-events-none inline-flex h-5 min-w-5 select-none items-center justify-center gap-1 rounded",
-        "bg-foreground/[0.07] px-1 font-sans text-xs font-medium text-muted-foreground",
+        "px-0.5 font-sans text-[11.5px] font-medium tracking-[0.02em] text-dim",
         className,
       )}
       {...props}
@@ -78,9 +82,9 @@ export function Kbd({ className, ...props }: ComponentProps<"kbd">) {
 }
 
 export function MenuLabel({ children }: { children: ReactNode }) {
-  return <div className="px-2 py-1.5 text-xs font-medium text-muted-foreground">{children}</div>;
+  return <div className="px-[9px] pt-[5px] pb-[3px] text-[12.5px] text-soft">{children}</div>;
 }
 
 export function MenuSeparator() {
-  return <div role="separator" className="mx-2 my-1 h-px bg-border" />;
+  return <div role="separator" className="mx-[9px] my-[5px] h-px bg-line" />;
 }

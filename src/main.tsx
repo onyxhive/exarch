@@ -6,6 +6,8 @@ import "./styles/app.css";
 
 keepLinksInsideExarch();
 
+if (navigator.platform.startsWith("Mac")) document.documentElement.dataset.vibrancy = "";
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
     <App />
