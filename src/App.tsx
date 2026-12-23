@@ -372,6 +372,7 @@ export default function App() {
     onSelect: openTask,
     onMarkDone: (taskId) => chatState.setState(taskId, "done"),
     onReopen: (taskId) => chatState.setState(taskId, "review"),
+    onRestore: (taskId, status) => chatState.setState(taskId, status),
     onNewChat: openNewChat,
     onAddProject: workspaceActions.onAddProject,
     onTogglePullRequests: () => {

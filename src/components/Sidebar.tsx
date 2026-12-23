@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { Check, ChevronRight, FolderPlus, GitPullRequest, Search, Settings, SquarePen, Undo2, X } from "lucide-react";
 import type { CollapsedSections } from "../collapsedSections";
 import { canSettle, isBlocked, STATUS_WORD, statusSectionsOf, waitingTasksOf } from "../status";
-import type { Task, Workspace } from "../types";
+import type { Task, TaskStatus, Workspace } from "../types";
 import { useMessageMatches } from "../useMessageMatches";
 import { LiveMark, ProjectMark } from "./SidebarMarks";
 import { SidebarPeek, type PeekActions } from "./SidebarPeek";
-import { CAPSULE_BUTTON, cn, FOCUS_RING, ICON_BUTTON, OUTLINE_BUTTON } from "./ui";
+import { CAPSULE_BUTTON, cn, FOCUS_RING, ICON_BUTTON, Kbd, OUTLINE_BUTTON } from "./ui";
 import { useNow } from "./useNow";
 import { formatDuration } from "./WorkingRow";
 
@@ -14,6 +14,7 @@ export interface SidebarActions extends PeekActions {
   onSelect: (taskId: string) => void;
   onMarkDone: (taskId: string) => void;
   onReopen: (taskId: string) => void;
+  onRestore: (taskId: string, status: TaskStatus) => void;
   onNewChat: (projectId?: string) => void;
   onAddProject: () => void;
   onTogglePullRequests: () => void;
@@ -45,6 +46,7 @@ const MS_PER_SECOND = 1000;
 const PEEK_OPEN_MS = 350;
 const PEEK_KEY_OPEN_MS = 220;
 const PEEK_LEAVE_MS = 160;
+const UNDO_MS = 5000;
 
 const META_LINE = "flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[17px] text-dim";
 
@@ -109,6 +111,7 @@ function RowStatus({ task, tone, now }: { task: Task; tone: string; now: number 
 
 interface ThreadRowProps {
   task: Task;
+  onSettle: (task: Task) => void;
   projectName: string;
   isActive: boolean;
   isUnread: boolean;
@@ -179,7 +182,7 @@ function ThreadRow(props: ThreadRowProps) {
           tabIndex={-1}
           aria-label={`${settleLabel}: ${task.title}`}
           title={`${settleLabel} (E)`}
-          onClick={() => (isSettled ? actions.onReopen(task.id) : actions.onMarkDone(task.id))}
+          onClick={() => props.onSettle(task)}
           className={cn(
             "pointer-events-none absolute top-[5px] right-1.5 grid size-6 cursor-pointer place-items-center rounded-full",
             "bg-control text-bright opacity-0 transition-opacity duration-100 hover:bg-control-on",
@@ -285,6 +288,29 @@ function runningNote(count: number): string {
   return `${count} chats are running. You see them here when they finish or have a question.`;
 }
 
+interface MarkedDone {
+  taskId: string;
+  previous: TaskStatus;
+}
+
+function UndoBar({ onUndo }: { onUndo: () => void }) {
+  return (
+    <div
+      className={cn(
+        "mx-2.5 mt-1 mb-0.5 flex h-10 shrink-0 items-center rounded-full bg-float pr-[5px] pl-4 text-sm font-medium",
+        "text-bright shadow-lift-2 transition-[opacity,translate] duration-200 ease-fluid",
+        "starting:translate-y-2 starting:opacity-0 motion-reduce:starting:translate-y-0",
+      )}
+    >
+      Marked done
+      <button type="button" className={cn(OUTLINE_BUTTON, "ms-auto h-7.5 px-3 text-[13px]")} onClick={onUndo}>
+        Undo
+        <Kbd className="text-soft">⌘Z</Kbd>
+      </button>
+    </div>
+  );
+}
+
 interface PeekState {
   taskId: string;
   row: HTMLElement;
@@ -297,6 +323,7 @@ export function Sidebar(props: SidebarProps) {
   const [peek, setPeek] = useState<PeekState | null>(null);
   const peekTimer = useRef(0);
   const mutedPeekTaskId = useRef<string | null>(null);
+  const [markedDone, setMarkedDone] = useState<MarkedDone | null>(null);
   const asideRef = useRef<HTMLElement>(null);
   const messageMatches = useMessageMatches(query, workspace.id);
   const isSearching = query.trim().length > 0;
@@ -315,6 +342,39 @@ export function Sidebar(props: SidebarProps) {
   const isDoneExpanded = !sections.isCollapsed("done");
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
+
+  useEffect(() => {
+    if (!markedDone) return;
+    const timer = window.setTimeout(() => setMarkedDone(null), UNDO_MS);
+    function undoByShortcut(event: globalThis.KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const isTyping = target?.matches("input, textarea, [contenteditable]") ?? false;
+      if (!event.metaKey || event.shiftKey || event.key.toLowerCase() !== "z" || isTyping) return;
+      event.preventDefault();
+      undoMarkDone();
+    }
+    window.addEventListener("keydown", undoByShortcut);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", undoByShortcut);
+    };
+  }, [markedDone]);
+
+  function settle(task: Task) {
+    if (task.status === "done") {
+      actions.onReopen(task.id);
+      return;
+    }
+    if (!canSettle(task.status)) return;
+    actions.onMarkDone(task.id);
+    setMarkedDone({ taskId: task.id, previous: task.status });
+  }
+
+  function undoMarkDone() {
+    if (!markedDone) return;
+    actions.onRestore(markedDone.taskId, markedDone.previous);
+    setMarkedDone(null);
+  }
 
   useEffect(() => {
     if (!peek) return;
@@ -362,9 +422,8 @@ export function Sidebar(props: SidebarProps) {
 
   function rowKey(event: KeyboardEvent<HTMLButtonElement>, task: Task) {
     if (event.key.toLowerCase() === "e" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (task.status === "done") actions.onReopen(task.id);
-      else if (canSettle(task.status)) actions.onMarkDone(task.id);
-      else return;
+      if (task.status !== "done" && !canSettle(task.status)) return;
+      settle(task);
       event.preventDefault();
       return;
     }
@@ -398,6 +457,7 @@ export function Sidebar(props: SidebarProps) {
       <ThreadRow
         key={task.id}
         task={task}
+        onSettle={settle}
         projectName={projectNameOf(task)}
         isActive={task.id === selectedTaskId}
         isUnread={unreadTaskIds.has(task.id)}
@@ -538,6 +598,9 @@ export function Sidebar(props: SidebarProps) {
           )}
         </div>
       )}
+      <div role="status" aria-live="polite" className="contents">
+        {markedDone && <UndoBar onUndo={undoMarkDone} />}
+      </div>
       <div className="flex shrink-0 px-2 pt-1.5 pb-2">
         <div className="capsule-quiet grid flex-1 grid-cols-4">
           <button
