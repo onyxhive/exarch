@@ -4,7 +4,8 @@ import { needsRespawn, RESPAWN_LOCKED, type OptionLock } from "../liveOptions";
 import { mentionTargetsOf } from "../mentions";
 import type { PermissionMode } from "../permissionModes";
 import { isTurnActiveStatus } from "../status";
-import type { FeedItem, ImageAttachment, PermissionDecision, RuleScope, RunningShell, Task } from "../types";
+import "../styles/code.css";
+import type { FeedItem, ImageAttachment, PermissionDecision, RuleScope, RunningShell, Step, Task } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
 import { useProjectFiles } from "../useProjectFiles";
 import { Composer, COMPOSER_PLACEHOLDER, QUESTION_PLACEHOLDER } from "./Composer";
@@ -16,11 +17,11 @@ import { FeedItemView } from "./FeedItemView";
 import { MentionTargetsContext } from "./MentionText";
 import { ProjectRootsContext, projectRootsOf } from "./projectPaths";
 import { QuestionDrawer, useQuestionAnswers, type QuestionRequest } from "./QuestionDrawer";
-import { SubagentLaunchLine } from "./SubagentLaunchLine";
 import { useDockHeight } from "./useDockHeight";
 import { useFeedWindow } from "./useFeedWindow";
 import { pendingToolIds, useSubagentEntries, type SubagentEntry } from "./useSubagentEntries";
-import { WorkingRow } from "./WorkingRow";
+import { stepActivity } from "./WorkLog";
+import { RestMark, WorkingRow } from "./WorkingRow";
 
 export interface ChatActions {
   onDecide: (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) => void;
@@ -45,13 +46,12 @@ interface ChatViewProps {
 
 type PermissionRequest = Extract<FeedItem, { kind: "permission" }>;
 
-type FeedBlock =
-  | { kind: "item"; key: string; item: FeedItem; index: number }
-  | { kind: "approvals"; key: string; index: number; requests: PermissionRequest[] }
-  | { kind: "launches"; key: string; index: number; agentIds: string[] };
+type FeedBlock = { key: string; item: FeedItem; index: number };
 
-const TURN_ACTIVITY_KINDS = new Set<FeedItem["kind"]>(["steps", "subagent", "permission"]);
-const LAUNCH_PASSTHROUGH_KINDS = new Set<FeedItem["kind"]>(["subagent", "permission"]);
+const HIDDEN_FEED_KINDS = new Set<FeedItem["kind"]>(["turnEnd", "subagent", "permission", "question"]);
+const IDLE_ACTIVITY = "Working";
+const STREAMING_ACTIVITY = "Writing";
+const MS_PER_SECOND = 1000;
 
 const TIMELINE_END_GAP = 16;
 const BOTTOM_TOLERANCE = 2;
@@ -90,26 +90,27 @@ function runningShells(task: Task): RunningShell[] {
 }
 
 function feedBlocks(feed: FeedItem[]): FeedBlock[] {
-  const blocks: FeedBlock[] = [];
-  let openApprovals: Extract<FeedBlock, { kind: "approvals" }> | null = null;
-  let openLaunches: Extract<FeedBlock, { kind: "launches" }> | null = null;
-  feed.forEach((item, index) => {
-    if (!TURN_ACTIVITY_KINDS.has(item.kind)) openApprovals = null;
-    if (!LAUNCH_PASSTHROUGH_KINDS.has(item.kind)) openLaunches = null;
-    if (item.kind === "turnEnd") return;
-    if (item.kind === "subagent") {
-      if (openLaunches) openLaunches.agentIds.push(item.toolUseId);
-      else blocks.push((openLaunches = { kind: "launches", key: item.id, index, agentIds: [item.toolUseId] }));
-      return;
-    }
-    if (item.kind === "permission") {
-      if (openApprovals) openApprovals.requests.push(item);
-      else blocks.push((openApprovals = { kind: "approvals", key: item.id, index, requests: [item] }));
-      return;
-    }
-    blocks.push({ kind: "item", key: item.id, item, index });
-  });
-  return blocks;
+  return feed.flatMap((item, index) => (HIDDEN_FEED_KINDS.has(item.kind) ? [] : [{ key: item.id, item, index }]));
+}
+
+function pendingApprovalsIn(feed: FeedItem[]): PermissionRequest[] {
+  return feed.filter((item): item is PermissionRequest => item.kind === "permission");
+}
+
+function happenedAtOf(item: FeedItem): number | undefined {
+  return item.kind === "user" || item.kind === "agent" ? item.happenedAt : undefined;
+}
+
+function workedSecondsAt(feed: FeedItem[], index: number): number | null {
+  if (feed[index]?.kind !== "steps") return null;
+  const startedAt = feed.slice(0, index).map(happenedAtOf).findLast((time) => time !== undefined);
+  const endedAt = feed.slice(index + 1).map(happenedAtOf).find((time) => time !== undefined);
+  if (startedAt === undefined || endedAt === undefined) return null;
+  return Math.max(1, Math.round((endedAt - startedAt) / MS_PER_SECOND));
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function currentTurnAgentIds(feed: FeedItem[]): Set<string> {
@@ -127,12 +128,19 @@ function isTrayVisible(task: Task, trayAgents: SubagentEntry[], shells: RunningS
   return isTurnActiveStatus(task.status) && trayAgents.length > 0;
 }
 
-function liveStepIdIn(task: Task): string | null {
+function liveStepIn(task: Task): Step | null {
   if (task.status !== "running" || !task.work.runningNow) return null;
   const lastSteps = task.feed.findLast((item) => item.kind === "steps");
   if (lastSteps?.kind !== "steps") return null;
-  const live = lastSteps.steps.findLast((step) => `${step.verb} ${step.detail}` === task.work.runningNow);
-  return live?.id ?? null;
+  return lastSteps.steps.findLast((step) => `${step.verb} ${step.detail}` === task.work.runningNow) ?? null;
+}
+
+function workingActivity(task: Task, agents: SubagentEntry[], liveStep: Step | null): string {
+  const waitingFor = agents.filter((agent) => agent.status === "running").length;
+  if (waitingFor > 0) return `Waiting for ${plural(waitingFor, "agent")}`;
+  const lastItem = task.feed.at(-1);
+  if (lastItem?.kind === "agent" && !lastItem.isFinal) return STREAMING_ACTIVITY;
+  return liveStep ? stepActivity(liveStep) : IDLE_ACTIVITY;
 }
 
 function liveStepIdWithin(item: FeedItem, liveStepId: string | null): string | null {
@@ -153,9 +161,10 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const projectRoots = useMemo(() => projectRootsOf(task, projectPath), [task.worktreePath, projectPath]);
   const question = pendingQuestionIn(task.feed);
   const answers = useQuestionAnswers(question);
-  const liveStepId = liveStepIdIn(task);
-  const oldestPendingApproval = task.feed.find((item) => item.kind === "permission");
-  const shortcutRequestId = oldestPendingApproval?.kind === "permission" ? oldestPendingApproval.requestId : null;
+  const liveStep = liveStepIn(task);
+  const liveStepId = liveStep?.id ?? null;
+  const pendingApprovals = pendingApprovalsIn(task.feed);
+  const shortcutRequestId = pendingApprovals[0]?.requestId ?? null;
   const lastItem = task.feed.at(-1);
   const scrollKey = lastItem?.kind === "agent" ? lastItem.markdown.length : 0;
   const isRunning = task.status === "running";
@@ -227,6 +236,16 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   );
 
   const controls = <ChatWorkspaceControls worktreePath={task.worktreePath} />;
+  const approvalsAsk = pendingApprovals.length > 0 && (
+    <ApprovalGroup requests={pendingApprovals} shortcutRequestId={shortcutRequestId} onDecide={actions.onDecide} />
+  );
+  const askDrawer =
+    question || approvalsAsk ? (
+      <>
+        {approvalsAsk}
+        {question && <QuestionDrawer answers={answers} />}
+      </>
+    ) : undefined;
 
   return (
     <ProjectRootsContext value={projectRoots}>
@@ -241,40 +260,28 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
           >
             {task.feed.length === 0 && !isRunning && (
               <div className="flex h-full items-center justify-center">
-                <p className="text-sm text-muted-foreground">Send a message to start the conversation.</p>
+                <p className="text-sm text-soft">Send a message to start the conversation.</p>
               </div>
             )}
             <div className="mx-auto w-full max-w-(--chat-content-max-width) pt-4">
-              {feedWindow.shown.map((block) => {
-                if (block.kind === "approvals") {
-                  return (
-                    <ApprovalGroup
-                      key={block.key}
-                      requests={block.requests}
-                      shortcutRequestId={shortcutRequestId}
-                      onDecide={actions.onDecide}
-                    />
-                  );
-                }
-                if (block.kind === "launches") {
-                  return (
-                    <SubagentLaunchLine
-                      key={block.key}
-                      agents={agents.filter((agent) => block.agentIds.includes(agent.toolUseId))}
-                      onOpen={() => actions.onOpenSubagents(null)}
-                    />
-                  );
-                }
-                return (
-                  <FeedItemView
-                    key={block.key}
-                    item={block.item}
-                    liveStepId={liveStepIdWithin(block.item, liveStepId)}
-                    isTurnReply={turnReplies.has(block.index)}
-                  />
-                );
-              })}
-              {isRunning && <WorkingRow key={task.id} since={task.workingSince} />}
+              {feedWindow.shown.map((block) => (
+                <FeedItemView
+                  key={block.key}
+                  item={block.item}
+                  liveStepId={liveStepIdWithin(block.item, liveStepId)}
+                  workedSeconds={workedSecondsAt(task.feed, block.index)}
+                  isTurnReply={turnReplies.has(block.index)}
+                />
+              ))}
+              {isRunning && (
+                <WorkingRow
+                  key={task.id}
+                  since={task.workingSince}
+                  activity={workingActivity(task, trayAgents, liveStep)}
+                  onStop={actions.onStop}
+                />
+              )}
+              {!isRunning && task.feed.length > 0 && <RestMark />}
             </div>
           </div>
           <div
@@ -283,13 +290,11 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
           >
             <div className="pointer-events-auto">
               <ActivityTray
-                provider={task.provider}
                 agents={trayAgents}
                 shells={shells}
                 isVisible={isTrayVisible(task, trayAgents, shells)}
-                isCollapsed={isSubagentTrayCollapsed}
-                onToggleCollapsed={actions.onToggleSubagentTray}
-                onOpenAgent={actions.onOpenSubagents}
+                isOpen={!isSubagentTrayCollapsed}
+                onToggleOpen={actions.onToggleSubagentTray}
               />
               <Composer
                 key={task.id}
@@ -300,7 +305,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 onSubmit={submit}
                 controls={controls}
                 agentControls={agentControls}
-                drawer={question ? <QuestionDrawer answers={answers} /> : undefined}
+                drawer={askDrawer}
                 canSubmitEmpty={question !== null && answers.canSubmit("")}
                 submitLabel={question ? "Submit answer" : undefined}
                 onStop={isRunning ? actions.onStop : undefined}

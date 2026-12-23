@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   Bot,
-  ChevronDown,
   ChevronRight,
   Eye,
   FilePlus,
@@ -11,7 +10,6 @@ import {
   Search,
   SquarePen,
   SquareTerminal,
-  Terminal,
   Wrench,
   X,
   type LucideIcon,
@@ -20,7 +18,8 @@ import { fileEditsOf } from "../editDiff";
 import type { PermissionDecision, Step } from "../types";
 import { EditedFiles } from "./EditDiffs";
 import { useShortPaths } from "./projectPaths";
-import { cn } from "./ui";
+import { cn, FOCUS_RING } from "./ui";
+import { formatDuration } from "./WorkingRow";
 
 const VERB_ICONS: Record<string, LucideIcon> = {
   Ran: SquareTerminal,
@@ -35,6 +34,24 @@ const VERB_ICONS: Record<string, LucideIcon> = {
   Updated: ListTodo,
 };
 
+const PRESENT_VERBS: Record<string, string> = {
+  Ran: "Running",
+  Read: "Reading",
+  Edited: "Editing",
+  Wrote: "Writing",
+  Searched: "Searching for",
+  Listed: "Listing",
+  Fetched: "Fetching",
+  "Searched the web for": "Searching the web for",
+  Updated: "Updating",
+  Started: "Starting",
+};
+
+export function stepActivity(step: Step): string {
+  if (step.description) return step.description;
+  return `${PRESENT_VERBS[step.verb] ?? step.verb} ${step.detail}`;
+}
+
 function verbIcon(verb: string): LucideIcon {
   return VERB_ICONS[verb] ?? Wrench;
 }
@@ -45,30 +62,21 @@ const DECISION_BADGES: Record<PermissionDecision, string> = {
   deny: "Declined",
 };
 
-function DecisionBadge({ decision }: { decision: PermissionDecision }) {
-  return (
-    <span
-      className={cn(
-        "shrink-0 rounded-full border border-border px-1.5 py-px text-3xs text-muted-foreground",
-        decision === "deny" && "text-error-foreground",
-      )}
-    >
-      {DECISION_BADGES[decision]}
-    </span>
-  );
-}
-
 export function StepRow({ step, isLive }: { step: Step; isLive: boolean }) {
   const Icon = verbIcon(step.verb);
   const shortPaths = useShortPaths();
   return (
-    <div className="flex min-h-6 min-w-0 items-center gap-2 text-xs leading-relaxed">
-      <Icon aria-hidden className={cn("size-3.5 shrink-0 text-icon-muted", step.isFailed && "text-error")} />
-      <span className={cn("min-w-0 flex-1 truncate text-muted-foreground", isLive && "live-tool-shine")}>
-        <span className="text-foreground/80">{step.verb}</span> {shortPaths(step.detail)}
+    <div className="flex min-h-7 min-w-0 items-center gap-[9px] text-[13.5px] leading-[19px] text-soft">
+      <Icon aria-hidden strokeWidth={1.7} className={cn("size-4 shrink-0", step.isFailed && "text-bad")} />
+      <span className={cn("min-w-0 flex-1 truncate", isLive && "live-tool-shine")}>
+        {step.verb} <span className="font-mono text-[0.92em] text-text">{shortPaths(step.detail)}</span>
       </span>
-      {step.decision && <DecisionBadge decision={step.decision} />}
-      {step.isFailed && <X aria-label="Failed" className="size-3 shrink-0 text-error" />}
+      {step.decision && (
+        <span className={cn("shrink-0 text-xs", step.decision === "deny" ? "text-bad" : "text-dim")}>
+          {DECISION_BADGES[step.decision]}
+        </span>
+      )}
+      {step.isFailed && <X aria-label="Failed" strokeWidth={2.4} className="size-3.5 shrink-0 text-bad" />}
     </div>
   );
 }
@@ -113,45 +121,42 @@ export function summarizeSteps(steps: Step[]): string {
 
 interface WorkGroupProps {
   steps: Step[];
-  time: string;
+  workedSeconds: number | null;
   liveStepId: string | null;
 }
 
-export function WorkGroup({ steps, time, liveStepId }: WorkGroupProps) {
+export function WorkGroup({ steps, workedSeconds, liveStepId }: WorkGroupProps) {
   const [isExpanded, setIsExpanded] = useState(false);
-  const liveStep = steps.find((step) => step.id === liveStepId);
-  const hasFailure = steps.some((step) => step.isFailed);
   const editedFiles = useMemo(() => fileEditsOf(steps), [steps]);
-  const Chevron = isExpanded ? ChevronDown : ChevronRight;
+  const label = workedSeconds === null ? summarizeSteps(steps) : `Worked for ${formatDuration(workedSeconds)}`;
 
   return (
-    <div className="pb-3">
+    <div className="pb-1">
       <button
         type="button"
         aria-expanded={isExpanded}
         onClick={() => setIsExpanded(!isExpanded)}
         className={cn(
-          "group/tools flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-sm",
-          "text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none",
-          "focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
+          "flex h-8.5 w-full min-w-0 cursor-pointer items-center gap-1.5 text-left text-[13.5px] text-soft shadow-[0_1px_0_var(--line-2)]",
+          "transition-colors duration-150 hover:text-bright",
+          FOCUS_RING,
         )}
       >
-        <Terminal aria-hidden strokeWidth={1.5} className={cn("size-3.5 shrink-0", hasFailure && "text-error")} />
-        <span className="min-w-0 truncate">{summarizeSteps(steps)}</span>
-        <Chevron aria-hidden className="size-3.5 shrink-0 opacity-70" />
-        <span className="ms-auto shrink-0 text-xs text-muted-foreground/80 tabular-nums">{time}</span>
+        <span className="min-w-0 truncate">{label}</span>
+        <ChevronRight
+          aria-hidden
+          strokeWidth={2}
+          className={cn("size-[15px] shrink-0 transition-transform duration-200 ease-fluid", isExpanded && "rotate-90")}
+        />
       </button>
       {isExpanded && (
-        <div className="ms-2.5 mt-1 flex flex-col border-l border-border ps-3">
+        <ul className="pt-2 pb-1">
           {steps.map((step) => (
-            <StepRow key={step.id} step={step} isLive={step.id === liveStepId} />
+            <li key={step.id}>
+              <StepRow step={step} isLive={step.id === liveStepId} />
+            </li>
           ))}
-        </div>
-      )}
-      {!isExpanded && liveStep && (
-        <div className="ms-2.5 mt-1 border-l border-border ps-3">
-          <StepRow step={liveStep} isLive />
-        </div>
+        </ul>
       )}
       <EditedFiles files={editedFiles} />
     </div>
