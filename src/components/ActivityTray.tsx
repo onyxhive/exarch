@@ -23,7 +23,7 @@ const ROW = cn(
 );
 const ROW_TITLE = "max-w-[45%] min-w-0 shrink truncate font-medium";
 const ROW_NOW = "min-w-0 flex-1 truncate text-[12.5px] text-soft";
-const ROW_TIME = "min-w-[38px] shrink-0 text-right text-[12.5px] text-dim tabular-nums";
+const ROW_TIME = "min-w-[38px] shrink-0 text-right text-[12.5px] text-soft tabular-nums";
 
 const STATUS_WORDS: Record<SubagentStatus, string> = {
   running: "Working",
@@ -117,7 +117,7 @@ function ShellLine({ shell }: { shell: RunningShell }) {
       <code className={cn(ROW_NOW, "font-mono text-xs")} title={shell.command}>
         {shell.description && shell.command}
       </code>
-      {shell.isBackground && <span className="shrink-0 text-xs text-dim">In background</span>}
+      {shell.isBackground && <span className="shrink-0 text-xs text-soft">In background</span>}
       <span aria-hidden="true" className="spinner-ring" />
       <span className={ROW_TIME}>{formatDuration(seconds)}</span>
     </li>

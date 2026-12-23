@@ -115,10 +115,10 @@ export function QuestionDrawer({ answers }: { answers: QuestionAnswers }) {
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-call" />
         <span className="min-w-0 flex-1 truncate">
           Asked you a question
-          {question.header && <span className="text-dim"> · {question.header}</span>}
+          {question.header && <span> · {question.header}</span>}
         </span>
         {answers.count > 1 && (
-          <span className="shrink-0 text-[13px] text-dim tabular-nums">
+          <span className="shrink-0 text-[13px] text-soft tabular-nums">
             {answers.index + 1} of {answers.count}
           </span>
         )}

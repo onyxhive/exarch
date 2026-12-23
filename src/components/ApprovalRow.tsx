@@ -68,7 +68,7 @@ function AskHeading({ request }: { request: PermissionRequest }) {
       <span aria-hidden="true" className={ASK_DOT} />
       <span className="min-w-0 truncate">
         <b className="font-semibold text-bright">Needs your OK</b> {actionPhraseOf(request.action)}
-        {isSubagent && <span className="text-dim"> · {request.requester}</span>}
+        {isSubagent && <span> · {request.requester}</span>}
       </span>
     </div>
   );
