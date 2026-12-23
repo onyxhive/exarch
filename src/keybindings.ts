@@ -5,7 +5,9 @@ export type ShortcutCommand =
   | "toggleTerminal"
   | "toggleFilesPanel"
   | "nextChat"
-  | "previousChat";
+  | "previousChat"
+  | "nextWaitingChat"
+  | "openPalette";
 
 export interface Keybinding {
   combo: string;
@@ -22,6 +24,8 @@ export const KEYBINDINGS: Keybinding[] = [
   { combo: "shift+e", command: "toggleFilesPanel" },
   { combo: "ctrl+tab", command: "nextChat" },
   { combo: "ctrl+shift+tab", command: "previousChat" },
+  { combo: "g", command: "nextWaitingChat" },
+  { combo: "k", command: "openPalette" },
 ];
 
 export const SHORTCUT_COMMAND_TITLES: Record<ShortcutCommand, string> = {
@@ -32,6 +36,8 @@ export const SHORTCUT_COMMAND_TITLES: Record<ShortcutCommand, string> = {
   toggleFilesPanel: "Toggle files panel",
   nextChat: "Next chat",
   previousChat: "Previous chat",
+  nextWaitingChat: "Next chat that needs you",
+  openPalette: "Search everything",
 };
 
 const CONTROL_MODIFIER = "ctrl";
