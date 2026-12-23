@@ -17,6 +17,8 @@ const PERSISTABLE_RULE_TYPES: [&str; 2] = ["addRules", "addDirectories"];
 const SESSION_DESTINATION: &str = "session";
 const TITLE_FIELD: &str = "title";
 const SUBAGENT_TOOLS: [&str; 2] = ["Task", "Agent"];
+const SEND_MESSAGE_TOOL: &str = "SendMessage";
+const RESUMED_AGENT_FIELD: &str = "resumedAgentId";
 const SHELL_TOOL: &str = "Bash";
 const BACKGROUND_FIELD: &str = "run_in_background";
 const AGENT_TASK_TYPE: &str = "local_agent";
@@ -503,6 +505,8 @@ pub enum Source {
 }
 
 struct SubagentTrack {
+    agent_type: String,
+    description: String,
     is_background: bool,
     is_finished: bool,
 }
@@ -522,7 +526,19 @@ pub struct StreamParser {
     pending_permissions: Vec<PermissionRequest>,
     notices: Vec<ControlNotice>,
     subagents: HashMap<String, SubagentTrack>,
+    subagent_launches: HashMap<String, String>,
+    messages_to_subagents: HashMap<String, String>,
     background_shells: HashSet<String>,
+}
+
+fn launched_agent_id(text: &str) -> Option<&str> {
+    let (_, trailer) = text.split_once(AGENT_ID_TRAILER)?;
+    trailer.split_whitespace().next()
+}
+
+fn resumed_agent_id(content: &Value) -> Option<String> {
+    let reply: Value = serde_json::from_str(&result_text(content)).ok()?;
+    reply.get(RESUMED_AGENT_FIELD)?.as_str().map(String::from)
 }
 
 fn json_start(line: &str) -> Option<&str> {
@@ -666,6 +682,8 @@ impl StreamParser {
             pending_permissions: Vec::new(),
             notices: Vec::new(),
             subagents: HashMap::new(),
+            subagent_launches: HashMap::new(),
+            messages_to_subagents: HashMap::new(),
             background_shells: HashSet::new(),
         }
     }
@@ -742,12 +760,38 @@ impl StreamParser {
             track.is_background |= launch.is_background;
             return None;
         }
-        let track = SubagentTrack { is_background: launch.is_background, is_finished: false };
+        let agent_type = launch.agent_type.filter(|kind| !kind.is_empty()).unwrap_or(DEFAULT_AGENT_TYPE.into());
+        let track = SubagentTrack {
+            agent_type: agent_type.clone(),
+            description: launch.description.clone(),
+            is_background: launch.is_background,
+            is_finished: false,
+        };
         self.subagents.insert(launch.tool_use_id.clone(), track);
         Some(AgentEvent::SubagentStarted {
             tool_use_id: launch.tool_use_id,
-            agent_type: launch.agent_type.filter(|kind| !kind.is_empty()).unwrap_or(DEFAULT_AGENT_TYPE.into()),
+            agent_type,
             description: launch.description,
+        })
+    }
+
+    fn remember_launched_agent(&mut self, tool_use_id: &str, text: &str) {
+        if let Some(agent_id) = launched_agent_id(text) {
+            self.subagent_launches.entry(agent_id.to_string()).or_insert_with(|| tool_use_id.to_string());
+        }
+    }
+
+    fn resumed_subagent(&mut self, tool_use_id: &str, content: &Value) -> Option<AgentEvent> {
+        let summary = self.messages_to_subagents.remove(tool_use_id)?;
+        let agent_id = resumed_agent_id(content)?;
+        let first_run = self.subagent_launches.get(&agent_id).and_then(|launch| self.subagents.get(launch));
+        let (agent_type, description) =
+            first_run.map_or((None, summary), |run| (Some(run.agent_type.clone()), run.description.clone()));
+        self.start_subagent(SubagentLaunch {
+            tool_use_id: tool_use_id.to_string(),
+            agent_type,
+            description,
+            is_background: true,
         })
     }
 
@@ -783,8 +827,9 @@ impl StreamParser {
     }
 
     fn finish_by_result(&mut self, tool_use_id: &str, is_error: bool, content: &Value) -> Option<AgentEvent> {
-        let track = self.subagents.get_mut(tool_use_id).filter(|track| !track.is_finished)?;
         let text = result_text(content);
+        self.remember_launched_agent(tool_use_id, &text);
+        let track = self.subagents.get_mut(tool_use_id).filter(|track| !track.is_finished)?;
         if !is_error && (track.is_background || text.starts_with(ASYNC_LAUNCH_PREFIX)) {
             track.is_background = true;
             return None;
@@ -843,6 +888,7 @@ impl StreamParser {
                     });
                     events.extend(parent.as_deref().map(|parent| tool_progress(parent, &name, &input)));
                     self.track_background_shell(&id, &name, &input);
+                    self.track_message_to_subagent(&id, &name, &input);
                     events.extend(self.subagent_launch(id, &name, &input));
                 }
                 _ => {}
@@ -854,6 +900,12 @@ impl StreamParser {
     fn track_background_shell(&mut self, tool_use_id: &str, name: &str, input: &Value) {
         if name == SHELL_TOOL && input.get(BACKGROUND_FIELD).and_then(Value::as_bool).unwrap_or(false) {
             self.background_shells.insert(tool_use_id.to_string());
+        }
+    }
+
+    fn track_message_to_subagent(&mut self, tool_use_id: &str, name: &str, input: &Value) {
+        if name == SEND_MESSAGE_TOOL {
+            self.messages_to_subagents.insert(tool_use_id.to_string(), text_field(input, "summary").to_string());
         }
     }
 
@@ -906,9 +958,11 @@ impl StreamParser {
                 ContentBlock::ToolResult { tool_use_id, is_error, content } => {
                     let is_error = is_error.unwrap_or(false);
                     let finished = self.finish_by_result(&tool_use_id, is_error, &content);
+                    let resumed = self.resumed_subagent(&tool_use_id, &content);
                     events.extend(self.shell_backgrounded(&tool_use_id, is_error));
                     events.push(AgentEvent::ToolFinished { tool_use_id, is_error });
                     events.extend(finished);
+                    events.extend(resumed);
                 }
                 ContentBlock::Text { text } if shows_text => {
                     events.push(AgentEvent::UserText { text, images: Vec::new() })
@@ -1221,6 +1275,19 @@ mod tests {
     const SUBAGENTS: &str = include_str!("fixtures/subagents.jsonl");
     const BACKGROUND_SHELL: &str = include_str!("fixtures/background_shell.jsonl");
     const GET_USAGE: &str = include_str!("fixtures/get_usage.json");
+    const RESUMED_SUBAGENT: &str = include_str!("fixtures/resumed_subagent.jsonl");
+
+    fn started_subagents(events: &[AgentEvent]) -> Vec<(String, String, String)> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                AgentEvent::SubagentStarted { tool_use_id, agent_type, description } => {
+                    Some((tool_use_id.clone(), agent_type.clone(), description.clone()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
 
     fn subagent_events(source: Source) -> Vec<AgentEvent> {
         let (events, _) = parse_all(source, SUBAGENTS);
@@ -1862,6 +1929,29 @@ mod tests {
                 ("toolu_late".into(), true, "Agent type not found".into()),
             ]
         );
+    }
+
+    #[test]
+    fn starts_a_new_run_when_send_message_resumes_a_stopped_subagent() {
+        let resumed = ("toolu_resume".to_string(), "coding".to_string(), "Persistent APK build".to_string());
+        for source in [Source::Transcript, Source::Live] {
+            let (events, _) = parse_all(source, RESUMED_SUBAGENT);
+            let started = started_subagents(&events);
+            assert_eq!(
+                started.iter().map(|start| start.0.as_str()).collect::<Vec<_>>(),
+                ["toolu_agent", "toolu_resume"]
+            );
+            assert_eq!(started[1], resumed);
+        }
+    }
+
+    #[test]
+    fn starts_a_resumed_subagent_once_when_its_task_started_comes_first() {
+        let task_started = r#"{"type":"system","subtype":"task_started","task_id":"a894c7004f2de9307","tool_use_id":"toolu_resume","description":"Resume the APK build","task_type":"local_agent"}"#;
+        let (head, tail) = RESUMED_SUBAGENT.split_at(RESUMED_SUBAGENT.find(r#"{"type":"user","uuid":"u5""#).unwrap());
+        let (events, _) = parse_all(Source::Live, &format!("{head}{task_started}\n{tail}"));
+        let resumed_starts = started_subagents(&events).into_iter().filter(|start| start.0 == "toolu_resume").count();
+        assert_eq!(resumed_starts, 1);
     }
 
     #[test]

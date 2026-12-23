@@ -279,6 +279,15 @@ mod tests {
     }
 
     #[test]
+    fn lists_a_subagent_run_resumed_by_send_message() {
+        let transcript = scratch_session();
+        std::fs::write(&transcript, include_str!("fixtures/resumed_subagent.jsonl")).unwrap();
+        let listed = subagents_of(&transcript).unwrap();
+        let summary: Vec<_> = listed.iter().map(|agent| (agent.tool_use_id.as_str(), agent.status)).collect();
+        assert_eq!(summary, [("toolu_agent", SubagentStatus::Failed), ("toolu_resume", SubagentStatus::Completed)]);
+    }
+
+    #[test]
     fn rebuilds_subagents_from_the_stream_shapes() {
         let transcript = scratch_session();
         std::fs::write(&transcript, include_str!("fixtures/subagents.jsonl")).unwrap();
