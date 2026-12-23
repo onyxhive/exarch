@@ -1,5 +1,16 @@
-import { COLOR_TONE_CLASS, COLOR_TONES, type ColorTone } from "../colorTones";
+import { COLOR_TONES, type ColorTone } from "../colorTones";
 import { cn, FOCUS_RING } from "./ui";
+
+export const TONE_DOT: Record<ColorTone, string> = {
+  sky: "bg-sky-500",
+  violet: "bg-violet-500",
+  emerald: "bg-emerald-500",
+  amber: "bg-amber-500",
+  rose: "bg-rose-500",
+  teal: "bg-teal-500",
+  indigo: "bg-indigo-500",
+  orange: "bg-orange-500",
+};
 
 interface TonePickerProps {
   selected: ColorTone;
@@ -9,7 +20,7 @@ interface TonePickerProps {
 
 export function TonePicker({ selected, label, onPick }: TonePickerProps) {
   return (
-    <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-1">
+    <div role="radiogroup" aria-label={label} className="flex shrink-0 items-center gap-0.5">
       {COLOR_TONES.map((tone) => (
         <button
           key={tone}
@@ -20,13 +31,12 @@ export function TonePicker({ selected, label, onPick }: TonePickerProps) {
           title={tone}
           onClick={() => onPick(tone)}
           className={cn(
-            "flex size-4 cursor-pointer items-center justify-center rounded-full aria-checked:ring-2",
-            "aria-checked:ring-current",
-            COLOR_TONE_CLASS[tone],
+            "flex size-5 cursor-pointer items-center justify-center rounded-full transition-colors duration-150",
+            "hover:bg-press aria-checked:bg-control aria-checked:shadow-[inset_0_0_0_1.5px_var(--soft)]",
             FOCUS_RING,
           )}
         >
-          <span className="size-1.5 rounded-full bg-current" />
+          <span aria-hidden className={cn("size-1.5 rounded-full opacity-80", TONE_DOT[tone])} />
         </button>
       ))}
     </div>

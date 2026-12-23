@@ -1,17 +1,15 @@
-import { COLOR_TONE_CLASS } from "../colorTones";
 import type { Tag } from "../types";
+import { TONE_DOT } from "./TonePicker";
 import { cn } from "./ui";
 
 export function TagChip({ tag }: { tag: Tag }) {
   return (
     <span
       title={tag.name}
-      className={cn(
-        "inline-block h-4 max-w-24 shrink-0 truncate rounded-full px-1.5 text-[10px] leading-4 font-medium",
-        COLOR_TONE_CLASS[tag.color],
-      )}
+      className="inline-flex h-4.5 max-w-28 shrink-0 items-center gap-1 rounded-full bg-chip ps-1.5 pe-2 text-[11px] font-medium text-text"
     >
-      {tag.name}
+      <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full opacity-80", TONE_DOT[tag.color])} />
+      <span className="truncate">{tag.name}</span>
     </span>
   );
 }
