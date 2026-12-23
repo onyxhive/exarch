@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { PanelLeft, PanelLeftClose } from "lucide-react";
+import { PanelLeft, PanelLeftClose, SquarePen } from "lucide-react";
 import { cn, ICON_BUTTON } from "./ui";
 
 export type View = "chat" | "board" | "prs" | "settings";
@@ -20,9 +20,8 @@ export function SidebarToggle({ isSidebarOpen, onToggleSidebar }: SidebarToggleP
       <button
         type="button"
         className={cn(ICON_BUTTON, "pointer-events-auto")}
-        aria-label="Toggle sidebar"
-        aria-expanded={isSidebarOpen}
-        title="Toggle sidebar (⌘B)"
+        aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
+        title={`${isSidebarOpen ? "Hide" : "Show"} sidebar (⌘B)`}
         onClick={onToggleSidebar}
       >
         {isSidebarOpen ? <PanelLeftClose /> : <PanelLeft />}
@@ -33,19 +32,31 @@ export function SidebarToggle({ isSidebarOpen, onToggleSidebar }: SidebarToggleP
 
 interface TopBarProps {
   isSidebarOpen: boolean;
+  onNewChat?: () => void;
   children?: ReactNode;
 }
 
-export function TopBar({ isSidebarOpen, children }: TopBarProps) {
+export function TopBar({ isSidebarOpen, onNewChat, children }: TopBarProps) {
   return (
     <header
       data-tauri-drag-region
       className={cn(
-        "relative flex h-(--topbar-height) shrink-0 items-center gap-3 bg-background pr-2",
-        "transition-[padding-left,padding-right] duration-200 ease-out motion-reduce:transition-none",
-        isSidebarOpen ? "pl-4" : "pl-(--workspace-titlebar-content-left)",
+        "bar-fade z-10 flex h-(--topbar-height) shrink-0 items-center gap-1 pr-4",
+        "motion-spring transition-[padding-left] motion-reduce:transition-none",
+        isSidebarOpen ? "pl-5" : "pl-(--workspace-titlebar-content-left)",
       )}
     >
+      {!isSidebarOpen && onNewChat && (
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          aria-label="New chat"
+          title="New chat (⌘N)"
+          onClick={onNewChat}
+        >
+          <SquarePen />
+        </button>
+      )}
       {children}
     </header>
   );
@@ -53,9 +64,9 @@ export function TopBar({ isSidebarOpen, children }: TopBarProps) {
 
 export function TopBarHeading({ title, meta }: { title: string; meta: string }) {
   return (
-    <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-3 text-sm">
-      <h1 className="truncate font-medium text-foreground">{title}</h1>
-      <span className="shrink-0 text-muted-foreground">{meta}</span>
+    <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+      <h1 className="truncate font-semibold tracking-[-0.005em] text-bright">{title}</h1>
+      {meta && <span className="shrink-0 text-soft">{meta}</span>}
     </div>
   );
 }
