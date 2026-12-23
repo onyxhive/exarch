@@ -19,7 +19,7 @@ import { defaultPermissionModeOf, PERMISSION_MODE_SETTING } from "./permissionMo
 import { openTerminal } from "./terminalSessions";
 import { SidebarToggle, TopBar, TopBarHeading, type View } from "./components/TitleBar";
 import type { ThreadDetailsActions } from "./components/ThreadDetails";
-import { Toasts } from "./components/Toasts";
+import { Toasts, type UndoNotice } from "./components/Toasts";
 import { useIsFullscreen } from "./components/useIsFullscreen";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { EMPTY_FEED } from "./feed";
@@ -93,6 +93,7 @@ export default function App() {
   const sidePanelTabRef = useRef(workbench.sidePanelTab);
   sidePanelTabRef.current = workbench.sidePanelTab;
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [undo, setUndo] = useState<UndoNotice | null>(null);
   const notificationHistory = useNotificationHistory();
 
   function showError(message: string) {
@@ -293,6 +294,13 @@ export default function App() {
     dismissToast(toast.id);
   }
 
+  function markDone(taskId: string) {
+    const previous = chats.find((chat) => chat.id === taskId)?.state;
+    void chatState.setState(taskId, "done");
+    if (!previous || previous === "done") return;
+    setUndo({ id: `${taskId}-${Date.now()}`, message: "Marked done", onUndo: () => void chatState.setState(taskId, previous) });
+  }
+
   function dismissToast(toastId: string) {
     setToasts((current) => current.filter((toast) => toast.id !== toastId));
   }
@@ -341,7 +349,7 @@ export default function App() {
 
   const sidebarActions: SidebarActions = {
     onSelect: openTask,
-    onMarkDone: (taskId) => chatState.setState(taskId, "done"),
+    onMarkDone: markDone,
     onReopen: (taskId) => chatState.setState(taskId, "review"),
     onNewChat: openNewChat,
     onAddProject: workspaceActions.onAddProject,
@@ -531,7 +539,13 @@ export default function App() {
           </SidePanel>
         )}
       </main>
-      <Toasts toasts={toasts} onOpen={openNotification} onDismiss={dismissToast} />
+      <Toasts
+        toasts={toasts}
+        undo={undo}
+        onOpen={openNotification}
+        onDismiss={dismissToast}
+        onUndoExpire={() => setUndo(null)}
+      />
     </div>
   );
 }
