@@ -18,7 +18,7 @@ const DIALOG_FOOTER = "mt-5 flex justify-end gap-2";
 
 function CreatedPr({ pr, onClose }: { pr: PullRequestDetail; onClose: () => void }) {
   return (
-    <div className="px-5.5 pb-5.5">
+    <div className="px-5.5 pb-5.5 text-start">
       <p className="text-sm text-soft">
         Opened <span className="font-semibold text-bright">#{pr.number}</span> {pr.title}.
       </p>
@@ -73,7 +73,7 @@ export function CreatePrDialog({ target, initialTitle, branch, onClose }: Create
       {created && <CreatedPr pr={created} onClose={onClose} />}
       {!created && ghProblem && <GhProblemState problem={ghProblem} onRetry={() => setError(null)} className="py-6" />}
       {!created && !ghProblem && (
-        <form onSubmit={submit} className="px-5.5 pb-5.5 text-[13.5px] leading-[19px]">
+        <form onSubmit={submit} className="px-5.5 pb-5.5 text-start text-[13.5px] leading-[19px]">
           <label className={cn(FIELD_LABEL, "mt-0")}>
             Title
             <input

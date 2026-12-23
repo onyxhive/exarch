@@ -49,12 +49,14 @@ function PanelHeading({ workbench }: { workbench: Workbench }) {
 function NoPullRequest({ task }: { task: Task }) {
   const [isCreating, setIsCreating] = useState(false);
   return (
-    <div className="m-auto flex flex-col items-center px-4 py-6 text-center text-dim">
-      <p className="font-semibold text-text">No pull request yet</p>
-      <p className="mt-0.5">Open one when the work is ready.</p>
-      <button type="button" className={cn(PRIMARY_BUTTON, "mt-3.5")} onClick={() => setIsCreating(true)}>
-        Open a pull request
-      </button>
+    <>
+      <div className="m-auto flex flex-col items-center px-4 py-6 text-center text-dim">
+        <p className="font-semibold text-text">No pull request yet</p>
+        <p className="mt-0.5">Open one when the work is ready.</p>
+        <button type="button" className={cn(PRIMARY_BUTTON, "mt-3.5")} onClick={() => setIsCreating(true)}>
+          Open a pull request
+        </button>
+      </div>
       {isCreating && (
         <CreatePrDialog
           target={{ chat: task.id }}
@@ -63,7 +65,7 @@ function NoPullRequest({ task }: { task: Task }) {
           onClose={() => setIsCreating(false)}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -94,7 +96,11 @@ export function SidePanel({ workbench, ...body }: SidePanelProps) {
         isSidePanelFull ? "flex-1" : "w-(--diff-panel-width) shrink-0 border-l border-line",
       )}
     >
-      <header data-tauri-drag-region className="flex h-(--topbar-height) shrink-0 items-center gap-1 ps-2.5 pe-3">
+      {isSidePanelFull && <h1 className="sr-only">{body.task.title}</h1>}
+      <header
+        data-tauri-drag-region
+        className={cn("flex h-(--topbar-height) shrink-0 items-center gap-1 ps-2.5", isSidePanelFull ? "pe-3" : "pe-28")}
+      >
         <PanelHeading workbench={workbench} />
         <span data-tauri-drag-region className="h-full min-w-0 flex-1" />
         <button

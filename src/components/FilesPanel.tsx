@@ -235,7 +235,7 @@ function FilteredFiles({ files, query, changed, selectedPath, onOpenFile }: Filt
             icon={<FileIcon />}
             trailing={
               <>
-                <span className="min-w-0 flex-1 truncate font-mono text-xs text-dim">{folderOf(path)}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-soft">{folderOf(path)}</span>
                 <ChangeStat file={changed.get(path)} />
               </>
             }

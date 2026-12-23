@@ -198,7 +198,7 @@ function MergeConfirm({ detail, projectId, onMerged, onClose }: MergeControlProp
       onClose={onClose}
       className="surface-sheet! max-w-110! rounded-sheet!"
     >
-      <div className="px-5.5 pb-5.5">
+      <div className="px-5.5 pb-5.5 text-start">
         {error && (
           <p role="alert" className="text-[13px] text-bad">
             {error}
