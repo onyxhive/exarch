@@ -1,23 +1,21 @@
-import "../styles/code.css";
 import { useEffect, useState } from "react";
-import { AtSign, SquareArrowOutUpRight, X } from "lucide-react";
+import { AtSign, Check, Copy, SquareArrowOutUpRight } from "lucide-react";
 import { highlightedHtml, languageOf } from "../highlight";
 import type { FileContent } from "../workbenchApi";
-import { CopyButton } from "./CopyButton";
-import { FileIcon } from "./FileIcon";
-import { cn, FOCUS_RING } from "./ui";
+import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
+import { useCopyToClipboard } from "./useCopyToClipboard";
 
-const VIEWER_ACTION = cn(
-  "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius)",
-  "text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none",
-  "disabled:opacity-40 [&_svg]:size-3.5",
-  FOCUS_RING,
+const SOURCE_TONES = cn(
+  "[&_:is(.hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-literal)]:font-semibold",
+  "[&_:is(.hljs-keyword,.hljs-selector-tag,.hljs-built_in,.hljs-literal)]:text-bright",
+  "[&_:is(.hljs-string,.hljs-regexp,.hljs-template-tag,.hljs-addition)]:text-(--syn-s)",
+  "[&_:is(.hljs-number,.hljs-variable.constant_)]:text-(--syn-n)",
+  "[&_:is(.hljs-comment,.hljs-quote,.hljs-deletion)]:text-dim",
 );
 
 export interface FileViewerActions {
   onMention: (path: string) => void;
   onOpenInEditor: (() => void) | null;
-  onClose: () => void;
 }
 
 interface FileViewerProps {
@@ -45,69 +43,67 @@ function useHighlightedHtml(text: string, path: string): string | null {
   return html?.text === text ? html.value : null;
 }
 
-function lineNumbers(text: string): string {
-  const count = text.endsWith("\n") ? text.split("\n").length - 1 : text.split("\n").length;
-  return Array.from({ length: Math.max(count, 1) }, (_, index) => index + 1).join("\n");
-}
-
 function SourceText({ text, path }: { text: string; path: string }) {
   const html = useHighlightedHtml(text, path);
   return (
-    <div className="flex min-w-max font-mono text-xs leading-5">
-      <pre
-        aria-hidden
-        className="sticky left-0 shrink-0 bg-background ps-3 pe-3 text-right text-muted-foreground/50 select-none"
-      >
-        {lineNumbers(text)}
-      </pre>
-      <pre className="code-view pe-6 text-foreground/90">
-        {html === null ? <code>{text}</code> : <code dangerouslySetInnerHTML={{ __html: html }} />}
-      </pre>
-    </div>
+    <pre
+      tabIndex={0}
+      role="region"
+      aria-label={path}
+      className={cn(
+        "min-h-0 flex-1 overflow-auto px-4 pb-4 font-mono text-[12.5px] leading-5 text-(--code)",
+        SOURCE_TONES,
+        FOCUS_RING,
+      )}
+    >
+      {html === null ? <code>{text}</code> : <code dangerouslySetInnerHTML={{ __html: html }} />}
+    </pre>
   );
 }
 
 function ViewerBody({ content, error, path }: Pick<FileViewerProps, "content" | "error" | "path">) {
-  if (error) return <p className="p-4 text-xs text-error-foreground">{error}</p>;
-  if (!content) return <p className="p-4 text-xs text-muted-foreground">Loading the file…</p>;
-  if (content.text === null) return <p className="p-4 text-xs text-muted-foreground">This is a binary file.</p>;
+  if (error) return <p className="px-4 text-xs text-bad-read">{error}</p>;
+  if (!content) return <p className="px-4 text-xs text-dim">Loading the file…</p>;
+  if (content.text === null) return <p className="px-4 text-xs text-dim">This is a binary file.</p>;
   return (
     <>
-      {content.isTruncated && (
-        <p className="border-b border-border px-3 py-1.5 text-2xs text-muted-foreground">
-          Showing the first 1 MB of this file.
-        </p>
-      )}
-      <div className="py-2">
-        <SourceText text={content.text} path={path} />
-      </div>
+      {content.isTruncated && <p className="px-4 pb-2 text-xs text-dim">Showing the first 1 MB of this file.</p>}
+      <SourceText text={content.text} path={path} />
     </>
   );
 }
 
 export function FileViewer({ path, content, error, editorName, actions }: FileViewerProps) {
   const openTitle = editorName ? `Open in ${editorName}` : "Pick an editor in Settings first";
+  const clipboard = useCopyToClipboard();
   return (
-    <section aria-label={`File ${path}`} className="flex min-h-0 flex-1 flex-col border-t border-border">
-      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-border px-3">
-        <FileIcon name={path} />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground" title={path}>
+    <section aria-label={`File ${path}`} className="flex min-h-0 flex-[1_1_60%] flex-col border-t border-line">
+      <header className="flex h-10 shrink-0 items-center gap-1 ps-4 pe-2.5 text-text">
+        <span className="min-w-0 flex-1 truncate font-mono text-[13px]" title={path}>
           {path}
         </span>
         <button
           type="button"
-          className={VIEWER_ACTION}
+          className={ICON_BUTTON}
           aria-label="Mention in chat"
           title="Mention in chat"
           onClick={() => actions.onMention(path)}
         >
           <AtSign />
         </button>
-        <CopyButton text={path} label="Copy path" variant="code" />
+        <button
+          type="button"
+          className={ICON_BUTTON}
+          aria-label={clipboard.isCopied ? "Copied" : "Copy path"}
+          title="Copy path"
+          onClick={() => clipboard.copy(path)}
+        >
+          {clipboard.isCopied ? <Check /> : <Copy />}
+        </button>
         <span title={openTitle} className="inline-flex">
           <button
             type="button"
-            className={VIEWER_ACTION}
+            className={ICON_BUTTON}
             aria-label={openTitle}
             disabled={!actions.onOpenInEditor}
             onClick={actions.onOpenInEditor ?? undefined}
@@ -115,19 +111,8 @@ export function FileViewer({ path, content, error, editorName, actions }: FileVi
             <SquareArrowOutUpRight />
           </button>
         </span>
-        <button
-          type="button"
-          className={VIEWER_ACTION}
-          aria-label="Close file"
-          title="Close file"
-          onClick={actions.onClose}
-        >
-          <X />
-        </button>
       </header>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <ViewerBody content={content} error={error} path={path} />
-      </div>
+      <ViewerBody content={content} error={error} path={path} />
     </section>
   );
 }

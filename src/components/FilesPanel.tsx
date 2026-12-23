@@ -1,22 +1,24 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, RotateCw, Search } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import { insertIntoComposer } from "../composerInsertions";
-import { desktopApi, type GitTarget } from "../gitApi";
-import type { Task } from "../types";
+import { desktopApi, gitApi, type GitTarget } from "../gitApi";
+import type { DiffFile, Task } from "../types";
 import { targetKey } from "../useGit";
 import { useLoaded } from "../useLoaded";
 import { useProjectFiles } from "../useProjectFiles";
 import { useEditors } from "../useProjectTools";
 import { explorerApi, type DirEntry } from "../workbenchApi";
 import { FileIcon, FolderIcon } from "./FileIcon";
+import { DiffStat } from "./DiffStat";
 import { FileViewer } from "./FileViewer";
-import { cn, FOCUS_RING, ICON_BUTTON, SIDE_PANEL_TOOLBAR } from "./ui";
+import { cn, FOCUS_RING, TEXT_INPUT } from "./ui";
 import { preferredOf } from "./WorkspaceRows";
 
 const ROOT_PATH = "";
 const MAX_FILTER_RESULTS = 200;
-const INDENT_PER_LEVEL = 12;
+const INDENT_PER_LEVEL = 16;
 const ROW_INSET = 8;
+const FILE_ROW_INSET = 30;
 
 interface FilesPanelProps {
   task: Task;
@@ -38,7 +40,7 @@ function folderOf(path: string): string {
   return path.split("/").slice(0, -1).join("/");
 }
 
-function useDirectoryTree(target: GitTarget) {
+function useDirectoryTree(target: GitTarget, revision: string) {
   const [listings, setListings] = useState<Record<string, Listing>>({});
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set([ROOT_PATH]));
   const key = targetKey(target);
@@ -70,16 +72,35 @@ function useDirectoryTree(target: GitTarget) {
     setExpanded(next);
   }
 
-  function reload() {
-    expanded.forEach(load);
-  }
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+  const isFirstRevision = useRef(true);
 
-  return { listings, expanded, toggle, reload };
+  useEffect(() => {
+    if (isFirstRevision.current) {
+      isFirstRevision.current = false;
+      return;
+    }
+    expandedRef.current.forEach(load);
+  }, [revision]);
+
+  return { listings, expanded, toggle };
+}
+
+type ChangedFiles = Map<string, DiffFile>;
+
+function useChangedFiles(task: Task): ChangedFiles {
+  const loaded = useLoaded(`${task.id}:${task.status}:changed`, () => gitApi.sessionWorktrees(task.id));
+  return useMemo(() => {
+    const worktrees = loaded.data ?? [];
+    const root = worktrees.find((worktree) => worktree.isChatRoot) ?? worktrees[0];
+    return new Map((root?.files ?? []).map((file) => [file.path, file]));
+  }, [loaded.data]);
 }
 
 interface TreeRowProps {
   label: string;
-  depth: number;
+  inset: number;
   isSelected?: boolean;
   isDimmed?: boolean;
   title?: string;
@@ -89,68 +110,72 @@ interface TreeRowProps {
   isExpanded?: boolean;
 }
 
-function TreeRow({ label, depth, isSelected, isDimmed, title, onClick, icon, trailing, isExpanded }: TreeRowProps) {
+function TreeRow({ label, inset, isSelected, isDimmed, title, onClick, icon, trailing, isExpanded }: TreeRowProps) {
   return (
     <button
       type="button"
       title={title ?? label}
-      aria-pressed={isSelected}
+      aria-current={isSelected || undefined}
       aria-expanded={isExpanded}
       onClick={onClick}
-      style={{ paddingInlineStart: ROW_INSET + depth * INDENT_PER_LEVEL }}
+      style={{ paddingInlineStart: inset }}
       className={cn(
-        "group flex h-6.5 w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md pe-2 text-left",
-        "transition-colors hover:bg-accent/60 aria-pressed:bg-accent",
+        "flex h-7.25 w-full min-w-0 cursor-pointer items-center gap-2 rounded-[10px] pe-2.5 text-left text-text",
+        "transition-colors duration-150 hover:bg-hover aria-[current]:bg-press aria-[current]:text-bright",
         isDimmed && "opacity-55",
         FOCUS_RING,
       )}
     >
       {icon}
-      <span className="min-w-0 truncate text-xs text-foreground/85 group-hover:text-foreground">{label}</span>
+      <span className="min-w-0 truncate">{label}</span>
       {trailing}
     </button>
   );
+}
+
+function ChangeStat({ file }: { file: DiffFile | undefined }) {
+  if (!file) return null;
+  return <DiffStat added={file.added} removed={file.removed} className="ms-auto shrink-0 text-xs" />;
 }
 
 interface FolderRowsProps {
   path: string;
   depth: number;
   tree: ReturnType<typeof useDirectoryTree>;
+  changed: ChangedFiles;
   selectedPath: string | null;
   onOpenFile: (path: string) => void;
 }
 
-function FolderRows({ path, depth, tree, selectedPath, onOpenFile }: FolderRowsProps) {
+function FolderRows({ path, depth, tree, changed, selectedPath, onOpenFile }: FolderRowsProps) {
   const listing = tree.listings[path];
-  if (!listing) return <p className="px-3 py-1 text-2xs text-muted-foreground">Loading…</p>;
-  if ("error" in listing) return <p className="px-3 py-1 text-2xs text-error-foreground">{listing.error}</p>;
+  const inset = ROW_INSET + depth * INDENT_PER_LEVEL;
+  if (!listing) return <p className="py-1 text-xs text-dim" style={{ paddingInlineStart: inset }}>Loading…</p>;
+  if ("error" in listing) {
+    return <p className="py-1 text-xs text-bad-read" style={{ paddingInlineStart: inset }}>{listing.error}</p>;
+  }
   if (listing.entries.length === 0 && depth === 0) {
-    return <p className="px-3 py-2 text-xs text-muted-foreground">This folder is empty.</p>;
+    return <p className="px-2 py-2 text-dim">This folder is empty.</p>;
   }
   return (
     <ul role="group">
       {listing.entries.map((entry) => {
         const entryPath = childPath(path, entry.name);
         const isExpanded = entry.isDir && tree.expanded.has(entryPath);
-        const chevron = (
-          <ChevronRight
-            aria-hidden
-            className={cn("size-3 shrink-0 text-muted-foreground/70 transition-transform", isExpanded && "rotate-90")}
-          />
-        );
+        const Chevron = isExpanded ? ChevronDown : ChevronRight;
         return (
           <li key={entry.name}>
             {entry.isDir ? (
               <TreeRow
                 label={entry.name}
                 title={entryPath}
-                depth={depth}
+                inset={inset}
                 isDimmed={entry.isIgnored}
                 isExpanded={isExpanded}
                 icon={
                   <>
-                    {chevron}
-                    <FolderIcon isOpen={isExpanded} />
+                    <Chevron aria-hidden strokeWidth={2} className="-me-0.5 size-3.5 shrink-0 text-dim" />
+                    <FolderIcon />
                   </>
                 }
                 onClick={() => tree.toggle(entryPath)}
@@ -159,10 +184,11 @@ function FolderRows({ path, depth, tree, selectedPath, onOpenFile }: FolderRowsP
               <TreeRow
                 label={entry.name}
                 title={entryPath}
-                depth={depth}
+                inset={inset + FILE_ROW_INSET - ROW_INSET}
                 isDimmed={entry.isIgnored}
                 isSelected={entryPath === selectedPath}
-                icon={<FileIcon name={entry.name} className="ms-4.5" />}
+                icon={<FileIcon />}
+                trailing={<ChangeStat file={changed.get(entryPath)} />}
                 onClick={() => onOpenFile(entryPath)}
               />
             )}
@@ -171,6 +197,7 @@ function FolderRows({ path, depth, tree, selectedPath, onOpenFile }: FolderRowsP
                 path={entryPath}
                 depth={depth + 1}
                 tree={tree}
+                changed={changed}
                 selectedPath={selectedPath}
                 onOpenFile={onOpenFile}
               />
@@ -185,16 +212,17 @@ function FolderRows({ path, depth, tree, selectedPath, onOpenFile }: FolderRowsP
 interface FilteredFilesProps {
   files: string[];
   query: string;
+  changed: ChangedFiles;
   selectedPath: string | null;
   onOpenFile: (path: string) => void;
 }
 
-function FilteredFiles({ files, query, selectedPath, onOpenFile }: FilteredFilesProps) {
+function FilteredFiles({ files, query, changed, selectedPath, onOpenFile }: FilteredFilesProps) {
   const needle = query.toLowerCase();
   const matches = files
     .filter((path) => !path.endsWith("/") && path.toLowerCase().includes(needle))
     .slice(0, MAX_FILTER_RESULTS);
-  if (matches.length === 0) return <p className="px-3 py-2 text-xs text-muted-foreground">No files match.</p>;
+  if (matches.length === 0) return <p className="px-4 py-6 text-center text-dim">No files match</p>;
   return (
     <ul>
       {matches.map((path) => (
@@ -202,13 +230,14 @@ function FilteredFiles({ files, query, selectedPath, onOpenFile }: FilteredFiles
           <TreeRow
             label={fileName(path)}
             title={path}
-            depth={0}
+            inset={ROW_INSET + 2}
             isSelected={path === selectedPath}
-            icon={<FileIcon name={path} />}
+            icon={<FileIcon />}
             trailing={
-              <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground/70">
-                {folderOf(path)}
-              </span>
+              <>
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-dim">{folderOf(path)}</span>
+                <ChangeStat file={changed.get(path)} />
+              </>
             }
             onClick={() => onOpenFile(path)}
           />
@@ -220,12 +249,14 @@ function FilteredFiles({ files, query, selectedPath, onOpenFile }: FilteredFiles
 
 export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) {
   const target = useMemo<GitTarget>(() => ({ chat: task.id }), [task.id]);
-  const tree = useDirectoryTree(target);
+  const tree = useDirectoryTree(target, task.status);
+  const changed = useChangedFiles(task);
   const editor = preferredOf(useEditors().data ?? [], preferredEditor);
   const projectFiles = useProjectFiles(target);
   const [query, setQuery] = useState("");
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const file = useLoaded(selectedPath === null ? null : `${task.id}:${selectedPath}`, () =>
+  const [chosenPath, setChosenPath] = useState<string | null>(null);
+  const selectedPath = chosenPath ?? changed.keys().next().value ?? null;
+  const file = useLoaded(selectedPath === null ? null : `${task.id}:${selectedPath}:${task.status}`, () =>
     explorerApi.readFile(target, selectedPath ?? ROOT_PATH),
   );
   const isFiltering = query.trim() !== "";
@@ -237,47 +268,40 @@ export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) 
 
   return (
     <>
-      <header className={SIDE_PANEL_TOOLBAR}>
-        <label className="relative flex min-w-0 flex-1 items-center">
-          <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
-          <input
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Filter files"
-            aria-label="Filter files"
-            className={cn(
-              "h-7 w-full min-w-0 rounded-md border border-input bg-background ps-7 pe-2 text-xs text-foreground",
-              "outline-none placeholder:text-placeholder focus-visible:border-ring dark:bg-input/32",
-            )}
-          />
-        </label>
-        <button
-          type="button"
-          className={cn(ICON_BUTTON, "size-7 [&_svg]:size-3.5")}
-          aria-label="Refresh files"
-          title="Refresh files"
-          onClick={tree.reload}
-        >
-          <RotateCw />
-        </button>
-      </header>
+      <div className="flex min-h-10 shrink-0 items-center px-4 pt-0.5 pb-2.5">
+        <input
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          type="text"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Filter files"
+          aria-label="Filter files"
+          className={TEXT_INPUT}
+        />
+      </div>
       <nav
         aria-label="File tree"
-        className={cn("min-h-0 overflow-y-auto p-1.5", selectedPath ? "max-h-[38%] shrink-0" : "flex-1")}
+        className={cn("min-h-0 overflow-y-auto px-2 pb-2", selectedPath ? "flex-[1_1_40%]" : "flex-1")}
       >
         {isFiltering ? (
           <FilteredFiles
             files={projectFiles}
             query={query.trim()}
+            changed={changed}
             selectedPath={selectedPath}
-            onOpenFile={setSelectedPath}
+            onOpenFile={setChosenPath}
           />
         ) : (
-          <FolderRows path={ROOT_PATH} depth={0} tree={tree} selectedPath={selectedPath} onOpenFile={setSelectedPath} />
+          <FolderRows
+            path={ROOT_PATH}
+            depth={0}
+            tree={tree}
+            changed={changed}
+            selectedPath={selectedPath}
+            onOpenFile={setChosenPath}
+          />
         )}
       </nav>
       {selectedPath && (
@@ -289,7 +313,6 @@ export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) 
           actions={{
             onMention: (path) => insertIntoComposer(`@${path} `),
             onOpenInEditor: editor ? openInEditor : null,
-            onClose: () => setSelectedPath(null),
           }}
         />
       )}

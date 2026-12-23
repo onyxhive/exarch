@@ -1,12 +1,12 @@
-import { useState } from "react";
-import { ChevronLeft, ChevronRight, FileText, RotateCw } from "lucide-react";
-import { parseUnifiedDiff, type ParsedFileDiff } from "../diffText";
+import { useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
+import { parseUnifiedDiff } from "../diffText";
 import { gitApi } from "../gitApi";
 import type { DiffFile, SessionWorktree, Task } from "../types";
 import { useLoaded } from "../useLoaded";
+import { DiffFileCard } from "./DiffFileCard";
 import { DiffStat, totalOf } from "./DiffStat";
-import { UnifiedDiff } from "./UnifiedDiff";
-import { cn, FOCUS_RING, ICON_BUTTON, SIDE_PANEL_TOOLBAR } from "./ui";
+import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 
 interface OpenWorktree {
   chatId: string;
@@ -14,162 +14,121 @@ interface OpenWorktree {
   revision: string;
 }
 
-function fileName(path: string): string {
-  return path.split("/").pop() ?? path;
-}
-
-function folderOf(path: string): string {
-  return path.split("/").slice(0, -1).join("/");
-}
+const PANEL_HEAD = "flex min-h-10 shrink-0 items-center gap-2.5 px-4 pt-0.5 pb-2.5";
 
 function countLabel(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-function ChangeSummary({ files }: { files: DiffFile[] }) {
-  if (files.length === 0) return <span className="shrink-0 text-xs text-muted-foreground">Clean</span>;
+function EmptyState({ title, detail }: { title: string; detail: string }) {
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-      {countLabel(files.length, "file")}
-      <span aria-hidden="true">·</span>
-      <DiffStat added={totalOf(files, "added")} removed={totalOf(files, "removed")} />
-    </span>
+    <div className="m-auto px-4 py-6 text-center text-dim">
+      <p className="font-semibold text-text">{title}</p>
+      <p className="mt-0.5">{detail}</p>
+    </div>
   );
 }
 
-function WorktreeName({ worktree }: { worktree: SessionWorktree }) {
+function ChangeTotals({ files }: { files: DiffFile[] }) {
   return (
-    <span title={worktree.path} className="flex min-w-0 flex-1 items-baseline gap-2">
-      <span className="max-w-full shrink-0 truncate font-medium text-foreground">{worktree.name}</span>
-      <span className="min-w-0 truncate text-xs text-muted-foreground">{worktree.branch ?? "detached"}</span>
-    </span>
+    <>
+      <span className="shrink-0 font-semibold text-bright">{countLabel(files.length, "file")}</span>
+      <DiffStat added={totalOf(files, "added")} removed={totalOf(files, "removed")} className="shrink-0 text-xs" />
+    </>
   );
 }
 
-function useWorktreeFileDiff({ chatId, worktree, revision }: OpenWorktree, path: string | null) {
-  const key = path ? `${chatId}:${worktree.path}:${path}:${revision}` : null;
-  const diff = useLoaded(key, () => gitApi.sessionWorktreeDiff(chatId, worktree.path, path));
-  return {
-    diffs: parseUnifiedDiff(diff.data?.text ?? ""),
-    isTruncated: diff.data?.isTruncated ?? false,
-    isLoading: diff.isLoading,
-    error: diff.error,
-  };
+function RefreshButton({ onRefresh }: { onRefresh: () => void }) {
+  return (
+    <button type="button" className={ICON_BUTTON} aria-label="Refresh changes" title="Refresh" onClick={onRefresh}>
+      <RotateCw />
+    </button>
+  );
+}
+
+function WorktreeChanges({ open, onBack, onRefresh }: { open: OpenWorktree; onBack: (() => void) | null; onRefresh: () => void }) {
+  const { chatId, worktree, revision } = open;
+  const loaded = useLoaded(`${chatId}:${worktree.path}:${revision}`, () =>
+    gitApi.sessionWorktreeDiff(chatId, worktree.path, null),
+  );
+  const text = loaded.data?.text ?? "";
+  const diffs = useMemo(() => parseUnifiedDiff(text), [text]);
+  const { files } = worktree;
+
+  return (
+    <>
+      <div className={PANEL_HEAD}>
+        {onBack && (
+          <button
+            type="button"
+            className={cn(ICON_BUTTON, "-ms-2")}
+            aria-label="Back to worktrees"
+            title="Back to worktrees"
+            onClick={onBack}
+          >
+            <ChevronLeft />
+          </button>
+        )}
+        <ChangeTotals files={files} />
+        <span title={worktree.path} className="min-w-0 truncate text-soft">
+          {onBack ? worktree.name : (worktree.branch ?? "detached")}
+        </span>
+        <span className="min-w-0 flex-1" />
+        <RefreshButton onRefresh={onRefresh} />
+      </div>
+      {files.length === 0 && <EmptyState title="No changes yet" detail="Edits from this chat show up here." />}
+      {files.length > 0 && (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-4">
+          {loaded.data?.isTruncated && <p className="px-1 pb-2 text-xs text-dim">The diff is too large and was cut short.</p>}
+          {loaded.error && <p className="px-1 pb-2 text-xs text-bad-read">{loaded.error}</p>}
+          {files.map((file) => (
+            <DiffFileCard
+              key={file.path}
+              path={file.path}
+              added={file.added}
+              removed={file.removed}
+              diff={diffs.find((diff) => diff.path === file.path) ?? null}
+              isLoading={loaded.isLoading}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
 }
 
 function WorktreeList({ worktrees, onOpen }: { worktrees: SessionWorktree[]; onOpen: (path: string) => void }) {
   return (
-    <ul className="flex flex-col p-1.5">
+    <ul className="flex flex-col px-2 pb-2">
       {worktrees.map((worktree) => (
         <li key={worktree.path}>
           <button
             type="button"
+            title={worktree.path}
             onClick={() => onOpen(worktree.path)}
             className={cn(
-              "group flex h-8 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 text-left text-sm",
-              "transition-colors hover:bg-accent/60",
+              "group flex h-10 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-[10px] px-2.5 text-left",
+              "transition-colors duration-150 hover:bg-hover",
               FOCUS_RING,
             )}
           >
-            <WorktreeName worktree={worktree} />
-            {worktree.isChatRoot && <span className="shrink-0 text-xs text-muted-foreground/70">current</span>}
-            <ChangeSummary files={worktree.files} />
-            <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/70 group-hover:text-foreground" />
+            <span className="min-w-0 truncate font-medium text-bright">{worktree.name}</span>
+            <span className="min-w-0 flex-1 truncate text-soft">{worktree.branch ?? "detached"}</span>
+            {worktree.isChatRoot && <span className="shrink-0 text-dim">current</span>}
+            {worktree.files.length === 0 ? (
+              <span className="shrink-0 text-dim">Clean</span>
+            ) : (
+              <DiffStat
+                added={totalOf(worktree.files, "added")}
+                removed={totalOf(worktree.files, "removed")}
+                className="shrink-0 text-xs"
+              />
+            )}
+            <ChevronRight aria-hidden className="size-4 shrink-0 text-dim group-hover:text-bright" />
           </button>
         </li>
       ))}
     </ul>
-  );
-}
-
-interface FileListProps {
-  files: DiffFile[];
-  selectedPath: string | null;
-  onSelect: (path: string) => void;
-}
-
-function FileList({ files, selectedPath, onSelect }: FileListProps) {
-  return (
-    <ul className="flex flex-col p-2">
-      {files.map((file) => (
-        <li key={file.path}>
-          <button
-            type="button"
-            title={file.path}
-            aria-pressed={file.path === selectedPath}
-            onClick={() => onSelect(file.path)}
-            className={cn(
-              "group flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-left",
-              "transition-colors hover:bg-accent/60 aria-pressed:bg-accent",
-              FOCUS_RING,
-            )}
-          >
-            <FileText className="size-3.5 shrink-0 text-muted-foreground/70" />
-            <span className="min-w-0 truncate font-mono text-xs text-foreground/85 group-hover:text-foreground">
-              {fileName(file.path)}
-            </span>
-            <span className="min-w-0 flex-1 truncate font-mono text-2xs text-muted-foreground/70">
-              {folderOf(file.path)}
-            </span>
-            <DiffStat added={file.added} removed={file.removed} className="shrink-0 text-3xs" />
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-interface SelectedFileDiffProps {
-  path: string;
-  diff: ParsedFileDiff | null;
-  isLoading: boolean;
-}
-
-function SelectedFileDiff({ path, diff, isLoading }: SelectedFileDiffProps) {
-  return (
-    <section aria-label={`Diff of ${path}`} className="min-h-0 flex-1 overflow-y-auto border-t border-border">
-      <header
-        className={cn(
-          "sticky top-0 z-10 flex h-9 items-center gap-2 border-b border-border bg-background/95 px-3",
-          "backdrop-blur-sm",
-        )}
-      >
-        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate font-mono text-xs text-foreground" title={path}>
-          {path}
-        </span>
-      </header>
-      {diff && <UnifiedDiff diff={diff} />}
-      {!diff && (
-        <p className="p-4 text-xs text-muted-foreground">
-          {isLoading ? "Loading the diff…" : "No text diff for this file"}
-        </p>
-      )}
-    </section>
-  );
-}
-
-function WorktreeChanges(open: OpenWorktree) {
-  const [chosenPath, setChosenPath] = useState<string | null>(null);
-  const { files } = open.worktree;
-  const selectedPath = files.some((file) => file.path === chosenPath) ? chosenPath : (files[0]?.path ?? null);
-  const shown = useWorktreeFileDiff(open, selectedPath);
-  const selectedDiff = shown.diffs.find((diff) => diff.path === selectedPath) ?? null;
-
-  if (files.length === 0) {
-    return <p className="px-4 py-10 text-center text-xs text-muted-foreground">No changes in this worktree</p>;
-  }
-  return (
-    <>
-      {shown.isTruncated && (
-        <p className="px-4 pt-2 text-2xs text-muted-foreground">The diff is too large and was cut short</p>
-      )}
-      {shown.error && <p className="px-4 pt-2 text-2xs text-error-foreground">{shown.error}</p>}
-      <div className="max-h-[38%] shrink-0 overflow-y-auto">
-        <FileList files={files} selectedPath={selectedPath} onSelect={setChosenPath} />
-      </div>
-      {selectedPath && <SelectedFileDiff path={selectedPath} diff={selectedDiff} isLoading={shown.isLoading} />}
-    </>
   );
 }
 
@@ -184,48 +143,32 @@ export function DiffPanel({ task }: { task: Task }) {
   const revision = `${task.status}:${refreshCount}`;
   const loaded = useLoaded(`${task.id}:${revision}`, () => gitApi.sessionWorktrees(task.id));
   const worktrees = loaded.data ?? [];
-  const hasChoice = worktrees.length > 1;
   const opened = openedWorktree(worktrees, openPath);
+  const refresh = () => setRefreshCount((count) => count + 1);
 
+  if (loaded.error) return <EmptyState title="Could not load the changes" detail={loaded.error} />;
+  if (worktrees.length === 0) {
+    if (loaded.isLoading) return <p className="m-auto text-dim">Loading the changes…</p>;
+    return <EmptyState title="No changes yet" detail="Edits from this chat show up here." />;
+  }
+  if (opened) {
+    return (
+      <WorktreeChanges
+        key={opened.path}
+        open={{ chatId: task.id, worktree: opened, revision }}
+        onBack={worktrees.length > 1 ? () => setOpenPath(null) : null}
+        onRefresh={refresh}
+      />
+    );
+  }
   return (
     <>
-      <header className={SIDE_PANEL_TOOLBAR}>
-        {opened && hasChoice && (
-          <button
-            type="button"
-            className={ICON_BUTTON}
-            aria-label="Back to worktrees"
-            title="Back to worktrees"
-            onClick={() => setOpenPath(null)}
-          >
-            <ChevronLeft />
-          </button>
-        )}
-        {opened && <WorktreeName worktree={opened} />}
-        {opened && <ChangeSummary files={opened.files} />}
-        {!opened && (
-          <span className="min-w-0 flex-1 text-xs text-muted-foreground">
-            {hasChoice && countLabel(worktrees.length, "worktree")}
-          </span>
-        )}
-        <button
-          type="button"
-          className={ICON_BUTTON}
-          aria-label="Refresh diff"
-          title="Refresh"
-          onClick={() => setRefreshCount((count) => count + 1)}
-        >
-          <RotateCw />
-        </button>
-      </header>
-      {loaded.error && <p className="px-4 py-6 text-center text-xs text-error-foreground">{loaded.error}</p>}
-      {!loaded.error && worktrees.length === 0 && (
-        <p className="px-4 py-10 text-center text-xs text-muted-foreground">
-          {loaded.isLoading ? "Loading…" : "No worktrees for this chat"}
-        </p>
-      )}
-      {opened && <WorktreeChanges key={opened.path} chatId={task.id} worktree={opened} revision={revision} />}
-      {!opened && worktrees.length > 0 && <WorktreeList worktrees={worktrees} onOpen={setOpenPath} />}
+      <div className={PANEL_HEAD}>
+        <span className="font-semibold text-bright">{countLabel(worktrees.length, "worktree")}</span>
+        <span className="min-w-0 flex-1" />
+        <RefreshButton onRefresh={refresh} />
+      </div>
+      <WorktreeList worktrees={worktrees} onOpen={setOpenPath} />
     </>
   );
 }

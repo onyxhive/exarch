@@ -3,8 +3,6 @@ import { CHAT_CHOICE_SETTING as CHOICE_SETTING, DEFAULT_EFFORT, DEFAULT_MODEL } 
 import { ChatHeader, type ChatHeaderActions } from "./components/ChatHeader";
 import { ChatView, type ChatActions } from "./components/ChatView";
 import { CommandPalette, type PaletteActions } from "./components/CommandPalette";
-import { DiffPanel } from "./components/DiffPanel";
-import { FilesPanel } from "./components/FilesPanel";
 import type { AgentChoice } from "./components/ComposerControls";
 import { NewChat, type ChatStart } from "./components/NewChat";
 import { NotificationCenter } from "./components/NotificationCenter";
@@ -12,7 +10,6 @@ import { UsageCenter } from "./components/UsageCenter";
 import { prAuthorFilterFrom, PullRequestsPage, type PullRequestSelection } from "./components/PullRequestsPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { SidePanel } from "./components/SidePanel";
-import { SubagentsPanel } from "./components/SubagentsPanel";
 import { Sidebar, type SidebarActions } from "./components/Sidebar";
 import { TerminalDrawer } from "./components/TerminalDrawer";
 import { defaultPermissionModeOf, PERMISSION_MODE_SETTING } from "./permissionModes";
@@ -24,7 +21,7 @@ import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { EMPTY_FEED } from "./feed";
 import { PR_AUTHOR_FILTER_SETTING, PREFERRED_EDITOR_SETTING, WORK_IN_WORKTREES_SETTING } from "./gitApi";
 import { displayTitle, toTask } from "./tasks";
-import type { Chat, Provider, Task, TaskStatus, Toast } from "./types";
+import type { Chat, Provider, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
 import { commandsByRecentUse } from "./planUsage";
 import { useChats } from "./useChats";
@@ -36,7 +33,7 @@ import { setPullRequestOpener } from "./links";
 import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn, isToggleOn } from "./preferences";
 import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotifications";
 import { useSettings } from "./useSettings";
-import { useWorkbench, type SidePanelTab } from "./useWorkbench";
+import { useWorkbench } from "./useWorkbench";
 import { useWorkspaces } from "./useWorkspaces";
 
 const DEFAULT_CHOICE: AgentChoice = {
@@ -90,10 +87,8 @@ export default function App() {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const isFullscreen = useIsFullscreen();
-  const workbench = useWorkbench();
-  const { toggleTerminal, selectSidePanelTab, openAgent } = workbench;
-  const sidePanelTabRef = useRef(workbench.sidePanelTab);
-  sidePanelTabRef.current = workbench.sidePanelTab;
+  const workbench = useWorkbench({ onOpenSidePanel: () => setIsSidePanelOpen(true) });
+  const { toggleTerminal } = workbench;
   const [toasts, setToasts] = useState<Toast[]>([]);
   const notificationHistory = useNotificationHistory();
 
@@ -200,17 +195,6 @@ export default function App() {
     setIsSidePanelOpen(!isSidePanelOpenRef.current);
   }
 
-  function toggleSidePanelTab(tab: SidePanelTab) {
-    const isShowingTab = isSidePanelOpenRef.current && sidePanelTabRef.current === tab;
-    selectSidePanelTab(tab);
-    setIsSidePanelOpen(!isShowingTab);
-  }
-
-  function openSubagents(agentId: string | null) {
-    openAgent(agentId);
-    setIsSidePanelOpen(true);
-  }
-
   function openChatAtOffset(offset: number) {
     const chatIds = sidebarChatIdsRef.current;
     if (chatIds.length === 0) return;
@@ -223,9 +207,8 @@ export default function App() {
     const commands: Record<ShortcutCommand, () => void> = {
       newChat: () => openNewChat(),
       toggleSidebar: () => setIsSidebarOpen((isOpen) => !isOpen),
-      toggleChangesPanel: () => toggleSidePanelTab("changes"),
+      toggleSidePanel,
       toggleTerminal,
-      toggleFilesPanel: () => toggleSidePanelTab("files"),
       nextChat: () => openChatAtOffset(1),
       previousChat: () => openChatAtOffset(-1),
       nextWaitingChat: () => jumpToNextWaitingRef.current(),
@@ -334,7 +317,7 @@ export default function App() {
     onChangeFastMode: (fastMode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { fastMode })),
     onChangeUltracode: (ultracode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { ultracode })),
     onChangeAgent: (agent) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { agent })),
-    onOpenSubagents: openSubagents,
+    onOpenSubagents: () => remember(SUBAGENT_TRAY_COLLAPSED_SETTING, "false"),
     onToggleSubagentTray: () => remember(SUBAGENT_TRAY_COLLAPSED_SETTING, String(!isSubagentTrayCollapsed)),
     onChangePermissionMode: (permissionMode) => {
       remember(PERMISSION_MODE_SETTING, permissionMode);
@@ -345,10 +328,7 @@ export default function App() {
   const chatHeaderActions: ChatHeaderActions = {
     onToggleSidePanel: toggleSidePanel,
     onToggleTerminal: toggleTerminal,
-    onOpenSidePanel: (sidePanelView) => {
-      workbench.openSidePanel(sidePanelView);
-      setIsSidePanelOpen(true);
-    },
+    onOpenSidePanel: workbench.openSidePanel,
   };
 
   const sidebarActions: SidebarActions = {
@@ -405,31 +385,6 @@ export default function App() {
         actions={chatHeaderActions}
       />
     );
-  }
-
-  function renderSidePanelTab(task: Task) {
-    if (workbench.sidePanelTab === "files") {
-      return (
-        <FilesPanel
-          key={task.id}
-          task={task}
-          preferredEditor={settings?.[PREFERRED_EDITOR_SETTING]}
-          onError={showError}
-        />
-      );
-    }
-    if (workbench.sidePanelTab === "agents") {
-      return (
-        <SubagentsPanel
-          key={task.id}
-          task={task}
-          projectPath={projects.find((project) => project.id === task.projectId)?.path ?? null}
-          agentId={workbench.openedAgentId}
-          onOpenAgent={openAgent}
-        />
-      );
-    }
-    return <DiffPanel key={task.id} task={task} />;
   }
 
   function renderMain() {
@@ -544,7 +499,10 @@ export default function App() {
           isSidebarOpen ? "left-[calc(var(--sidebar-width)+var(--float-gap))]" : "left-0",
         )}
       >
-        <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-col">
+        <div
+          data-tauri-drag-region
+          className={isSidePanelVisible && workbench.isSidePanelFull ? "hidden" : "flex min-w-0 flex-1 flex-col"}
+        >
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TopBar isSidebarOpen={isSidebarOpen} onNewChat={() => openNewChat()}>{renderHeading()}</TopBar>
             {renderMain()}
@@ -560,9 +518,12 @@ export default function App() {
           )}
         </div>
         {isSidePanelVisible && (
-          <SidePanel tab={workbench.sidePanelTab} onSelectTab={selectSidePanelTab}>
-            {renderSidePanelTab(selectedTask)}
-          </SidePanel>
+          <SidePanel
+            workbench={workbench}
+            task={selectedTask}
+            preferredEditor={settings?.[PREFERRED_EDITOR_SETTING]}
+            onError={showError}
+          />
         )}
       </main>
       <SidebarToggle isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />

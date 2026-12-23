@@ -1,9 +1,8 @@
 export type ShortcutCommand =
   | "newChat"
   | "toggleSidebar"
-  | "toggleChangesPanel"
+  | "toggleSidePanel"
   | "toggleTerminal"
-  | "toggleFilesPanel"
   | "nextChat"
   | "previousChat"
   | "nextWaitingChat"
@@ -18,10 +17,9 @@ export const KEYBINDINGS: Keybinding[] = [
   { combo: "n", command: "newChat" },
   { combo: "shift+o", command: "newChat" },
   { combo: "b", command: "toggleSidebar" },
-  { combo: "d", command: "toggleChangesPanel" },
-  { combo: "alt+b", command: "toggleChangesPanel" },
+  { combo: "d", command: "toggleSidePanel" },
+  { combo: "alt+b", command: "toggleSidePanel" },
   { combo: "j", command: "toggleTerminal" },
-  { combo: "shift+e", command: "toggleFilesPanel" },
   { combo: "ctrl+tab", command: "nextChat" },
   { combo: "ctrl+shift+tab", command: "previousChat" },
   { combo: "g", command: "nextWaitingChat" },
@@ -31,9 +29,8 @@ export const KEYBINDINGS: Keybinding[] = [
 export const SHORTCUT_COMMAND_TITLES: Record<ShortcutCommand, string> = {
   newChat: "New chat",
   toggleSidebar: "Toggle sidebar",
-  toggleChangesPanel: "Toggle changes panel",
+  toggleSidePanel: "Toggle side panel",
   toggleTerminal: "Toggle terminal",
-  toggleFilesPanel: "Toggle files panel",
   nextChat: "Next chat",
   previousChat: "Previous chat",
   nextWaitingChat: "Next chat that needs you",

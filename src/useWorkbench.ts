@@ -1,46 +1,50 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { clampedDrawerHeight } from "./components/TerminalDrawer";
 
-const DEFAULT_TERMINAL_HEIGHT = 280;
-
-export type SidePanelTab = "files" | "changes" | "agents";
+const DEFAULT_TERMINAL_HEIGHT = 232;
 
 export type SidePanelView = "files" | "changes" | "pr";
 
 export interface Workbench {
   isTerminalOpen: boolean;
   terminalHeight: number;
-  sidePanelTab: SidePanelTab;
-  openedAgentId: string | null;
+  sidePanelView: SidePanelView;
+  isSidePanelFull: boolean;
   toggleTerminal: () => void;
   showTerminal: () => void;
   hideTerminal: () => void;
   resizeTerminal: (height: number) => void;
-  selectSidePanelTab: (tab: SidePanelTab) => void;
-  openAgent: (agentId: string | null) => void;
+  selectSidePanelView: (view: SidePanelView) => void;
   openSidePanel: (view: SidePanelView) => void;
+  toggleSidePanelFull: () => void;
 }
 
-export function useWorkbench(): Workbench {
+interface WorkbenchOptions {
+  onOpenSidePanel: () => void;
+}
+
+export function useWorkbench({ onOpenSidePanel }: WorkbenchOptions): Workbench {
   const [isTerminalOpen, setIsTerminalOpen] = useState(false);
   const [terminalHeight, setTerminalHeight] = useState(() => clampedDrawerHeight(DEFAULT_TERMINAL_HEIGHT));
-  const [sidePanelTab, setSidePanelTab] = useState<SidePanelTab>("changes");
-  const [openedAgentId, setOpenedAgentId] = useState<string | null>(null);
+  const [sidePanelView, setSidePanelView] = useState<SidePanelView>("files");
+  const [isSidePanelFull, setIsSidePanelFull] = useState(false);
+  const onOpenSidePanelRef = useRef(onOpenSidePanel);
+  onOpenSidePanelRef.current = onOpenSidePanel;
 
   return {
     isTerminalOpen,
     terminalHeight,
-    sidePanelTab,
-    openedAgentId,
+    sidePanelView,
+    isSidePanelFull,
     toggleTerminal: useCallback(() => setIsTerminalOpen((isOpen) => !isOpen), []),
     showTerminal: useCallback(() => setIsTerminalOpen(true), []),
     hideTerminal: useCallback(() => setIsTerminalOpen(false), []),
     resizeTerminal: setTerminalHeight,
-    selectSidePanelTab: setSidePanelTab,
-    openAgent: useCallback((agentId: string | null) => {
-      setOpenedAgentId(agentId);
-      setSidePanelTab("agents");
+    selectSidePanelView: setSidePanelView,
+    openSidePanel: useCallback((view: SidePanelView) => {
+      setSidePanelView(view);
+      onOpenSidePanelRef.current();
     }, []),
-    openSidePanel: useCallback((view: SidePanelView) => setSidePanelTab(view === "pr" ? "changes" : view), []),
+    toggleSidePanelFull: useCallback(() => setIsSidePanelFull((isFull) => !isFull), []),
   };
 }
