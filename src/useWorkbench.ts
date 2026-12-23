@@ -5,6 +5,8 @@ const DEFAULT_TERMINAL_HEIGHT = 280;
 
 export type SidePanelTab = "files" | "changes" | "agents";
 
+export type SidePanelView = "files" | "changes" | "pr";
+
 export interface Workbench {
   isTerminalOpen: boolean;
   terminalHeight: number;
@@ -16,6 +18,7 @@ export interface Workbench {
   resizeTerminal: (height: number) => void;
   selectSidePanelTab: (tab: SidePanelTab) => void;
   openAgent: (agentId: string | null) => void;
+  openSidePanel: (view: SidePanelView) => void;
 }
 
 export function useWorkbench(): Workbench {
@@ -38,5 +41,6 @@ export function useWorkbench(): Workbench {
       setOpenedAgentId(agentId);
       setSidePanelTab("agents");
     }, []),
+    openSidePanel: useCallback((view: SidePanelView) => setSidePanelTab(view === "pr" ? "changes" : view), []),
   };
 }
