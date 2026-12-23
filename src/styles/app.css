@@ -105,7 +105,6 @@
   --sheet-radius: 20px;
 
   --radius: 0.75rem;
-  --provider-claude: #d97757;
   --mention: var(--call);
   --control-radius: 9999px;
   --topbar-height: 54px;
@@ -122,7 +121,6 @@
   --foreground: var(--text);
   --card: var(--sheet);
   --popover: var(--pop);
-  --surface-raised: var(--raised);
   --primary: var(--bright);
   --primary-foreground: var(--ink);
   --secondary: var(--well);
@@ -170,10 +168,8 @@
   --sidebar-row-active: var(--sel);
   --sidebar-border: var(--line);
   --composer-surface: var(--composer);
-  --composer-outline: transparent;
   --composer-shadow: var(--lift-1);
   --popover-shadow: var(--e-pop);
-  --popover-outline: transparent;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -458,12 +454,6 @@
   isolation: isolate;
 }
 
-@utility surface-card {
-  background: var(--sheet);
-  border-radius: var(--sheet-radius);
-  box-shadow: var(--lift-2);
-}
-
 @utility capsule {
   position: relative;
   display: flex;
@@ -486,12 +476,6 @@
   padding: 3px;
   border-radius: 9999px;
   background: var(--fill);
-}
-
-@utility sidebar-float {
-  border-radius: var(--sidebar-radius);
-  background: var(--g-side);
-  box-shadow: var(--e-side);
 }
 
 @utility motion-spring {
@@ -532,10 +516,6 @@
   color: var(--mention);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
-}
-
-@utility composer-outline {
-  box-shadow: var(--composer-shadow);
 }
 
 @keyframes live-tool-shine {
