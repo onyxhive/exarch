@@ -68,10 +68,10 @@ export function isDarkScheme(): boolean {
 export function terminalTheme(): ITheme {
   return {
     ...(isDarkScheme() ? DARK_ANSI : LIGHT_ANSI),
-    background: resolvedColor("--background"),
+    background: resolvedColor("--well"),
     foreground: resolvedColor("--foreground"),
     cursor: resolvedColor("--foreground"),
-    cursorAccent: resolvedColor("--background"),
+    cursorAccent: resolvedColor("--well"),
     selectionBackground: resolvedColor("--primary", 0.28),
   };
 }

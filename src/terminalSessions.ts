@@ -15,7 +15,8 @@ import {
 
 const INITIAL_COLUMNS = 80;
 const INITIAL_ROWS = 24;
-const FONT_SIZE = 12;
+const FONT_SIZE = 12.5;
+const LINE_HEIGHT = 1.6;
 const TERMINAL_FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
 const SCROLLBACK_LINES = 5000;
 const EXITED_NOTICE = "\r\n\x1b[2m[process exited]\x1b[0m\r\n";
@@ -94,6 +95,7 @@ function createTerminal(): { terminal: Terminal; fit: FitAddon } {
   const terminal = new Terminal({
     fontFamily: TERMINAL_FONT,
     fontSize: FONT_SIZE,
+    lineHeight: LINE_HEIGHT,
     cursorBlink: true,
     scrollback: SCROLLBACK_LINES,
     theme: terminalTheme(),

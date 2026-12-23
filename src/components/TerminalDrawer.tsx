@@ -1,6 +1,6 @@
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useLayoutEffect, useRef, type PointerEvent } from "react";
-import { ChevronDown, Plus, SquareTerminal, X } from "lucide-react";
+import { Plus, SquareTerminal, X } from "lucide-react";
 import {
   attachTerminal,
   closeTerminal,
@@ -10,10 +10,15 @@ import {
   useChatTerminals,
   type TerminalSession,
 } from "../terminalSessions";
-import { cn, FOCUS_RING, GHOST_BUTTON, ICON_BUTTON } from "./ui";
+import { cn, FOCUS_RING, ICON_BUTTON, OUTLINE_BUTTON } from "./ui";
 
 const MIN_HEIGHT = 140;
 const MAX_HEIGHT_SHARE = 0.7;
+const KEYBOARD_RESIZE_STEP = 24;
+const KEYBOARD_RESIZE_STEPS: Record<string, number> = {
+  ArrowUp: KEYBOARD_RESIZE_STEP,
+  ArrowDown: -KEYBOARD_RESIZE_STEP,
+};
 
 interface TerminalDrawerProps {
   chatId: string;
@@ -44,7 +49,7 @@ function TerminalViewport({ session }: { session: TerminalSession }) {
     return () => observer.disconnect();
   }, [session]);
 
-  return <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden px-3 pt-2 pb-1" />;
+  return <div ref={containerRef} className="min-h-0 flex-1 overflow-hidden ps-3.5 pe-2 pt-0.5 pb-2.5" />;
 }
 
 interface TerminalTabProps {
@@ -55,34 +60,37 @@ interface TerminalTabProps {
 function TerminalTab({ session, isActive }: TerminalTabProps) {
   return (
     <div
-      role="tab"
-      aria-selected={isActive}
       className={cn(
-        "group flex h-7 shrink-0 items-center rounded-md text-xs transition-colors",
-        isActive ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+        "group flex h-7.5 shrink-0 items-center rounded-full text-soft transition-colors duration-150",
+        isActive ? "bg-raised text-bright shadow-lift-btn" : "hover:bg-hover",
       )}
     >
       <button
         type="button"
+        aria-pressed={isActive}
         onClick={() => selectTerminal(session)}
-        className={cn("flex h-full cursor-pointer items-center gap-1.5 rounded-md ps-2 pe-1", FOCUS_RING)}
+        className={cn(
+          "flex h-full cursor-pointer items-center gap-1.75 rounded-full ps-3 font-medium",
+          isActive ? "pe-1.5" : "pe-3 group-hover:pe-1.5 group-has-focus-visible:pe-1.5",
+          FOCUS_RING,
+        )}
       >
-        <SquareTerminal aria-hidden className="size-3.5 shrink-0" />
-        <span className={cn(session.hasExited && "line-through decoration-muted-foreground/60")}>{session.label}</span>
+        <SquareTerminal aria-hidden strokeWidth={1.7} className="size-3.75 shrink-0" />
+        <span className={cn(session.hasExited && "line-through decoration-dim")}>{session.label}</span>
       </button>
       <button
         type="button"
         aria-label={`Close ${session.label}`}
-        title={`Close ${session.label}`}
+        title="Close"
         onClick={() => closeTerminal(session.id)}
         className={cn(
-          "me-1 inline-flex size-4.5 cursor-pointer items-center justify-center rounded-sm text-muted-foreground",
-          "opacity-0 group-hover:opacity-100 group-aria-selected:opacity-100 hover:bg-foreground/10",
-          "hover:text-foreground focus-visible:opacity-100",
+          "me-1.5 size-5 cursor-pointer place-items-center rounded-full text-soft",
+          "hover:bg-press hover:text-bright focus-visible:grid",
+          isActive ? "grid" : "hidden group-hover:grid",
           FOCUS_RING,
         )}
       >
-        <X className="size-3" />
+        <X strokeWidth={2.2} className="size-3.25" />
       </button>
     </div>
   );
@@ -119,52 +127,52 @@ export function TerminalDrawer({ chatId, height, onHeightChange, onHide, onError
   }
 
   return (
-    <section
-      aria-label="Terminal"
-      style={{ height }}
-      className="relative flex shrink-0 flex-col overflow-visible border-t border-border bg-background"
-    >
+    <section aria-label="Terminal" style={{ height }} className="relative flex shrink-0 flex-col border-t border-line bg-well">
       <div
-        aria-hidden
-        className="absolute inset-x-0 -top-1 z-20 h-2 cursor-row-resize"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize terminal"
+        aria-valuenow={height}
+        aria-valuemin={MIN_HEIGHT}
+        aria-valuemax={clampedDrawerHeight(Number.MAX_SAFE_INTEGER)}
+        tabIndex={0}
+        onKeyDown={(event) => {
+          const step = KEYBOARD_RESIZE_STEPS[event.key];
+          if (step === undefined) return;
+          event.preventDefault();
+          onHeightChange(clampedDrawerHeight(height + step));
+        }}
+        className={cn(
+          "absolute inset-x-0 -top-1 z-20 h-2.25 cursor-row-resize outline-none after:absolute after:inset-x-0",
+          "after:top-1 after:h-px after:transition-colors hover:after:bg-ghost focus-visible:after:h-0.5",
+          "focus-visible:after:bg-ring",
+        )}
         onPointerDown={dragHandlers.onPointerDown}
         onPointerMove={dragHandlers.onPointerMove}
         onPointerUp={dragHandlers.onPointerUp}
         onPointerCancel={dragHandlers.onPointerUp}
       />
-      <header className="flex h-9 shrink-0 items-center gap-1 px-2">
-        <div role="tablist" aria-label="Terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+      <header className="flex h-10 shrink-0 items-center gap-1 ps-3 pe-2.5">
+        <div role="group" aria-label="Terminals" className="flex min-w-0 items-center gap-0.5 overflow-x-auto p-0.5">
           {sessions.map((session) => (
             <TerminalTab key={session.id} session={session} isActive={session.id === active?.id} />
           ))}
         </div>
-        <button
-          type="button"
-          className={cn(ICON_BUTTON, "size-6 [&_svg]:size-3.5")}
-          aria-label="New terminal"
-          title="New terminal"
-          onClick={addTerminal}
-        >
+        <button type="button" className={ICON_BUTTON} aria-label="New terminal" title="New terminal" onClick={addTerminal}>
           <Plus />
         </button>
         <span className="min-w-0 flex-1" />
-        <button
-          type="button"
-          className={cn(ICON_BUTTON, "size-6 [&_svg]:size-3.5")}
-          aria-label="Hide terminal"
-          title="Hide terminal (⌘J)"
-          onClick={onHide}
-        >
-          <ChevronDown />
+        <button type="button" className={ICON_BUTTON} aria-label="Hide terminal" title="Hide terminal ⌘J" onClick={onHide}>
+          <X />
         </button>
       </header>
       {active ? (
         <TerminalViewport key={active.id} session={active} />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
-          <p>No terminal is open for this chat.</p>
-          <button type="button" className={GHOST_BUTTON} onClick={addTerminal}>
-            <SquareTerminal />
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-dim">
+          <p className="font-semibold text-text">No terminal open</p>
+          <p className="mt-0.5">Run commands in this chat's folder.</p>
+          <button type="button" className={cn(OUTLINE_BUTTON, "mt-3.5")} onClick={addTerminal}>
             New terminal
           </button>
         </div>
