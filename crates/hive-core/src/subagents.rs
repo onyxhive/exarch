@@ -7,12 +7,13 @@ use crate::chats::{self, Chat, ChatState};
 use crate::error::AppResult;
 use crate::git::validated_id;
 use crate::hive::Hive;
-use crate::protocol::{AgentEvent, SUMMARY_LENGTH, Source, StreamParser, clipped};
+use crate::protocol::{AgentEvent, SUMMARY_LENGTH, Source, StreamParser, clipped, moment_of};
 use crate::transcripts::{self, for_each_line};
 
 const NOTIFICATION_TAG: &str = "<task-notification>";
 const SIDECHAIN_FOLDER: &str = "subagents";
 const META_SUFFIX: &str = ".meta.json";
+const SIDECHAIN_PREFIX: &str = "agent-";
 const TRANSCRIPT_SUFFIX: &str = ".jsonl";
 const COMPLETED_STATUS: &str = "completed";
 
@@ -101,9 +102,8 @@ impl Roster {
         }
     }
 
-    fn merge_sidechain(&mut self, meta: SidechainMeta, activity: SidechainActivity) {
-        self.start(&meta.tool_use_id, &meta.agent_type, &meta.description);
-        let Some(subagent) = self.find(&meta.tool_use_id) else { return };
+    fn merge_sidechain(&mut self, tool_use_id: &str, activity: SidechainActivity) {
+        let Some(subagent) = self.find(tool_use_id) else { return };
         subagent.last_tool = activity.last_tool.or(subagent.last_tool.take());
         subagent.summary = activity.last_text.map(|text| clipped(&text, SUMMARY_LENGTH)).or(subagent.summary.take());
         subagent.started_at = activity.started_at;
@@ -170,22 +170,31 @@ fn record_assistant_blocks(value: &Value, activity: &mut SidechainActivity) {
     }
 }
 
-fn sidechain_activity(transcript: &Path) -> SidechainActivity {
-    let mut activity = SidechainActivity::default();
+fn sidechain_activities(transcript: &Path, resumed_at: &[i64]) -> Vec<SidechainActivity> {
+    let mut activities: Vec<SidechainActivity> = (0..=resumed_at.len()).map(|_| SidechainActivity::default()).collect();
+    let mut run = 0;
     let _ = for_each_line(transcript, |line| {
-        if let Ok(value) = serde_json::from_str::<Value>(line) {
-            record_timestamp(&value, &mut activity);
-            record_assistant_blocks(&value, &mut activity);
+        let Ok(value) = serde_json::from_str::<Value>(line) else { return };
+        if let Some(moment) = moment_of(value.get("timestamp")) {
+            run = resumed_at.iter().filter(|resumed| moment >= **resumed).count();
         }
+        record_timestamp(&value, &mut activities[run]);
+        record_assistant_blocks(&value, &mut activities[run]);
     });
-    activity
+    activities
 }
 
 pub(crate) fn sidechain_folder(transcript: &Path) -> PathBuf {
     transcript.with_extension("").join(SIDECHAIN_FOLDER)
 }
 
-fn sidechains(folder: &Path) -> Vec<(SidechainMeta, SidechainActivity)> {
+struct Sidechain {
+    agent_id: String,
+    meta: SidechainMeta,
+    transcript: PathBuf,
+}
+
+fn sidechains(folder: &Path) -> Vec<Sidechain> {
     let mut metas: Vec<PathBuf> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
@@ -200,7 +209,9 @@ fn sidechains(folder: &Path) -> Vec<(SidechainMeta, SidechainActivity)> {
             let meta: SidechainMeta = serde_json::from_str(&std::fs::read_to_string(&meta_path).ok()?).ok()?;
             let meta_text = meta_path.to_string_lossy();
             let transcript = PathBuf::from(format!("{}{TRANSCRIPT_SUFFIX}", meta_text.strip_suffix(META_SUFFIX)?));
-            Some((meta, sidechain_activity(&transcript)))
+            let file_name = meta_path.file_name()?.to_string_lossy();
+            let agent_id = file_name.strip_prefix(SIDECHAIN_PREFIX)?.strip_suffix(META_SUFFIX)?.to_string();
+            Some(Sidechain { agent_id, meta, transcript })
         })
         .collect()
 }
@@ -216,8 +227,14 @@ pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
             notification_events(line).iter().for_each(|event| roster.apply(event));
         }
     })?;
-    for (meta, activity) in sidechains(&sidechain_folder(transcript)) {
-        roster.merge_sidechain(meta, activity);
+    for Sidechain { agent_id, meta, transcript } in sidechains(&sidechain_folder(transcript)) {
+        roster.start(&meta.tool_use_id, &meta.agent_type, &meta.description);
+        let resumes = parser.resumes_of(&agent_id);
+        let resumed_at: Vec<i64> = resumes.iter().map(|(_, started_at)| *started_at).collect();
+        let runs = std::iter::once(meta.tool_use_id.as_str()).chain(resumes.iter().map(|(run, _)| run.as_str()));
+        for (run, activity) in runs.zip(sidechain_activities(&transcript, &resumed_at)) {
+            roster.merge_sidechain(run, activity);
+        }
     }
     Ok(roster.subagents)
 }
@@ -285,6 +302,41 @@ mod tests {
         let listed = subagents_of(&transcript).unwrap();
         let summary: Vec<_> = listed.iter().map(|agent| (agent.tool_use_id.as_str(), agent.status)).collect();
         assert_eq!(summary, [("toolu_agent", SubagentStatus::Failed), ("toolu_resume", SubagentStatus::Completed)]);
+    }
+
+    #[test]
+    fn credits_sidechain_work_after_a_resume_to_the_resumed_run() {
+        let transcript = scratch_session();
+        std::fs::write(&transcript, include_str!("fixtures/resumed_subagent.jsonl")).unwrap();
+        let folder = sidechain_folder(&transcript);
+        std::fs::create_dir_all(&folder).unwrap();
+        let meta = r#"{"agentType":"coding","description":"Persistent APK build","toolUseId":"toolu_agent"}"#;
+        std::fs::write(folder.join("agent-a894c7004f2de9307.meta.json"), meta).unwrap();
+        let lines = [
+            ("2026-12-19T10:00:00.500Z", r#"{"type":"tool_use","id":"t1","name":"Grep","input":{}}"#),
+            ("2026-12-19T10:00:00.600Z", r#"{"type":"text","text":"First run stopped."}"#),
+            ("2026-12-19T10:00:05.000Z", r#"{"type":"tool_use","id":"t2","name":"Edit","input":{}}"#),
+            ("2026-12-19T10:00:06.000Z", r#"{"type":"text","text":"Built after the resume."}"#),
+        ];
+        let sidechain: String = lines
+            .iter()
+            .map(|(timestamp, block)| {
+                format!(r#"{{"type":"assistant","timestamp":"{timestamp}","isSidechain":true,"message":{{"content":[{block}]}}}}"#) + "\n"
+            })
+            .collect();
+        std::fs::write(folder.join("agent-a894c7004f2de9307.jsonl"), sidechain).unwrap();
+        let listed = subagents_of(&transcript).unwrap();
+        let rows: Vec<_> = listed
+            .iter()
+            .map(|agent| (agent.last_tool.as_deref(), agent.summary.as_deref(), agent.started_at.as_deref()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (Some("Grep"), Some("First run stopped."), Some("2026-12-19T10:00:00.500Z")),
+                (Some("Edit"), Some("Built after the resume."), Some("2026-12-19T10:00:05.000Z")),
+            ]
+        );
     }
 
     #[test]

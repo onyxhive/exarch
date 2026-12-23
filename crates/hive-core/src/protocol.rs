@@ -528,6 +528,7 @@ pub struct StreamParser {
     subagents: HashMap<String, SubagentTrack>,
     subagent_launches: HashMap<String, String>,
     messages_to_subagents: HashMap<String, String>,
+    subagent_resumes: HashMap<String, Vec<(String, i64)>>,
     background_shells: HashSet<String>,
 }
 
@@ -536,9 +537,13 @@ fn launched_agent_id(text: &str) -> Option<&str> {
     trailer.split_whitespace().next()
 }
 
-fn resumed_agent_id(content: &Value) -> Option<String> {
-    let reply: Value = serde_json::from_str(&result_text(content)).ok()?;
+fn resumed_agent_id(text: &str) -> Option<String> {
+    let reply: Value = serde_json::from_str(text).ok()?;
     reply.get(RESUMED_AGENT_FIELD)?.as_str().map(String::from)
+}
+
+fn reports_background_run(text: &str) -> bool {
+    text.starts_with(ASYNC_LAUNCH_PREFIX) || resumed_agent_id(text).is_some()
 }
 
 fn json_start(line: &str) -> Option<&str> {
@@ -664,7 +669,7 @@ fn questions_of(input: &Value) -> Vec<Question> {
     input.get("questions").cloned().and_then(|questions| serde_json::from_value(questions).ok()).unwrap_or_default()
 }
 
-fn moment_of(timestamp: Option<&Value>) -> Option<i64> {
+pub(crate) fn moment_of(timestamp: Option<&Value>) -> Option<i64> {
     timestamp.and_then(Value::as_str).and_then(epoch_millis_of)
 }
 
@@ -684,8 +689,13 @@ impl StreamParser {
             subagents: HashMap::new(),
             subagent_launches: HashMap::new(),
             messages_to_subagents: HashMap::new(),
+            subagent_resumes: HashMap::new(),
             background_shells: HashSet::new(),
         }
+    }
+
+    pub(crate) fn resumes_of(&self, agent_id: &str) -> &[(String, i64)] {
+        self.subagent_resumes.get(agent_id).map_or(&[], Vec::as_slice)
     }
 
     pub fn take_control_notices(&mut self) -> Vec<ControlNotice> {
@@ -776,6 +786,9 @@ impl StreamParser {
     }
 
     fn remember_launched_agent(&mut self, tool_use_id: &str, text: &str) {
+        if !self.subagents.contains_key(tool_use_id) {
+            return;
+        }
         if let Some(agent_id) = launched_agent_id(text) {
             self.subagent_launches.entry(agent_id.to_string()).or_insert_with(|| tool_use_id.to_string());
         }
@@ -783,7 +796,10 @@ impl StreamParser {
 
     fn resumed_subagent(&mut self, tool_use_id: &str, content: &Value) -> Option<AgentEvent> {
         let summary = self.messages_to_subagents.remove(tool_use_id)?;
-        let agent_id = resumed_agent_id(content)?;
+        let agent_id = resumed_agent_id(&result_text(content))?;
+        if let Some(started_at) = self.happened_at {
+            self.subagent_resumes.entry(agent_id.clone()).or_default().push((tool_use_id.to_string(), started_at));
+        }
         let first_run = self.subagent_launches.get(&agent_id).and_then(|launch| self.subagents.get(launch));
         let (agent_type, description) =
             first_run.map_or((None, summary), |run| (Some(run.agent_type.clone()), run.description.clone()));
@@ -830,7 +846,7 @@ impl StreamParser {
         let text = result_text(content);
         self.remember_launched_agent(tool_use_id, &text);
         let track = self.subagents.get_mut(tool_use_id).filter(|track| !track.is_finished)?;
-        if !is_error && (track.is_background || text.starts_with(ASYNC_LAUNCH_PREFIX)) {
+        if !is_error && (track.is_background || reports_background_run(&text)) {
             track.is_background = true;
             return None;
         }
@@ -1947,11 +1963,38 @@ mod tests {
 
     #[test]
     fn starts_a_resumed_subagent_once_when_its_task_started_comes_first() {
-        let task_started = r#"{"type":"system","subtype":"task_started","task_id":"a894c7004f2de9307","tool_use_id":"toolu_resume","description":"Resume the APK build","task_type":"local_agent"}"#;
+        let task_started = r#"{"type":"system","subtype":"task_started","task_id":"a894c7004f2de9307","tool_use_id":"toolu_resume","description":"Resume the APK build","task_type":"local_agent","is_backgrounded":true}"#;
+        let resumed_starts =
+            |events: &[AgentEvent]| started_subagents(events).iter().filter(|start| start.0 == "toolu_resume").count();
+        for shape in [task_started.to_string(), task_started.replace(r#","is_backgrounded":true"#, "")] {
+            let (before, after) = resumed_live_capture(&shape);
+            assert_eq!((resumed_starts(&before), resumed_finishes(&before)), (1, 0), "{shape}");
+            assert_eq!((resumed_starts(&after), resumed_finishes(&after)), (1, 1), "{shape}");
+        }
+    }
+
+    fn resumed_live_capture(task_started: &str) -> (Vec<AgentEvent>, Vec<AgentEvent>) {
+        let notification = r#"{"type":"system","subtype":"task_notification","task_id":"a894c7004f2de9307","tool_use_id":"toolu_resume","status":"completed","summary":"Agent finished"}"#;
         let (head, tail) = RESUMED_SUBAGENT.split_at(RESUMED_SUBAGENT.find(r#"{"type":"user","uuid":"u5""#).unwrap());
-        let (events, _) = parse_all(Source::Live, &format!("{head}{task_started}\n{tail}"));
-        let resumed_starts = started_subagents(&events).into_iter().filter(|start| start.0 == "toolu_resume").count();
-        assert_eq!(resumed_starts, 1);
+        let before = format!("{head}{task_started}\n{tail}");
+        let (before_notification, _) = parse_all(Source::Live, &before);
+        let (after_notification, _) = parse_all(Source::Live, &format!("{before}{notification}\n"));
+        (before_notification, after_notification)
+    }
+
+    fn resumed_finishes(events: &[AgentEvent]) -> usize {
+        let is_resume_finish = |event: &&AgentEvent| matches!(event, AgentEvent::SubagentFinished { tool_use_id, .. } if tool_use_id == "toolu_resume");
+        events.iter().filter(is_resume_finish).count()
+    }
+
+    #[test]
+    fn takes_the_resumed_agent_type_only_from_subagent_launch_results() {
+        let read = r#"{"type":"assistant","uuid":"r1","message":{"id":"msg_r1","content":[{"type":"tool_use","id":"toolu_read","name":"Read","input":{"file_path":"/tmp/notes.md"}}]}}
+{"type":"user","uuid":"r2","message":{"role":"user","content":[{"tool_use_id":"toolu_read","type":"tool_result","content":"notes\nagentId: a894c7004f2de9307 copied from an old report"}]}}
+"#;
+        let (events, _) = parse_all(Source::Transcript, &format!("{read}{RESUMED_SUBAGENT}"));
+        let resumed = ("toolu_resume".to_string(), "coding".to_string(), "Persistent APK build".to_string());
+        assert_eq!(started_subagents(&events)[1], resumed);
     }
 
     #[test]
