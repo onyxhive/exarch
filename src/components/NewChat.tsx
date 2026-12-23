@@ -1,23 +1,17 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Folder, FolderGit2, FolderPlus, TriangleAlert } from "lucide-react";
+import { ChevronDown, FolderPlus, TriangleAlert } from "lucide-react";
 import { effortOptionsFor, modelChoices, pickOption } from "../agentChoices";
-import { CODEX_COMMAND, DEFAULT_EFFORT, DEFAULT_MODEL } from "../agentOptions";
+import { DEFAULT_EFFORT, DEFAULT_MODEL } from "../agentOptions";
 import { MAIN_AGENT, pickAgent } from "../agentTypes";
 import { newChatDraftKey } from "../composerDrafts";
-import { insertIntoComposer } from "../composerInsertions";
 import type { PermissionMode } from "../permissionModes";
-import { api } from "../api";
-import type { SessionPreset } from "../presets";
 import type { ImageAttachment, Project, Workspace } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
-import { usePresets } from "../usePresets";
 import { useProjectFiles } from "../useProjectFiles";
-import { Composer, COMPOSER_PLACEHOLDER, type VoiceTarget } from "./Composer";
-import { ExarchMark } from "./ExarchMark";
+import { Composer, NEW_CHAT_PLACEHOLDER, type VoiceTarget } from "./Composer";
 import { AgentPicker } from "./AgentPicker";
-import { PresetPicker } from "./PresetPicker";
-import { CONTROL_CLASS, type AgentChoice } from "./ComposerControls";
-import { cn, MENU_ITEM, MENU_POPUP, MenuLabel, MenuSeparator, OUTLINE_BUTTON } from "./ui";
+import { OptionCheck, POPUP_ENTER, type AgentChoice } from "./ComposerControls";
+import { cn, FOCUS_RING, MENU_ITEM, MENU_POPUP, MenuSeparator, PRIMARY_BUTTON } from "./ui";
 import { usePopup } from "./usePopup";
 
 export interface ChatStart extends AgentChoice {
@@ -35,17 +29,14 @@ interface NewChatProps {
   initialChoice: AgentChoice;
   initialPermissionMode: PermissionMode;
   projectId: string | null;
-  isWorktreeMode: boolean;
+  isWorktreeMode?: boolean;
   onStart: (start: ChatStart) => void;
   onPickProject: (projectId: string) => void;
   onPickPermissionMode: (mode: PermissionMode) => void;
   onAddProject: () => void;
 }
 
-const CODEX_COMING = "Codex support coming next";
-const ADD_PROJECT_FIRST = "Add a project first";
 const PROMPT_VOICE: VoiceTarget = { kind: "prompt" };
-const CLAUDE_PROVIDER = "Claude Code";
 
 interface ProjectPickerProps {
   project: Project;
@@ -55,7 +46,7 @@ interface ProjectPickerProps {
 }
 
 function ProjectPicker({ project, projects, onPick, onAddProject }: ProjectPickerProps) {
-  const popup = usePopup();
+  const popup = usePopup<HTMLSpanElement>();
 
   function choose(action: () => void) {
     action();
@@ -63,27 +54,35 @@ function ProjectPicker({ project, projects, onPick, onAddProject }: ProjectPicke
   }
 
   return (
-    <div className="relative min-w-0" ref={popup.rootRef}>
+    <span className="relative inline-flex max-w-full min-w-0 align-top" ref={popup.rootRef}>
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={popup.isOpen}
-        aria-label={`Project: ${project.name}`}
         title={project.path}
-        className={cn(CONTROL_CLASS, "max-w-56")}
+        className={cn(
+          "-ms-1 -me-1.5 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-[5px] rounded-xl ps-2 pe-1",
+          "text-soft transition-colors duration-150 hover:bg-press hover:text-bright aria-expanded:bg-press",
+          "aria-expanded:text-bright",
+          FOCUS_RING,
+        )}
         onClick={popup.toggle}
       >
-        <Folder />
+        <span className="sr-only">Project:</span>
         <span className="truncate">{project.name}</span>
-        <ChevronDown className="-me-1 size-3.5" />
+        <ChevronDown aria-hidden="true" className="size-5.5 shrink-0" strokeWidth={2} />
       </button>
       {popup.isOpen && (
         <div
           role="menu"
           aria-label="Projects"
-          className={cn(MENU_POPUP, "absolute top-full left-0 mt-2 w-max max-w-[min(24rem,90vw)] min-w-48")}
+          className={cn(
+            MENU_POPUP,
+            POPUP_ENTER,
+            "absolute top-full left-0 mt-2 max-h-80 w-max max-w-[min(24rem,90vw)] min-w-52 origin-top-left",
+            "overflow-y-auto text-left tracking-normal",
+          )}
         >
-          <MenuLabel>Project</MenuLabel>
           {projects.map((candidate) => (
             <button
               key={candidate.id}
@@ -94,35 +93,44 @@ function ProjectPicker({ project, projects, onPick, onAddProject }: ProjectPicke
               className={MENU_ITEM}
               onClick={() => choose(() => onPick(candidate.id))}
             >
-              <Folder />
               <span className="min-w-0 flex-1 truncate">{candidate.name}</span>
-              <Check className={cn("size-3.5", candidate.id !== project.id && "invisible")} />
+              <OptionCheck isSelected={candidate.id === project.id} />
             </button>
           ))}
           <MenuSeparator />
-          <button type="button" className={MENU_ITEM} onClick={() => choose(onAddProject)}>
+          <button type="button" role="menuitem" className={MENU_ITEM} onClick={() => choose(onAddProject)}>
             <FolderPlus />
-            Add project…
+            Add project
           </button>
         </div>
       )}
+    </span>
+  );
+}
+
+function NoProject({ onAddProject }: { onAddProject: () => void }) {
+  return (
+    <div className="flex flex-col items-center text-center">
+      <FolderPlus aria-hidden="true" className="mb-3.5 size-7.5 text-soft" strokeWidth={1.5} />
+      <h1 className="text-xl font-bold tracking-[-0.018em] text-bright">Add a project to start</h1>
+      <p className="mt-1 text-sm text-soft">Pick a folder. Chats work inside it.</p>
+      <button type="button" className={cn(PRIMARY_BUTTON, "mt-5")} onClick={onAddProject}>
+        Add project
+      </button>
     </div>
   );
 }
 
 export function NewChat(props: NewChatProps) {
-  const { workspace, initialChoice, projectId, isWorktreeMode, onStart, onPickProject, onAddProject } = props;
+  const { workspace, initialChoice, projectId, onStart, onPickProject, onAddProject } = props;
   const [choice, setChoice] = useState<AgentChoice>(initialChoice);
   const [permissionMode, setPermissionMode] = useState<PermissionMode>(props.initialPermissionMode);
   const [fastMode, setFastMode] = useState(false);
   const [ultracode, setUltracode] = useState(false);
   const [preferredAgent, setPreferredAgent] = useState(MAIN_AGENT);
-  const { presets, error: presetProblem } = usePresets();
-  const workspacePresets = presets.filter((preset) => preset.workspaceId === workspace.id);
 
   const project = workspace.projects.find((candidate) => candidate.id === projectId) ?? workspace.projects[0];
-  const isCodex = choice.provider === "Codex";
-  const command = isCodex ? CODEX_COMMAND : choice.command;
+  const { command } = choice;
   const { capabilities, problem } = useCapabilities(command, project?.id);
   const files = useProjectFiles(project ? { project: project.id } : undefined);
   const sources = useMemo(() => suggestionSources(capabilities, files), [capabilities, files]);
@@ -136,7 +144,7 @@ export function NewChat(props: NewChatProps) {
   const isUltracodeAvailable = useUltracodeAvailability(command, project?.id, model);
   const effortOptions = effortOptionsFor(models.find((candidate) => candidate.value === model));
   const effort = pickOption(effortOptions, choice.effort, DEFAULT_EFFORT);
-  const resolvedChoice: AgentChoice = { ...choice, command, model, effort };
+  const resolvedChoice: AgentChoice = { ...choice, model, effort };
   const agents = capabilities?.agents ?? [];
   const agent = pickAgent(agents, preferredAgent);
 
@@ -151,64 +159,13 @@ export function NewChat(props: NewChatProps) {
     onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
   }
 
-  function applyPreset({ projectId: presetProjectId, options, prompt }: SessionPreset) {
-    onPickProject(presetProjectId);
-    if (prompt) insertIntoComposer(prompt);
-    setChoice({ provider: CLAUDE_PROVIDER, command: options.command, model: options.model, effort: options.effort });
-    pickPermissionMode(options.permissionMode);
-    setFastMode(options.fastMode);
-    setUltracode(options.ultracode);
-    setPreferredAgent(options.agent || MAIN_AGENT);
+  if (!project) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pt-(--topbar-height) pb-[7vh]">
+        <NoProject onAddProject={onAddProject} />
+      </div>
+    );
   }
-
-  function startPreset(preset: SessionPreset) {
-    const text = preset.prompt ?? "";
-    onStart({ ...preset.options, provider: CLAUDE_PROVIDER, text, attachments: [], projectId: preset.projectId });
-  }
-
-  async function savePreset(name: string) {
-    if (!project) return;
-    const options = { command, model, effort, permissionMode, fastMode, ultracode, agent };
-    await api.createPreset({ name, projectId: project.id, options, prompt: null });
-  }
-
-  async function renamePreset(preset: SessionPreset, name: string) {
-    await api.renamePreset(preset.id, name);
-  }
-
-  async function deletePreset(preset: SessionPreset) {
-    await api.deletePreset(preset.id);
-  }
-
-  function sendBlockedReason(): string | undefined {
-    if (!project) return ADD_PROJECT_FIRST;
-    if (isCodex) return CODEX_COMING;
-    return problem ?? undefined;
-  }
-
-  const controls = (
-    <>
-      {project && (
-        <ProjectPicker
-          project={project}
-          projects={workspace.projects}
-          onPick={onPickProject}
-          onAddProject={onAddProject}
-        />
-      )}
-      {project && (
-        <PresetPicker
-          presets={workspacePresets}
-          problem={presetProblem}
-          onApply={applyPreset}
-          onStart={startPreset}
-          onSave={savePreset}
-          onRename={renamePreset}
-          onDelete={deletePreset}
-        />
-      )}
-    </>
-  );
 
   const agentControls = (
     <AgentPicker
@@ -216,6 +173,7 @@ export function NewChat(props: NewChatProps) {
       models={choices}
       efforts={effortOptions}
       permissionMode={permissionMode}
+      side="top"
       align="end"
       onChange={(update) => setChoice({ ...choice, ...update })}
       onPermissionModeChange={pickPermissionMode}
@@ -225,63 +183,35 @@ export function NewChat(props: NewChatProps) {
     />
   );
 
-  const footnote = (
-    <div className="flex min-w-0 flex-col gap-1 px-2 pt-2 text-xs text-muted-foreground">
-      {project && isWorktreeMode && (
-        <span className="flex min-w-0 items-center gap-1.5" title={project.path}>
-          <FolderGit2 className="size-3.5 shrink-0" />
-          <span className="truncate">Runs in a new worktree of {project.name} on its own branch</span>
-        </span>
-      )}
-      {problem && (
-        <span className="flex min-w-0 items-center gap-1.5 text-warning-foreground">
-          <TriangleAlert className="size-3.5 shrink-0" />
-          <span className="truncate">{problem}</span>
-        </span>
-      )}
-    </div>
+  const footnote = problem && (
+    <p role="alert" className="flex min-w-0 items-center gap-1.5 px-4.5 pt-2.5 text-[12.5px] text-bad">
+      <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <span className="truncate">{problem}</span>
+    </p>
   );
 
   return (
-    <div className="relative flex min-h-0 flex-1 items-center overflow-y-auto px-5 pb-[8vh]">
-      <div className="relative mx-auto w-full max-w-(--chat-content-max-width)">
-        <div className="absolute inset-x-0 bottom-full pb-5">
-          {project ? (
-            <h1
-              className={cn(
-                "flex w-full flex-wrap items-baseline justify-center gap-x-2 text-center text-3xl font-normal",
-                "tracking-tight text-foreground",
-              )}
-            >
-              <span>What should we build in</span>
-              <span className="max-w-full min-w-0 truncate font-medium" title={project.path}>
-                {project.name}?
-              </span>
-            </h1>
-          ) : (
-            <div className="flex flex-col items-center gap-4">
-              <ExarchMark className="size-12" />
-              <h1 className="text-center text-3xl font-normal tracking-tight text-foreground">
-                Add a project to start
-              </h1>
-              <button type="button" className={OUTLINE_BUTTON} onClick={onAddProject}>
-                <FolderPlus />
-                Add project
-              </button>
-            </div>
-          )}
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pt-(--topbar-height) pb-[7vh]">
+      <div className="mx-auto w-full max-w-(--chat-content-max-width)">
+        <h1 className="mb-6 text-center text-[27px] leading-9 font-bold tracking-[-0.025em] text-bright">
+          What should we build in{" "}
+          <ProjectPicker
+            project={project}
+            projects={workspace.projects}
+            onPick={onPickProject}
+            onAddProject={onAddProject}
+          />
+        </h1>
         <Composer
           key={workspace.id}
           draftKey={newChatDraftKey(workspace.id)}
           variant="hero"
-          placeholder={COMPOSER_PLACEHOLDER}
+          placeholder={NEW_CHAT_PLACEHOLDER}
           suggestionSources={sources}
           onSubmit={start}
-          controls={controls}
           agentControls={agentControls}
           footnote={footnote}
-          sendBlockedReason={sendBlockedReason()}
+          sendBlockedReason={problem ?? undefined}
           voice={PROMPT_VOICE}
         />
       </div>
