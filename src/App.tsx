@@ -19,7 +19,7 @@ import { cn } from "./components/ui";
 import { useIsFullscreen } from "./components/useIsFullscreen";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { EMPTY_FEED } from "./feed";
-import { PR_AUTHOR_FILTER_SETTING, PREFERRED_EDITOR_SETTING, WORK_IN_WORKTREES_SETTING } from "./gitApi";
+import { PR_AUTHOR_FILTER_SETTING, PREFERRED_EDITOR_SETTING } from "./gitApi";
 import { displayTitle, toTask } from "./tasks";
 import type { Chat, Provider, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
@@ -419,7 +419,6 @@ export default function App() {
           initialChoice={rememberedChoice(settings[CHOICE_SETTING])}
           initialPermissionMode={defaultPermissionModeOf(settings)}
           projectId={lastProjectId ?? null}
-          isWorktreeMode={settings[WORK_IN_WORKTREES_SETTING] === "true"}
           onStart={start}
           onPickProject={rememberProject}
           onPickPermissionMode={(mode) => remember(PERMISSION_MODE_SETTING, mode)}

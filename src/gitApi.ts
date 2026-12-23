@@ -11,7 +11,6 @@ import type {
   PrAuthorFilter,
   PrCheck,
   PrState,
-  ProjectScript,
   PullRequest,
   PullRequestDetail,
   PullRequestDraft,
@@ -20,8 +19,6 @@ import type {
 } from "./types";
 
 export const PRS_UPDATED = "prs-updated";
-export const SCRIPT_OUTPUT = "script-output";
-export const SCRIPT_EXITED = "script-exited";
 export const PREFERRED_EDITOR_SETTING = "preferredEditor";
 export const WORK_IN_WORKTREES_SETTING = "workInWorktrees";
 export const PR_AUTHOR_FILTER_SETTING = "prAuthorFilter";
@@ -29,10 +26,6 @@ export const GH_NOT_INSTALLED = "gh-not-installed";
 export const GH_NOT_LOGGED_IN = "gh-not-logged-in";
 
 export type GitTarget = { project: string } | { chat: string };
-
-export interface PrsUpdatedPayload {
-  projectId: string;
-}
 
 export type GhProblem = typeof GH_NOT_INSTALLED | typeof GH_NOT_LOGGED_IN;
 
@@ -79,17 +72,8 @@ export const agentApi = {
 };
 
 export const desktopApi = {
-  machineName: () => invoke<string>("machine_name"),
   revealProject: (target: GitTarget) => invoke<void>("reveal_project", { target }),
   editors: () => invoke<Editor[]>("list_editors"),
   openInEditor: (target: GitTarget, editorId: EditorId) => invoke<void>("open_in_editor", { target, editorId }),
 };
 
-export const scriptApi = {
-  list: (projectId: string) => invoke<ProjectScript[]>("list_scripts", { projectId }),
-  add: (projectId: string, name: string, command: string) =>
-    invoke<ProjectScript>("add_script", { projectId, name, command }),
-  remove: (scriptId: string) => invoke<void>("remove_script", { scriptId }),
-  run: (scriptId: string) => invoke<string>("run_script", { scriptId }),
-  stop: (runId: string) => invoke<void>("stop_script", { runId }),
-};

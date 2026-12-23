@@ -12,7 +12,6 @@ export type PullRequestOpener = (projectIds: string[], number: number) => void;
 
 const PULL_REQUEST_SOURCE = String.raw`https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)`;
 const PULL_REQUEST_URL = new RegExp(`^${PULL_REQUEST_SOURCE}(?:[/?#]|$)`, "i");
-const PULL_REQUEST_MENTION = new RegExp(`${PULL_REQUEST_SOURCE}(?!\\w)`, "gi");
 const WEB_URL = /^https?:\/\//i;
 const IN_PAGE_HREF_PREFIX = "#";
 
@@ -25,11 +24,6 @@ function pullRequestLinkFrom([, owner, repo, number]: RegExpMatchArray): PullReq
 export function pullRequestLinkOf(url: string): PullRequestLink | null {
   const match = url.trim().match(PULL_REQUEST_URL);
   return match ? pullRequestLinkFrom(match) : null;
-}
-
-export function pullRequestLinksIn(texts: string[]): PullRequestLink[] {
-  const links = texts.flatMap((text) => [...text.matchAll(PULL_REQUEST_MENTION)].map(pullRequestLinkFrom));
-  return [...new Map(links.map((link) => [link.url, link])).values()];
 }
 
 export function setPullRequestOpener(opener: PullRequestOpener | null) {

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { CHAT_EVENT, type AgentEvent, type ChatEventPayload } from "./agentEvents";
-import { agentApi, gitApi, prApi, PRS_UPDATED, type GitTarget, type PrsUpdatedPayload } from "./gitApi";
-import type { PrState, Subagent } from "./types";
+import { agentApi, gitApi, prApi, type GitTarget } from "./gitApi";
+import type { Subagent } from "./types";
 import { useLoaded } from "./useLoaded";
 
 export function targetKey(target: GitTarget): string {
@@ -11,23 +11,6 @@ export function targetKey(target: GitTarget): string {
 
 export function useBranches(target: GitTarget) {
   return useLoaded(targetKey(target), () => gitApi.branches(target));
-}
-
-export function usePrs(projectId: string | undefined, state: PrState = "open") {
-  const loaded = useLoaded(projectId ? `${projectId}:${state}` : null, () => prApi.list(projectId ?? "", state));
-  const { refresh } = loaded;
-
-  useEffect(() => {
-    if (!projectId) return;
-    const unlisten = listen<PrsUpdatedPayload>(PRS_UPDATED, ({ payload }) => {
-      if (payload.projectId === projectId) refresh();
-    });
-    return () => {
-      unlisten.then((stop) => stop());
-    };
-  }, [projectId, refresh]);
-
-  return loaded;
 }
 
 export function usePr(projectId: string | undefined, number: number | undefined) {

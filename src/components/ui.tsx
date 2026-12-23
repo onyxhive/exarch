@@ -8,13 +8,6 @@ export function cn(...parts: ClassPart[]): string {
 
 export const FOCUS_RING = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 
-export const SIDE_PANEL = cn(
-  "flex h-full w-(--diff-panel-width) shrink-0 flex-col overflow-hidden border-l border-line",
-  "bg-main",
-);
-
-export const SIDE_PANEL_TOOLBAR = "flex h-10 shrink-0 items-center gap-2 border-b border-line px-3 text-sm";
-
 export const ICON_BUTTON = cn(
   "relative inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full",
   "text-soft transition-[background-color,color,transform] duration-150 ease-fluid hover:bg-press hover:text-bright",

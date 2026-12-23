@@ -29,7 +29,6 @@ interface NewChatProps {
   initialChoice: AgentChoice;
   initialPermissionMode: PermissionMode;
   projectId: string | null;
-  isWorktreeMode?: boolean;
   onStart: (start: ChatStart) => void;
   onPickProject: (projectId: string) => void;
   onPickPermissionMode: (mode: PermissionMode) => void;

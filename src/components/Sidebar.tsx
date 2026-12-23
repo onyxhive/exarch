@@ -38,10 +38,6 @@ interface SidebarProps {
   actions: SidebarActions;
 }
 
-export const SIDEBAR_HEADER_ICON_BUTTON = cn(CAPSULE_BUTTON, "w-full");
-
-export const SIDEBAR_UTILITY_BUTTON = cn(CAPSULE_BUTTON, "w-full");
-
 const MS_PER_SECOND = 1000;
 const PEEK_OPEN_MS = 350;
 const PEEK_KEY_OPEN_MS = 220;

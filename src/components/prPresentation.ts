@@ -46,13 +46,3 @@ export function checksPresentation(checks: ChecksSummary): ChecksPresentation | 
   return { label: count, dotClass: "bg-success" };
 }
 
-const REVIEW_LABELS: Record<string, string> = {
-  APPROVED: "Approved",
-  CHANGES_REQUESTED: "Changes requested",
-  REVIEW_REQUIRED: "Review required",
-};
-
-export function reviewDecisionLabel(decision: string | null): string | null {
-  if (!decision) return null;
-  return REVIEW_LABELS[decision] ?? null;
-}

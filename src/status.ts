@@ -85,11 +85,6 @@ export function nextWaitingTask(here: Task[], elsewhere: Task[], currentId: stri
   return waitingElsewhere.find((task) => isBlocked(task.status)) ?? waitingElsewhere[0] ?? null;
 }
 
-export function taskLabel(task: Task): string {
-  const commandName = task.command.replace(/^claude-/, "");
-  return [commandName, task.model.toLowerCase(), task.effort].join(" · ");
-}
-
 export interface StatusTone {
   textClass: string;
   dotClass: string;

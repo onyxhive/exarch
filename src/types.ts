@@ -395,25 +395,3 @@ export interface Editor {
   appPath: string;
 }
 
-export interface ProjectScript {
-  id: string;
-  projectId: string;
-  name: string;
-  command: string;
-  position: number;
-}
-
-export type ScriptStream = "stdout" | "stderr";
-
-export interface ScriptOutput {
-  scriptId: string;
-  runId: string;
-  line: string;
-  stream: ScriptStream;
-}
-
-export interface ScriptExited {
-  scriptId: string;
-  runId: string;
-  code: number | null;
-}

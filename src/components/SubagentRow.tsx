@@ -1,23 +1,14 @@
 import { Compass, Feather, Flame, Leaf, Orbit, Rocket, Sparkles, Telescope, type LucideIcon } from "lucide-react";
 import { COLOR_TONE_CLASS, COLOR_TONES } from "../colorTones";
-import type { Subagent, SubagentStatus } from "../types";
+import type { Subagent } from "../types";
 import { cn } from "./ui";
-import { useNow } from "./useNow";
-import { formatDuration } from "./WorkingRow";
 
 const MS_PER_SECOND = 1000;
-
-export const SUBAGENT_STATUS_LABEL: Record<SubagentStatus, string> = {
-  running: "Working",
-  completed: "Done",
-  failed: "Failed",
-};
 
 const AGENT_TONES = COLOR_TONES.map((tone) => COLOR_TONE_CLASS[tone]);
 
 const AGENT_ICONS: LucideIcon[] = [Sparkles, Rocket, Compass, Feather, Flame, Leaf, Telescope, Orbit];
 const HASH_MULTIPLIER = 31;
-const MAX_STACKED_AGENTS = 3;
 
 export type SubagentView = Pick<Subagent, "agentType" | "description" | "status" | "lastTool" | "summary"> &
   Partial<Pick<Subagent, "startedAt" | "lastActivityAt">>;
@@ -52,30 +43,9 @@ export function AgentGlyph({ agentId, className }: AgentGlyphProps) {
   );
 }
 
-interface AgentStackProps {
-  agentIds: string[];
-  ringClassName?: string;
-}
-
-export function AgentStack({ agentIds, ringClassName = "ring-background" }: AgentStackProps) {
-  return (
-    <span className="flex shrink-0 -space-x-1.5">
-      {agentIds.slice(0, MAX_STACKED_AGENTS).map((agentId) => (
-        <AgentGlyph key={agentId} agentId={agentId} className={cn("size-5 ring-2", ringClassName)} />
-      ))}
-    </span>
-  );
-}
-
 export function elapsedSeconds(agent: SubagentView, now: number): number | null {
   if (!agent.startedAt) return null;
   const end = agent.status === "running" || !agent.lastActivityAt ? now : Date.parse(agent.lastActivityAt);
   return Math.max(0, Math.floor((end - Date.parse(agent.startedAt)) / MS_PER_SECOND));
 }
 
-export function AgentElapsed({ agent }: { agent: SubagentView }) {
-  const now = useNow(agent.status === "running");
-  const seconds = elapsedSeconds(agent, now);
-  if (seconds === null) return null;
-  return <span className="tabular-nums">{formatDuration(seconds)}</span>;
-}
