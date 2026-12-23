@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { Paperclip } from "lucide-react";
+import { Check, Mic, Paperclip } from "lucide-react";
 import { api } from "../api";
 import { draftFor, EMPTY_DRAFT, saveDraft } from "../composerDrafts";
 import { useComposerInsertions, withInsertion } from "../composerInsertions";
@@ -24,7 +24,7 @@ import { findTrigger, matchSuggestions, type SuggestionSources } from "./compose
 import { ImageThumbnail } from "./ImageThumbnail";
 import { MentionText } from "./MentionText";
 import { SuggestionList, suggestionOptionId } from "./SuggestionPopup";
-import { cn, ICON_BUTTON } from "./ui";
+import { cn, FOCUS_RING, ICON_BUTTON, MENU_POPUP } from "./ui";
 import { useImageAttachments } from "./useImageAttachments";
 import { VoiceIndicator } from "./VoiceIndicator";
 
@@ -50,9 +50,12 @@ export type VoiceTarget = { kind: "chat"; chatId: string } | { kind: "prompt" };
 const DEFAULT_SUBMIT_LABEL = "Send message";
 const RELEASE_ACTIONS: Record<VoiceTarget["kind"], string> = { chat: "send", prompt: "insert" };
 const ATTACH_IMAGES_LABEL = "Attach images";
-const COMPOSER_TEXT = "py-[0.0625em] text-sm leading-normal whitespace-pre-wrap break-words";
+const TALK_LABEL = "Talk";
+const COMPOSER_TEXT = "text-[15px] leading-[23px] whitespace-pre-wrap break-words";
+const COMPOSER_BUTTON = cn(ICON_BUTTON, "size-8");
 
-export const COMPOSER_PLACEHOLDER = "Ask anything. @ files, / commands";
+export const COMPOSER_PLACEHOLDER = "Reply, @ for files, / for commands";
+export const NEW_CHAT_PLACEHOLDER = "Say what to build, @ for files, / for commands";
 export const QUESTION_PLACEHOLDER = "Type your own answer, or leave this blank to use the selected option";
 
 function cycle(index: number, step: number, length: number): number {
@@ -61,11 +64,11 @@ function cycle(index: number, step: number, length: number): number {
 
 function ArrowUpGlyph() {
   return (
-    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <path
-        d="M7 11.5V2.5M7 2.5L3 6.5M7 2.5L11 6.5"
+        d="M12 19V5.5M6 11l6-6 6 6"
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="2.1"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
@@ -81,12 +84,13 @@ function StopButton({ onStop }: { onStop: () => void }) {
       title="Stop"
       onClick={onStop}
       className={cn(
-        "flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-destructive/90 text-white",
-        "shadow-xs shadow-destructive/24 transition-colors duration-150 hover:bg-destructive",
+        "ms-1 flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-bright text-ink",
+        "transition-[background-color,scale] duration-150 ease-fluid hover:bg-bright-on active:scale-96",
+        FOCUS_RING,
       )}
     >
       <svg width="12" height="12" viewBox="0 0 12 12" fill="currentColor" aria-hidden="true">
-        <rect x="2" y="2" width="8" height="8" rx="1.5" />
+        <rect x="1.5" y="1.5" width="9" height="9" rx="2" />
       </svg>
     </button>
   );
@@ -94,8 +98,8 @@ function StopButton({ onStop }: { onStop: () => void }) {
 
 function SuggestionsEmpty({ isMention }: { isMention: boolean }) {
   return (
-    <div className="px-5 pt-3.5 pb-7">
-      <p className="text-xs text-secondary-label">
+    <div className="px-[9px] py-1.5">
+      <p className="text-[12.5px] text-soft">
         {isMention ? "No matching files or folders." : "No matching command."}
       </p>
     </div>
@@ -103,8 +107,19 @@ function SuggestionsEmpty({ isMention }: { isMention: boolean }) {
 }
 
 function AttachedDrawer({ children }: { children: ReactNode }) {
+  return <div className="relative z-0 -mb-6 rounded-t-[24px] bg-tray pb-6 shadow-lift-1">{children}</div>;
+}
+
+function SuggestionPopover({ children }: { children: ReactNode }) {
   return (
-    <div className="relative z-0 -mb-4 rounded-t-2xl border border-b-0 border-(--composer-outline) bg-popover pb-4">
+    <div
+      className={cn(
+        MENU_POPUP,
+        "absolute bottom-full left-0 z-30 mb-2 w-[380px] max-w-full origin-bottom-left",
+        "transition-[opacity,scale] duration-[140ms,240ms] ease-fluid starting:scale-94 starting:opacity-0",
+        "motion-reduce:transition-none",
+      )}
+    >
       {children}
     </div>
   );
@@ -126,6 +141,8 @@ export function Composer(props: ComposerProps) {
   const attachments = useImageAttachments(initialDraft.images);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const spaceToTalk = useSpaceToTalk(voiceDeliveryFor(voice), removeTypedSpace);
+  const [isTalkingByClick, setIsTalkingByClick] = useState(false);
+  const isRecording = spaceToTalk?.phase.kind === "recording";
 
   useEffect(() => {
     saveDraft(draftKey, { text, images: attachments.images });
@@ -181,6 +198,13 @@ export function Composer(props: ComposerProps) {
     pendingCaret.current = next.caret;
     setText(next.text);
     setCaret(next.caret);
+  }
+
+  function toggleTalking() {
+    if (!spaceToTalk) return;
+    setIsTalkingByClick(!isRecording);
+    spaceToTalk.toggleRecording();
+    inputRef.current?.focus();
   }
 
   function syncCaret() {
@@ -275,23 +299,26 @@ export function Composer(props: ComposerProps) {
   ) : (
     <SuggestionsEmpty isMention={trigger?.source === suggestionSources.mentions} />
   );
-  const drawerContent = isMenuOpen ? suggestionMenu : drawer;
+  const releaseAction = voice ? RELEASE_ACTIONS[voice.kind] : "";
+  const clickHint = isTalkingByClick ? `Click the check to ${releaseAction}` : undefined;
 
   return (
     <div className="relative mx-auto w-full max-w-(--chat-content-max-width)">
-      {drawerContent && <AttachedDrawer>{drawerContent}</AttachedDrawer>}
+      {isMenuOpen && <SuggestionPopover>{suggestionMenu}</SuggestionPopover>}
+      {drawer && <AttachedDrawer>{drawer}</AttachedDrawer>}
       <div
         className={cn(
-          "glass composer-outline relative z-10 rounded-2xl transition-shadow",
-          isDraggingFiles && "ring-2 ring-ring/60",
+          "relative z-10 rounded-[24px] bg-composer shadow-lift-1 transition-shadow duration-150",
+          "has-[textarea:focus-visible]:shadow-[var(--lift-1),0_0_0_1.5px_color-mix(in_srgb,var(--call)_70%,transparent)]",
+          isDraggingFiles && "shadow-[var(--lift-1),0_0_0_2px_var(--call)]",
         )}
         onDragOver={allowFileDrop}
         onDragLeave={() => setIsDraggingFiles(false)}
         onDrop={dropFiles}
       >
-        {spaceToTalk && voice && <VoiceIndicator voice={spaceToTalk} releaseAction={RELEASE_ACTIONS[voice.kind]} />}
+        {spaceToTalk && voice && <VoiceIndicator voice={spaceToTalk} releaseAction={releaseAction} hint={clickHint} />}
         {(hasImages || attachments.problem) && (
-          <div className="flex flex-col gap-1.5 px-3.5 pt-3">
+          <div className="flex flex-col gap-1.5 px-4.5 pt-3.5">
             {hasImages && (
               <div className="flex flex-wrap gap-2">
                 {attachments.images.map((image, index) => (
@@ -305,15 +332,15 @@ export function Composer(props: ComposerProps) {
               </div>
             )}
             {attachments.problem && (
-              <p role="alert" className="text-xs text-warning-foreground">
+              <p role="alert" className="text-[12.5px] text-bad">
                 {attachments.problem}
               </p>
             )}
           </div>
         )}
-        <div className="relative px-3.5 pt-3 pb-1">
-          <div className="relative max-h-[40vh] overflow-y-auto">
-            <div aria-hidden className={cn(COMPOSER_TEXT, "pointer-events-none absolute inset-0 text-foreground")}>
+        <div className="relative px-4.5 pt-3.5 pb-0.5">
+          <div className="relative max-h-46 overflow-y-auto">
+            <div aria-hidden className={cn(COMPOSER_TEXT, "pointer-events-none absolute inset-0 text-bright")}>
               <MentionText text={text} targets={mentionTargets} />
             </div>
             <textarea
@@ -325,10 +352,8 @@ export function Composer(props: ComposerProps) {
               value={text}
               placeholder={placeholder}
               aria-label={placeholder}
-              role="combobox"
-              aria-expanded={isListOpen}
-              aria-controls={listId}
               aria-autocomplete="list"
+              aria-controls={isListOpen ? listId : undefined}
               aria-activedescendant={isListOpen ? suggestionOptionId(listId, highlighted) : undefined}
               autoFocus
               onChange={(event) => {
@@ -343,19 +368,20 @@ export function Composer(props: ComposerProps) {
               onPaste={pasteImages}
               className={cn(
                 COMPOSER_TEXT,
-                "relative block w-full resize-none overflow-hidden bg-transparent text-transparent caret-foreground",
-                "outline-none placeholder:text-placeholder",
+                "relative block w-full resize-none overflow-hidden bg-transparent text-transparent caret-bright",
+                "outline-none placeholder:text-dim",
+                variant === "hero" && "min-h-11.5",
               )}
             />
           </div>
         </div>
-        <div className="@container flex min-w-0 items-center gap-2 px-2 pb-2">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div className="@container flex min-w-0 items-center gap-1 ps-2.5 pe-[9px] pt-2 pb-[9px]">
+          <div className="flex min-w-0 flex-1 items-center gap-1">
             <button
               type="button"
               aria-label={ATTACH_IMAGES_LABEL}
               title={ATTACH_IMAGES_LABEL}
-              className={ICON_BUTTON}
+              className={COMPOSER_BUTTON}
               onClick={() => fileInputRef.current?.click()}
             >
               <Paperclip />
@@ -373,7 +399,20 @@ export function Composer(props: ComposerProps) {
             />
             {controls}
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">{agentControls}</div>
+          <div className="flex min-w-0 items-center">{agentControls}</div>
+          {spaceToTalk && (
+            <button
+              type="button"
+              aria-label={isRecording ? `Stop and ${releaseAction}` : TALK_LABEL}
+              title={isRecording ? `Stop and ${releaseAction}` : `${TALK_LABEL}, or hold Space`}
+              aria-pressed={isRecording}
+              disabled={spaceToTalk.phase.kind === "sending"}
+              className={COMPOSER_BUTTON}
+              onClick={toggleTalking}
+            >
+              {isRecording ? <Check strokeWidth={2.2} /> : <Mic strokeWidth={1.8} />}
+            </button>
+          )}
           {onStop && showsStop ? (
             <StopButton onStop={onStop} />
           ) : (
@@ -384,10 +423,10 @@ export function Composer(props: ComposerProps) {
                 disabled={!canSubmit}
                 onClick={submit}
                 className={cn(
-                  "relative flex size-7 items-center justify-center rounded-full bg-message-action shadow-xs",
-                  "text-message-action-foreground shadow-message-action/24 transition-all duration-150",
-                  "enabled:cursor-pointer enabled:hover:scale-105 enabled:hover:bg-message-action-hover",
-                  "disabled:bg-foreground/12 disabled:text-muted-foreground disabled:shadow-none",
+                  "relative ms-1 flex size-8 items-center justify-center rounded-full bg-control text-soft",
+                  "transition-[background-color,color,scale] duration-150 ease-fluid enabled:cursor-pointer",
+                  "enabled:bg-call enabled:text-on-call enabled:active:scale-96",
+                  FOCUS_RING,
                 )}
               >
                 <ArrowUpGlyph />

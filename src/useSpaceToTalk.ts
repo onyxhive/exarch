@@ -24,6 +24,7 @@ export interface SpaceToTalk {
   handleKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   handleKeyUp: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
   handleBlur: () => void;
+  toggleRecording: () => void;
 }
 
 const SPACE_KEY = " ";
@@ -69,8 +70,12 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
   }
 
   function startRecording() {
-    clearHoldTimer();
     onRecordingStarted();
+    beginRecording();
+  }
+
+  function beginRecording() {
+    clearHoldTimer();
     setPhase({ kind: "recording", startedAt: Date.now() });
     void api.prepareVoice().catch(() => undefined);
     starting.current = api.startVoiceRecording();
@@ -150,5 +155,12 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
     apply({ kind: "blur" }, delivery);
   }
 
-  return { phase, status, handleKeyDown, handleKeyUp, handleBlur };
+  function toggleRecording() {
+    if (phase.kind === "sending") return;
+    hold.current = IDLE_SPACE_HOLD;
+    if (phase.kind === "recording") void sendRecording(delivery);
+    else beginRecording();
+  }
+
+  return { phase, status, handleKeyDown, handleKeyUp, handleBlur, toggleRecording };
 }
