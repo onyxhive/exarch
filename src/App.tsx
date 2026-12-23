@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { CHAT_CHOICE_SETTING as CHOICE_SETTING, DEFAULT_EFFORT, DEFAULT_MODEL } from "./agentOptions";
-import { Board } from "./components/Board";
 import { ChatHeader, type ChatHeaderActions } from "./components/ChatHeader";
 import { ChatView, type ChatActions } from "./components/ChatView";
+import { CommandPalette, type PaletteActions } from "./components/CommandPalette";
 import { DiffPanel } from "./components/DiffPanel";
 import { FilesPanel } from "./components/FilesPanel";
 import type { AgentChoice } from "./components/ComposerControls";
@@ -18,6 +18,7 @@ import { TerminalDrawer } from "./components/TerminalDrawer";
 import { defaultPermissionModeOf, PERMISSION_MODE_SETTING } from "./permissionModes";
 import { SidebarToggle, TopBar, TopBarHeading, type View } from "./components/TitleBar";
 import { Toasts } from "./components/Toasts";
+import { cn } from "./components/ui";
 import { useIsFullscreen } from "./components/useIsFullscreen";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { EMPTY_FEED } from "./feed";
@@ -30,7 +31,7 @@ import { useChats } from "./useChats";
 import { useDesktopChatView } from "./useDesktopChatView";
 import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
-import { isTurnActiveStatus, statusSectionsOf } from "./status";
+import { isTurnActiveStatus, nextWaitingTask, statusSectionsOf, waitingTasksOf } from "./status";
 import { setPullRequestOpener } from "./links";
 import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn, isToggleOn } from "./preferences";
 import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotifications";
@@ -46,7 +47,8 @@ const DEFAULT_CHOICE: AgentChoice = {
 };
 
 const IS_MAC = navigator.platform.startsWith("Mac");
-const MAC_WINDOW_CONTROLS_INSET = { "--workspace-controls-left": "90px" } as CSSProperties;
+const MAC_WINDOW_CONTROLS_INSET = { "--workspace-controls-left": "80px" } as CSSProperties;
+const NOTICE_MS = 2400;
 
 const SIDE_PANEL_SETTING = "sidePanelOpen";
 const SUBAGENT_TRAY_COLLAPSED_SETTING = "subagentTrayCollapsed";
@@ -85,6 +87,8 @@ export default function App() {
   const [view, setView] = useState<View>("chat");
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const isFullscreen = useIsFullscreen();
   const workbench = useWorkbench();
   const { toggleTerminal, selectSidePanelTab, openAgent } = workbench;
@@ -169,6 +173,29 @@ export default function App() {
     if (selectedTaskId) void chatState.loadHistory(selectedTaskId);
   }, [selectedTaskId]);
 
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const nextWaiting = nextWaitingTask(
+    waitingTasksOf(workspaceTasks),
+    tasks.filter((task) => !workspaceChatIds.has(task.id)),
+    view === "chat" ? selectedTaskId : null,
+  );
+
+  function jumpToNextWaiting() {
+    if (!nextWaiting) {
+      setNotice("Nothing is waiting for you");
+      return;
+    }
+    openChat(nextWaiting.id);
+  }
+
+  const jumpToNextWaitingRef = useRef(jumpToNextWaiting);
+  jumpToNextWaitingRef.current = jumpToNextWaiting;
+
   function toggleSidePanel() {
     setIsSidePanelOpen(!isSidePanelOpenRef.current);
   }
@@ -201,6 +228,8 @@ export default function App() {
       toggleFilesPanel: () => toggleSidePanelTab("files"),
       nextChat: () => openChatAtOffset(1),
       previousChat: () => openChatAtOffset(-1),
+      nextWaitingChat: () => jumpToNextWaitingRef.current(),
+      openPalette: () => setIsPaletteOpen((isOpen) => !isOpen),
     };
     function runShortcut(event: KeyboardEvent) {
       const command = shortcutCommandFor(event);
@@ -326,18 +355,43 @@ export default function App() {
     onSelect: openTask,
     onMarkDone: (taskId) => chatState.setState(taskId, "done"),
     onReopen: (taskId) => chatState.setState(taskId, "review"),
+    onRestore: (taskId, status) => chatState.setState(taskId, status),
     onNewChat: openNewChat,
     onAddProject: workspaceActions.onAddProject,
-    onToggleBoard: () => setView(view === "board" ? "chat" : "board"),
     onTogglePullRequests: () => {
       setOpenedPullRequest(null);
       setView(view === "prs" ? "chat" : "prs");
     },
     onToggleSettings: () => setView(view === "settings" ? "chat" : "settings"),
+    onPeek: (taskId) => void chatState.loadHistory(taskId),
+    onDecide: (taskId, requestId, decision) => chatState.decide(taskId, requestId, decision),
+    onAnswer: (taskId, requestId, answers) => chatState.answer(taskId, requestId, answers),
   };
 
+  function openUsage() {
+    setIsSidebarOpen(true);
+    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-usage-trigger] button")?.click());
+  }
+
+  const paletteActions: PaletteActions = {
+    onOpenChat: openChat,
+    onNewChat: openNewChat,
+    onNextWaiting: nextWaiting ? jumpToNextWaiting : null,
+    onAddProject: workspaceActions.onAddProject,
+    onPullRequests: () => {
+      setOpenedPullRequest(null);
+      setView("prs");
+    },
+    onUsage: openUsage,
+    onSettings: () => setView("settings"),
+    onToggleSidebar: () => setIsSidebarOpen((isOpen) => !isOpen),
+  };
+
+  const unreadTaskIds = new Set(
+    notificationHistory.entries.filter((entry) => !entry.isRead && entry.taskId).map((entry) => entry.taskId),
+  );
+
   function renderHeading() {
-    if (view === "board") return <TopBarHeading title="Board" meta={`${workspaceTasks.length} chats`} />;
     if (view === "prs") return <TopBarHeading title="Pull requests" meta={workspace?.name ?? ""} />;
     if (view === "settings") return <TopBarHeading title="Settings" meta="" />;
     if (!selectedTask) return null;
@@ -402,15 +456,6 @@ export default function App() {
         />
       );
     }
-    if (view === "board") {
-      return (
-        <Board
-          tasks={workspaceTasks}
-          projectName={projectName}
-          onOpen={openTask}
-        />
-      );
-    }
     if (!selectedTask) {
       return (
         <NewChat
@@ -441,59 +486,66 @@ export default function App() {
   const isChatOpen = view === "chat" && selectedTask !== null;
   const isSidePanelVisible = isChatOpen && isSidePanelOpen;
 
-  if (!workspace) return <div className="h-full bg-window" />;
+  if (!workspace) return <div className="h-full bg-main" />;
 
   return (
     <div
       style={isFullscreen || !IS_MAC ? undefined : MAC_WINDOW_CONTROLS_INSET}
       data-workspace-root
       data-tauri-drag-region
-      className="flex h-full overflow-hidden bg-window text-foreground"
+      className="relative h-full overflow-hidden text-text"
     >
-      <SidebarToggle isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
       <Sidebar
         workspace={workspace}
         tasks={workspaceTasks}
+        unreadTaskIds={unreadTaskIds}
         sections={sidebarSections}
         selectedTaskId={view === "chat" ? (selectedTask?.id ?? null) : null}
         isOpen={isSidebarOpen}
-        isBoardActive={view === "board"}
+        isNewChatActive={view === "chat" && !selectedTask}
         isPullRequestsActive={view === "prs"}
         isSettingsActive={view === "settings"}
         actions={sidebarActions}
         usage={<UsageCenter commands={commandsByRecentUse(chats)} />}
+        notifications={
+          <NotificationCenter
+            entries={notificationHistory.entries}
+            unreadCount={notificationHistory.unreadCount}
+            projects={projects}
+            chats={chats}
+            actions={{
+              onOpen: openNotification,
+              onMarkAllRead: notificationHistory.markAllRead,
+              onClear: notificationHistory.clear,
+            }}
+          />
+        }
         header={
-          <>
-            <WorkspaceSwitcher
-              workspaces={workspaces}
-              current={workspace}
-              tags={workspaceState.tags}
-              tasks={tasks}
-              actions={{
-                ...workspaceActions,
-                onSelect: (workspaceId) => {
-                  workspaceActions.onSelect(workspaceId);
-                  setSelectedTaskId(null);
-                },
-              }}
-            />
-            <NotificationCenter
-              entries={notificationHistory.entries}
-              unreadCount={notificationHistory.unreadCount}
-              projects={projects}
-              chats={chats}
-              actions={{
-                onOpen: openNotification,
-                onMarkAllRead: notificationHistory.markAllRead,
-                onClear: notificationHistory.clear,
-              }}
-            />
-          </>
+          <WorkspaceSwitcher
+            workspaces={workspaces}
+            current={workspace}
+            tags={workspaceState.tags}
+            tasks={tasks}
+            actions={{
+              ...workspaceActions,
+              onSelect: (workspaceId) => {
+                workspaceActions.onSelect(workspaceId);
+                setSelectedTaskId(null);
+              },
+            }}
+          />
         }
       />
-      <main data-tauri-drag-region className="flex min-w-0 flex-1">
+      <main
+        data-tauri-drag-region
+        className={cn(
+          "absolute inset-y-0 right-0 flex min-w-0 bg-main motion-reduce:transition-none",
+          "[transition:left_var(--spring)]",
+          isSidebarOpen ? "left-[calc(var(--sidebar-width)+var(--float-gap))]" : "left-0",
+        )}
+      >
         <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TopBar isSidebarOpen={isSidebarOpen} onNewChat={() => openNewChat()}>{renderHeading()}</TopBar>
             {renderMain()}
           </div>
@@ -513,6 +565,29 @@ export default function App() {
           </SidePanel>
         )}
       </main>
+      <SidebarToggle isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
+      <div
+        role="status"
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-6 left-1/2 z-50 -translate-x-1/2"
+      >
+        {notice && (
+          <span className="flex h-10 items-center rounded-full bg-float px-4 text-sm font-medium text-bright shadow-lift-2">
+            {notice}
+          </span>
+        )}
+      </div>
+      {isPaletteOpen && (
+        <CommandPalette
+          tasks={tasks}
+          workspaceTaskIds={workspaceChatIds}
+          projects={projects}
+          workspaceProjects={workspace.projects}
+          workspaceNameOf={(workspaceId) => workspaces.find((candidate) => candidate.id === workspaceId)?.name ?? ""}
+          actions={paletteActions}
+          onClose={() => setIsPaletteOpen(false)}
+        />
+      )}
       <Toasts toasts={toasts} onOpen={openNotification} onDismiss={dismissToast} />
     </div>
   );

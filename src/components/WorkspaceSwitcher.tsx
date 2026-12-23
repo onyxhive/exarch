@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Ellipsis, FolderPlus, Pencil, Plus } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, FolderPlus, Pencil, Plus } from "lucide-react";
 import type { Tag, Task, Workspace } from "../types";
 import { isWaiting } from "../status";
 import { NameField } from "./NameField";
@@ -31,7 +31,7 @@ type Editing = { kind: "none" } | { kind: "create" } | { kind: "rename"; workspa
 
 const NOT_EDITING: Editing = { kind: "none" };
 
-const DROP_INDICATOR = "pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-primary";
+const DROP_INDICATOR = "pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-call";
 
 function describeWorkspace(workspace: Workspace, tasks: Task[]): string {
   const projectIds = new Set(workspace.projects.map((project) => project.id));
@@ -114,8 +114,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
       >
         <button
           type="button"
-          role="menuitemradio"
-          aria-checked={isCurrent}
+          aria-current={isCurrent || undefined}
           className={cn(MENU_ITEM, "py-1.5")}
           onClick={() => choose(workspace.id)}
           onDoubleClick={() => setEditing({ kind: "rename", workspaceId: workspace.id })}
@@ -128,10 +127,10 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
                 <TagChip key={tag.id} tag={tag} />
               ))}
             </span>
-            <span className="truncate text-xs text-muted-foreground">{describeWorkspace(workspace, tasks)}</span>
+            <span className="truncate text-xs text-soft">{describeWorkspace(workspace, tasks)}</span>
           </span>
           <span className="flex shrink-0 group-hover/workspace:invisible group-focus-within/workspace:invisible">
-            {isCurrent ? <Check className="size-3.5" /> : <Kbd>⌘{index + 1}</Kbd>}
+            {isCurrent ? <Check className="size-3.5" /> : <Kbd className="text-soft">⌘{index + 1}</Kbd>}
           </span>
         </button>
         <button
@@ -140,7 +139,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
             ICON_BUTTON,
             "absolute top-1/2 right-1.5 size-6 -translate-y-1/2 opacity-0 group-hover/workspace:opacity-100",
             "group-focus-within/workspace:opacity-100",
-            "hover:bg-foreground/[0.08] [&_svg]:size-3.5",
+            "hover:bg-press [&_svg]:size-3.5",
           )}
           aria-label={`${workspace.name} settings`}
           title="Workspace settings"
@@ -156,23 +155,25 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
     <div className="relative min-w-0" ref={rootRef}>
       <button
         type="button"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={isOpen}
         onClick={() => (isOpen ? close() : setIsOpen(true))}
+        aria-label={`Workspace: ${current.name}`}
         className={cn(
-          "flex h-7 max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-sm font-medium",
-          "tracking-tight text-foreground hover:bg-sidebar-row-hover aria-expanded:bg-sidebar-row-hover",
+          "ms-0.5 flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-full ps-2 pe-1.5",
+          "text-[15.5px] font-bold tracking-[-0.022em] text-bright transition-colors duration-150",
+          "hover:bg-press aria-expanded:bg-press",
           FOCUS_RING,
         )}
       >
-        <WorkspaceMark workspace={current} />
         <span className="truncate">{current.name}</span>
-        <ChevronsUpDown className="size-3 shrink-0 text-muted-foreground" />
+        <ChevronDown aria-hidden className="size-4 shrink-0 text-soft" />
       </button>
       {isOpen && (
-        <div role="menu" aria-label="Workspaces" className={cn(
+        <div role="dialog" aria-label="Workspaces" className={cn(
             MENU_POPUP,
-            "fixed top-[calc(var(--topbar-height)-0.5rem)] left-(--workspace-titlebar-content-left) w-72",
+            "fixed top-[calc(var(--topbar-height)-0.25rem)] left-(--workspace-titlebar-content-left) w-72 origin-top-left",
+            "transition-[opacity,scale] duration-150 ease-fluid starting:scale-[.96] starting:opacity-0",
           )}>
           <MenuLabel>Workspaces</MenuLabel>
           {workspaces.map((workspace, index) => (
@@ -182,7 +183,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
               )}
               {renderWorkspaceRow(workspace, index)}
               {workspace.id === current.id && workspace.projects.length > 0 && (
-                <ul className="mb-1 ms-4 flex flex-col border-l border-border ps-2">
+                <ul className="mb-1 ms-4 flex flex-col border-l border-line ps-2">
                   {workspace.projects.map((project) => (
                     <WorkspaceProjectRow key={project.id} project={project} onRemove={actions.onRemoveProject} />
                   ))}
