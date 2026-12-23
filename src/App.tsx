@@ -16,9 +16,7 @@ import { SubagentsPanel } from "./components/SubagentsPanel";
 import { Sidebar, type SidebarActions } from "./components/Sidebar";
 import { TerminalDrawer } from "./components/TerminalDrawer";
 import { defaultPermissionModeOf, PERMISSION_MODE_SETTING } from "./permissionModes";
-import { openTerminal } from "./terminalSessions";
 import { SidebarToggle, TopBar, TopBarHeading, type View } from "./components/TitleBar";
-import type { ThreadDetailsActions } from "./components/ThreadDetails";
 import { Toasts } from "./components/Toasts";
 import { useIsFullscreen } from "./components/useIsFullscreen";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
@@ -175,11 +173,6 @@ export default function App() {
     setIsSidePanelOpen(!isSidePanelOpenRef.current);
   }
 
-  function openSidePanelTab(tab: SidePanelTab) {
-    selectSidePanelTab(tab);
-    setIsSidePanelOpen(true);
-  }
-
   function toggleSidePanelTab(tab: SidePanelTab) {
     const isShowingTab = isSidePanelOpenRef.current && sidePanelTabRef.current === tab;
     selectSidePanelTab(tab);
@@ -323,20 +316,10 @@ export default function App() {
   const chatHeaderActions: ChatHeaderActions = {
     onToggleSidePanel: toggleSidePanel,
     onToggleTerminal: toggleTerminal,
-    onNewChatInProject: () => openNewChat(selectedTask?.projectId),
-  };
-
-  const threadDetailsActions: ThreadDetailsActions = {
-    onMarkDone: () => withSelectedChat((chatId) => chatState.setState(chatId, "done")),
-    onReopen: () => withSelectedChat((chatId) => chatState.setState(chatId, "review")),
-    onOpenDiff: () => openSidePanelTab("changes"),
-    onWorktreeRemoved: chatState.upsertChat,
-    onRunInTerminal: (command) =>
-      withSelectedChat((chatId) => {
-        workbench.showTerminal();
-        openTerminal(chatId, command).catch((error) => showError(String(error)));
-      }),
-    onError: showError,
+    onOpenSidePanel: (sidePanelView) => {
+      workbench.openSidePanel(sidePanelView);
+      setIsSidePanelOpen(true);
+    },
   };
 
   const sidebarActions: SidebarActions = {
@@ -366,7 +349,6 @@ export default function App() {
         isSidePanelOpen={isSidePanelOpen}
         isTerminalOpen={workbench.isTerminalOpen}
         actions={chatHeaderActions}
-        detailsActions={threadDetailsActions}
       />
     );
   }
@@ -512,7 +494,7 @@ export default function App() {
       <main data-tauri-drag-region className="flex min-w-0 flex-1">
         <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-background">
-            <TopBar isSidebarOpen={isSidebarOpen}>{renderHeading()}</TopBar>
+            <TopBar isSidebarOpen={isSidebarOpen} onNewChat={() => openNewChat()}>{renderHeading()}</TopBar>
             {renderMain()}
           </div>
           {isChatOpen && workbench.isTerminalOpen && (

@@ -1,164 +1,58 @@
-import { useEffect, useState } from "react";
-import { CheckCheck, Ellipsis, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { createPortal } from "react-dom";
 import type { GitTarget } from "../gitApi";
-import { pullRequestLinksIn } from "../links";
-import type { Chat, FeedItem, GitStatus, Project, Task } from "../types";
+import type { GitStatus, Task } from "../types";
 import type { Loaded } from "../useLoaded";
-import { useScriptRun } from "../useProjectTools";
+import type { SidePanelView } from "../useWorkbench";
 import { BranchRow } from "./BranchRow";
-import { CommitRows, PullRequestLinkRow, PullRequestRow } from "./CommitRows";
+import { ChangesRow, CommitRow, OpenPullRequestRow, PullRequestRow } from "./CommitRows";
 import { CreatePrDialog } from "./CreatePrDialog";
-import { DETAILS_ICON, DETAILS_LABEL, DETAILS_ROW, DETAILS_SECTION } from "./detailsStyles";
-import { cn, ICON_BUTTON } from "./ui";
-import { usePopup } from "./usePopup";
-import { MachineRow, ScriptRows, type ScriptRunner } from "./WorkspaceRows";
-import { WorktreeRow } from "./WorktreeRow";
-
-export interface ThreadDetailsActions {
-  onMarkDone: () => void;
-  onReopen: () => void;
-  onOpenDiff: () => void;
-  onWorktreeRemoved: (chat: Chat) => void;
-  onRunInTerminal: (command: string) => void;
-  onError: (message: string) => void;
-}
+import { DETAILS_SECTION } from "./detailsStyles";
+import { cn } from "./ui";
 
 interface ThreadDetailsProps {
   task: Task;
-  project: Project | undefined;
   status: Loaded<GitStatus>;
-  actions: ThreadDetailsActions;
+  onOpenSidePanel: (view: SidePanelView) => void;
 }
 
-function DoneRow({ isDone, onClick }: { isDone: boolean; onClick: () => void }) {
-  const Icon = isDone ? RotateCcw : CheckCheck;
-  return (
-    <button type="button" className={DETAILS_ROW} onClick={onClick}>
-      <Icon aria-hidden className={DETAILS_ICON} />
-      <span className={DETAILS_LABEL}>{isDone ? "Reopen" : "Mark done"}</span>
-    </button>
-  );
-}
-
-function textOf(item: FeedItem): string {
-  if (item.kind === "user") return item.text;
-  if (item.kind === "agent") return item.markdown;
-  return "";
-}
-
-function MentionedPullRequestRows({ task }: { task: Task }) {
-  const links = pullRequestLinksIn(task.feed.map(textOf)).filter((link) => link.url !== task.pr?.url);
-  return links.map((link) => <PullRequestLinkRow key={link.url} link={link} />);
-}
-
-function useScriptRunner(runInTerminal: (command: string) => void): ScriptRunner {
-  const [activeScriptId, setActiveScriptId] = useState<string>();
-  const [isStartPending, setIsStartPending] = useState(false);
-  const run = useScriptRun(activeScriptId);
-  const { start } = run;
-
-  useEffect(() => {
-    if (!isStartPending || !activeScriptId) return;
-    setIsStartPending(false);
-    void start();
-  }, [isStartPending, activeScriptId, start]);
-
-  return {
-    activeScriptId,
-    run,
-    start: (scriptId) => {
-      setActiveScriptId(scriptId);
-      setIsStartPending(true);
-    },
-    dismiss: () => setActiveScriptId(undefined),
-    runInTerminal,
-  };
-}
-
-export function ThreadDetails({ task, project, status, actions }: ThreadDetailsProps) {
-  const popup = usePopup();
+export function ThreadDetails({ task, status, onOpenSidePanel }: ThreadDetailsProps) {
   const target: GitTarget = { chat: task.id };
-  const runner = useScriptRunner((command) => {
-    popup.close();
-    actions.onRunInTerminal(command);
-  });
   const [isCreatingPr, setIsCreatingPr] = useState(false);
   const { refresh } = status;
-
-  useEffect(() => {
-    if (popup.isOpen) refresh();
-  }, [popup.isOpen, refresh]);
-
-  function openDiff() {
-    popup.close();
-    actions.onOpenDiff();
-  }
-
-  function createPr() {
-    popup.close();
-    setIsCreatingPr(true);
-  }
-
-  const isDone = task.status === "done";
-
-  function toggleDone() {
-    popup.close();
-    const change = isDone ? actions.onReopen : actions.onMarkDone;
-    change();
-  }
+  const { pr } = task;
 
   return (
-    <div className="relative" ref={popup.rootRef}>
-      <button
-        type="button"
-        className={cn(ICON_BUTTON, "aria-expanded:bg-accent aria-expanded:text-foreground")}
-        aria-label="More actions"
-        title="More"
-        aria-haspopup="dialog"
-        aria-expanded={popup.isOpen}
-        onClick={popup.toggle}
-      >
-        <Ellipsis />
-      </button>
-      {popup.isOpen && (
-        <div
-          role="dialog"
-          aria-label="Thread details"
-          className={cn(
-            "dropdown-glass absolute top-full right-0 z-40 mt-2 w-[18rem] rounded-2xl text-foreground",
-            "[-webkit-app-region:no-drag]",
-          )}
-        >
-          {project && (
-            <>
-              <section aria-label="Workspace" className={DETAILS_SECTION}>
-                <MachineRow target={target} onError={actions.onError} />
-                <WorktreeRow task={task} onRemoved={actions.onWorktreeRemoved} />
-                <ScriptRows projectId={project.id} runner={runner} onError={actions.onError} />
-              </section>
-              <section aria-label="Version control" className={DETAILS_SECTION}>
-                <BranchRow target={target} branch={status.data?.branch ?? task.branch} onChanged={refresh} />
-                {task.pr && <PullRequestRow pr={task.pr} />}
-                <MentionedPullRequestRows task={task} />
-                <CommitRows
-                  target={target}
-                  status={status.data}
-                  hasOpenPr={task.pr?.state === "OPEN"}
-                  onStatusChanged={refresh}
-                  onCreatePr={createPr}
-                  onOpenDiff={openDiff}
-                />
-              </section>
-            </>
-          )}
-          <section aria-label="Chat" className={DETAILS_SECTION}>
-            <DoneRow isDone={isDone} onClick={toggleDone} />
-          </section>
-        </div>
+    <aside
+      aria-label="Details"
+      className={cn(
+        "absolute top-full right-4 z-20 mt-0.5 w-68 origin-top-right rounded-sheet bg-sheet text-text",
+        "shadow-lift-2 dark:shadow-lift-1 [-webkit-app-region:no-drag]",
+        "transition-[opacity,scale] duration-190 ease-fluid starting:scale-97 starting:opacity-0",
+        "motion-reduce:transition-none",
       )}
-      {isCreatingPr && (
-        <CreatePrDialog target={target} initialTitle={task.title} onClose={() => setIsCreatingPr(false)} />
-      )}
-    </div>
+    >
+      <section aria-label="Source control" className={DETAILS_SECTION}>
+        <BranchRow target={target} branch={status.data?.branch ?? task.branch} onChanged={refresh} />
+        <CommitRow
+          target={target}
+          status={status.data}
+          hasOpenPr={pr?.state === "OPEN"}
+          onStatusChanged={refresh}
+          onCreatePr={() => setIsCreatingPr(true)}
+        />
+        <ChangesRow status={status.data} onOpen={() => onOpenSidePanel("changes")} />
+        {pr ? (
+          <PullRequestRow pr={pr} onOpen={() => onOpenSidePanel("pr")} />
+        ) : (
+          <OpenPullRequestRow onOpen={() => setIsCreatingPr(true)} />
+        )}
+      </section>
+      {isCreatingPr &&
+        createPortal(
+          <CreatePrDialog target={target} initialTitle={task.title} onClose={() => setIsCreatingPr(false)} />,
+          document.body,
+        )}
+    </aside>
   );
 }

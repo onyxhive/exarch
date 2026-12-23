@@ -2,25 +2,23 @@ import { useState, type FormEvent } from "react";
 import {
   ArrowUpFromLine,
   ChevronDown,
-  ChevronRight,
   FileDiff,
   GitCommitHorizontal,
+  GitMerge,
   GitPullRequest,
   GitPullRequestCreate,
 } from "lucide-react";
-import { gitMenuItems, type GitMenuAction, type GitMenuItem } from "../gitActions";
+import { gitMenuItems, type GitMenuAction } from "../gitActions";
 import { gitApi, type GitTarget } from "../gitApi";
-import { openLink, type PullRequestLink } from "../links";
 import type { ChatPullRequest, GitStatus } from "../types";
+import { DiffStat, totalOf } from "./DiffStat";
 import {
   DETAILS_ANCHORED_POPUP,
+  DETAILS_CHEVRON,
+  DETAILS_END,
   DETAILS_ICON,
   DETAILS_LABEL,
   DETAILS_ROW,
-  DETAILS_SPLIT_GROUP,
-  DETAILS_SPLIT_PRIMARY,
-  DETAILS_SPLIT_SECONDARY,
-  DETAILS_SPLIT_SEPARATOR,
 } from "./detailsStyles";
 import { ChecksDot } from "./PrBadge";
 import { checksPresentation, PR_STATE_PRESENTATION, prDisplayState } from "./prPresentation";
@@ -35,55 +33,11 @@ const MENU_ICONS: Record<GitMenuAction, typeof GitCommitHorizontal> = {
   createPr: GitPullRequestCreate,
 };
 
-interface GitActionsMenuProps {
-  items: GitMenuItem[];
-  onChoose: (action: GitMenuAction) => void;
-}
-
-function GitActionsMenu({ items, onChoose }: GitActionsMenuProps) {
-  const popup = usePopup();
-
-  function choose(action: GitMenuAction) {
-    onChoose(action);
-    popup.close();
-  }
-
-  return (
-    <div className="static" ref={popup.rootRef}>
-      <button
-        type="button"
-        aria-label="Commit options"
-        aria-haspopup="menu"
-        aria-expanded={popup.isOpen}
-        disabled={items.length === 0}
-        className={cn(DETAILS_SPLIT_SECONDARY, "[&_svg]:text-muted-foreground")}
-        onClick={popup.toggle}
-      >
-        <ChevronDown aria-hidden className="size-4" />
-      </button>
-      {popup.isOpen && (
-        <div role="menu" aria-label="Git actions" className={cn(MENU_POPUP, DETAILS_ANCHORED_POPUP)}>
-          {items.map((item) => {
-            const Icon = MENU_ICONS[item.action];
-            return (
-              <button
-                key={item.action}
-                type="button"
-                role="menuitem"
-                className={MENU_ITEM}
-                disabled={item.isDisabled}
-                onClick={() => choose(item.action)}
-              >
-                <Icon />
-                {item.label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
+const MENU_LABELS: Record<GitMenuAction, string> = {
+  commit: "Commit",
+  push: "Push",
+  createPr: "Open a pull request",
+};
 
 interface CommitFormProps {
   canPushAfterCommit: boolean;
@@ -105,8 +59,9 @@ function CommitForm({ canPushAfterCommit, isBusy, onSubmit }: CommitFormProps) {
   }
 
   return (
-    <form onSubmit={submit} aria-label="Commit changes" className="flex flex-col gap-1.5 px-1 pt-1 pb-1">
+    <form onSubmit={submit} aria-label="Commit changes" className="flex flex-col gap-1.5 p-1">
       <textarea
+        aria-label="Commit message"
         autoCapitalize="none"
         autoCorrect="off"
         spellCheck={false}
@@ -126,7 +81,7 @@ function CommitForm({ canPushAfterCommit, isBusy, onSubmit }: CommitFormProps) {
             className={cn(GHOST_BUTTON, "h-7 px-2.5 text-xs")}
             onClick={() => submitAs("commitAndPush")}
           >
-            Commit & push
+            Commit and push
           </button>
         )}
         <button type="submit" disabled={isEmpty} className={cn(PRIMARY_BUTTON, "h-7 px-2.5 text-xs")}>
@@ -134,36 +89,6 @@ function CommitForm({ canPushAfterCommit, isBusy, onSubmit }: CommitFormProps) {
         </button>
       </div>
     </form>
-  );
-}
-
-interface CommitRowsProps {
-  target: GitTarget;
-  status: GitStatus | null;
-  hasOpenPr: boolean;
-  onStatusChanged: () => void;
-  onCreatePr: () => void;
-  onOpenDiff: () => void;
-}
-
-function totalLines(status: GitStatus | null, key: "added" | "removed"): number {
-  return (status?.files ?? []).reduce((sum, file) => sum + file[key], 0);
-}
-
-function ChangesRow({ status, onOpenDiff }: Pick<CommitRowsProps, "status" | "onOpenDiff">) {
-  const added = totalLines(status, "added");
-  const removed = totalLines(status, "removed");
-  return (
-    <button type="button" className={DETAILS_ROW} onClick={onOpenDiff}>
-      <FileDiff aria-hidden className={DETAILS_ICON} />
-      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
-        <span className="shrink-0">Changes</span>
-        <span className="ml-auto flex shrink-0 items-baseline gap-2 ps-2 font-mono tabular-nums">
-          <span className={added ? "text-diff-addition" : "text-muted-foreground"}>+{added}</span>
-          <span className={removed ? "text-diff-deletion" : "text-muted-foreground"}>−{removed}</span>
-        </span>
-      </span>
-    </button>
   );
 }
 
@@ -176,13 +101,26 @@ function canPushAfterCommit(status: GitStatus | null): boolean {
   return status.upstream !== null || status.hasRemote;
 }
 
-export function CommitRows(props: CommitRowsProps) {
-  const { target, status, hasOpenPr, onStatusChanged, onCreatePr, onOpenDiff } = props;
+function fileCountLabel(count: number): string {
+  if (count === 0) return "Nothing to commit";
+  return count === 1 ? "1 file" : `${count} files`;
+}
+
+interface CommitRowProps {
+  target: GitTarget;
+  status: GitStatus | null;
+  hasOpenPr: boolean;
+  onStatusChanged: () => void;
+  onCreatePr: () => void;
+}
+
+export function CommitRow({ target, status, hasOpenPr, onStatusChanged, onCreatePr }: CommitRowProps) {
+  const popup = usePopup();
   const [isComposing, setIsComposing] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ text: string; isError: boolean } | null>(null);
-  const hasChanges = (status?.files.length ?? 0) > 0;
   const items = gitMenuItems({ status, isBusy, hasOpenPr });
+  const fileCount = status?.files.length ?? 0;
 
   async function run(action: () => Promise<string>) {
     setIsBusy(true);
@@ -210,23 +148,49 @@ export function CommitRows(props: CommitRowsProps) {
     createPr: onCreatePr,
   };
 
+  function choose(action: GitMenuAction) {
+    popup.close();
+    menuActions[action]();
+  }
+
   return (
     <>
-      <div role="group" aria-label="Commit" className={DETAILS_SPLIT_GROUP}>
+      <div className="relative" ref={popup.rootRef}>
         <button
           type="button"
-          aria-expanded={isComposing}
-          disabled={!hasChanges}
-          title={hasChanges ? undefined : "No changes to commit"}
-          className={DETAILS_SPLIT_PRIMARY}
-          onClick={() => setIsComposing(!isComposing)}
+          aria-haspopup="menu"
+          aria-expanded={popup.isOpen}
+          className={DETAILS_ROW}
+          onClick={popup.toggle}
         >
           <GitCommitHorizontal aria-hidden className={DETAILS_ICON} />
           <span className={DETAILS_LABEL}>Commit</span>
-          {!hasChanges && <span className="ms-auto text-xs font-normal text-muted-foreground">No changes</span>}
+          <ChevronDown aria-hidden className={DETAILS_CHEVRON} />
         </button>
-        <span aria-hidden="true" className={DETAILS_SPLIT_SEPARATOR} />
-        <GitActionsMenu items={items} onChoose={(action) => menuActions[action]()} />
+        {popup.isOpen && (
+          <div role="menu" aria-label="Commit" className={cn(MENU_POPUP, DETAILS_ANCHORED_POPUP)}>
+            {items.length === 0 && <p className="px-[9px] py-[3px] text-soft">Reading the repository</p>}
+            {items.map((item) => {
+              const Icon = MENU_ICONS[item.action];
+              return (
+                <button
+                  key={item.action}
+                  type="button"
+                  role="menuitem"
+                  className={MENU_ITEM}
+                  disabled={item.isDisabled}
+                  onClick={() => choose(item.action)}
+                >
+                  <Icon aria-hidden />
+                  <span className="min-w-0 flex-1 truncate">{MENU_LABELS[item.action]}</span>
+                  {item.action === "commit" && (
+                    <span className="shrink-0 ps-4 font-normal text-soft">{fileCountLabel(fileCount)}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
       {isComposing && (
         <CommitForm
@@ -236,40 +200,53 @@ export function CommitRows(props: CommitRowsProps) {
         />
       )}
       {outcome && (
-        <p
-          role="status"
-          className={cn("px-2.5 pb-1 text-xs", outcome.isError ? "text-error-foreground" : "text-muted-foreground")}
-        >
+        <p role="status" className={cn("px-2.5 py-1 text-xs", outcome.isError ? "text-bad-read" : "text-soft")}>
           {outcome.text}
         </p>
       )}
-      <ChangesRow status={status} onOpenDiff={onOpenDiff} />
     </>
   );
 }
 
-export function PullRequestRow({ pr }: { pr: ChatPullRequest }) {
-  const presentation = PR_STATE_PRESENTATION[prDisplayState(pr.state, pr.isDraft)];
-  const checks = checksPresentation(pr.checks);
+export function ChangesRow({ status, onOpen }: { status: GitStatus | null; onOpen: () => void }) {
+  const files = status?.files ?? [];
   return (
-    <button type="button" className={DETAILS_ROW} title="Open pull request" onClick={() => void openLink(pr.url)}>
-      <presentation.Icon aria-hidden className={cn("size-4", presentation.toneClass)} />
-      <span className={DETAILS_LABEL}>Pull request #{pr.number}</span>
-      {checks && <ChecksDot dotClass={checks.dotClass} label={checks.label} />}
-      <span className="ms-auto text-xs font-normal text-muted-foreground">{presentation.label}</span>
-      <ChevronRight aria-hidden className="size-3.5 text-muted-foreground" />
+    <button type="button" className={DETAILS_ROW} title="Open changes (⌘D)" onClick={onOpen}>
+      <FileDiff aria-hidden className={DETAILS_ICON} />
+      <span className={DETAILS_LABEL}>Changes</span>
+      <span className={DETAILS_END}>
+        {files.length > 0 ? (
+          <DiffStat added={totalOf(files, "added")} removed={totalOf(files, "removed")} />
+        ) : (
+          "None"
+        )}
+      </span>
     </button>
   );
 }
 
-export function PullRequestLinkRow({ link }: { link: PullRequestLink }) {
+export function PullRequestRow({ pr, onOpen }: { pr: ChatPullRequest; onOpen: () => void }) {
+  const state = prDisplayState(pr.state, pr.isDraft);
+  const checks = checksPresentation(pr.checks);
+  const Icon = state === "merged" ? GitMerge : GitPullRequest;
   return (
-    <button type="button" className={DETAILS_ROW} title={link.url} onClick={() => void openLink(link.url)}>
-      <GitPullRequest aria-hidden className={DETAILS_ICON} />
-      <span className={DETAILS_LABEL}>
-        {link.owner}/{link.repo}#{link.number}
+    <button type="button" className={DETAILS_ROW} onClick={onOpen}>
+      <Icon aria-hidden className={DETAILS_ICON} />
+      <span className={DETAILS_LABEL}>Pull request</span>
+      <span className={DETAILS_END}>
+        {state !== "open" && <span>{PR_STATE_PRESENTATION[state].label}</span>}
+        <span className="tabular-nums">#{pr.number}</span>
+        {checks && <ChecksDot dotClass={checks.dotClass} label={checks.label} />}
       </span>
-      <ChevronRight aria-hidden className="ms-auto size-3.5 text-muted-foreground" />
+    </button>
+  );
+}
+
+export function OpenPullRequestRow({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button type="button" className={DETAILS_ROW} onClick={onOpen}>
+      <GitPullRequest aria-hidden className={DETAILS_ICON} />
+      <span className={DETAILS_LABEL}>Open a pull request</span>
     </button>
   );
 }

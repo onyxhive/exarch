@@ -1,20 +1,21 @@
-import { Folder, PanelRight, SquareTerminal } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { PanelBottom, PanelRight, SquareMenu, type LucideIcon } from "lucide-react";
 import { gitApi } from "../gitApi";
-import { openLink } from "../links";
-import type { GitChangedFile, Project, Task } from "../types";
+import type { Project, Task } from "../types";
 import { useLoaded } from "../useLoaded";
-import { DiffStat, totalOf } from "./DiffStat";
-import { PrBadge } from "./PrBadge";
-import { StatusLabel } from "./StatusBadge";
-import { ThreadDetails, type ThreadDetailsActions } from "./ThreadDetails";
-import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
+import type { SidePanelView } from "../useWorkbench";
+import { ThreadDetails } from "./ThreadDetails";
+import { cn, FOCUS_RING } from "./ui";
 
-const HIDDEN_HEADER_STATUSES = new Set(["done"]);
+const WIDE_WINDOW_WIDTH = 1200;
+const TOOL_BUTTON_WIDTH = 30;
+const CAPSULE_PADDING = 3;
+const DETAILS_SHORTCUT_CODE = "KeyI";
 
 export interface ChatHeaderActions {
   onToggleSidePanel: () => void;
   onToggleTerminal: () => void;
-  onNewChatInProject: () => void;
+  onOpenSidePanel: (view: SidePanelView) => void;
 }
 
 interface ChatHeaderProps {
@@ -23,105 +24,162 @@ interface ChatHeaderProps {
   isSidePanelOpen: boolean;
   isTerminalOpen: boolean;
   actions: ChatHeaderActions;
-  detailsActions: ThreadDetailsActions;
 }
+
+interface Tool {
+  label: string;
+  shortcut: string;
+  Icon: LucideIcon;
+  isPressed: boolean;
+  onToggle: () => void;
+}
+
+const PROJECT_MARK = cn(
+  "grid size-4.5 shrink-0 place-items-center rounded-md bg-tile",
+  "text-[11px] font-semibold text-tile-text",
+);
+
+const TOOL_BUTTON = cn(
+  "relative inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-soft",
+  "transition-[color,opacity] duration-150 hover:text-bright active:opacity-70 aria-pressed:text-bright",
+  "[&_svg]:size-4.5 [&_svg]:shrink-0",
+  FOCUS_RING,
+);
 
 function useChatStatus(task: Task) {
   return useLoaded(`${task.id}:${task.status}`, () => gitApi.status({ chat: task.id }));
 }
 
-function ChangesSummary({ files, onOpen }: { files: GitChangedFile[]; onOpen: () => void }) {
-  if (files.length === 0) return null;
-  const added = totalOf(files, "added");
-  const removed = totalOf(files, "removed");
+function projectLetter(name: string): string {
+  const [, afterPrefix] = name.split(/-(.+)/);
+  return (afterPrefix ?? name).charAt(0).toUpperCase();
+}
+
+function thumbClipOf(tools: Tool[], lastRange: { current: [number, number] }): { clipPath: string; opacity: number } {
+  const pressed = tools.flatMap((tool, index) => (tool.isPressed ? [index] : []));
+  if (pressed.length > 0) lastRange.current = [pressed[0], pressed[pressed.length - 1]];
+  const [first, last] = lastRange.current;
+  const width = tools.length * TOOL_BUTTON_WIDTH + CAPSULE_PADDING * 2;
+  const left = CAPSULE_PADDING + first * TOOL_BUTTON_WIDTH;
+  const right = width - CAPSULE_PADDING - (last + 1) * TOOL_BUTTON_WIDTH;
+  return {
+    clipPath: `inset(${CAPSULE_PADDING}px ${right}px ${CAPSULE_PADDING}px ${left}px round 9999px)`,
+    opacity: pressed.length > 0 ? 1 : 0,
+  };
+}
+
+function ToolsCapsule({ tools }: { tools: Tool[] }) {
+  const lastRange = useRef<[number, number]>([0, 0]);
   return (
-    <button
-      type="button"
-      aria-label={`Open changes, ${added} additions, ${removed} deletions`}
-      title="Open changes (⌘D)"
-      onClick={onOpen}
-      className={cn(
-        "inline-flex h-7 shrink-0 cursor-pointer items-center rounded-(--control-radius) px-1.5 text-xs opacity-80",
-        "transition-[background-color,opacity] hover:bg-accent hover:opacity-100",
-        FOCUS_RING,
-      )}
-    >
-      <DiffStat added={added} removed={removed} />
-    </button>
+    <div data-tauri-drag-region className="fixed top-0 right-(--float-gap) z-40 flex h-(--topbar-height) items-center">
+      <div role="group" aria-label="Show" className="capsule">
+        <span
+          aria-hidden="true"
+          style={thumbClipOf(tools, lastRange)}
+          className={cn(
+            "pointer-events-none absolute inset-0 rounded-full bg-thumb",
+            "motion-spring transition-[clip-path,opacity] motion-reduce:transition-opacity",
+          )}
+        />
+        {tools.map(({ label, shortcut, Icon, isPressed, onToggle }) => (
+          <button
+            key={label}
+            type="button"
+            className={TOOL_BUTTON}
+            aria-label={label}
+            aria-pressed={isPressed}
+            title={`${label} (${shortcut})`}
+            onClick={onToggle}
+          >
+            <Icon aria-hidden strokeWidth={1.7} />
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
-export function ChatHeader(props: ChatHeaderProps) {
-  const { task, project, isSidePanelOpen, isTerminalOpen, actions, detailsActions } = props;
+function useDetailsShortcut(toggle: () => void) {
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (!event.metaKey || event.shiftKey || event.altKey || event.ctrlKey) return;
+      if (event.code !== DETAILS_SHORTCUT_CODE) return;
+      event.preventDefault();
+      toggleRef.current();
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+}
+
+export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, actions }: ChatHeaderProps) {
   const status = useChatStatus(task);
-  const { pr } = task;
+  const [isDetailsOpen, setIsDetailsOpen] = useState(() => window.innerWidth >= WIDE_WINDOW_WIDTH);
+  const isDetailsShown = isDetailsOpen && !isSidePanelOpen;
+
+  function toggleDetails() {
+    if (isSidePanelOpen) {
+      setIsDetailsOpen(true);
+      actions.onToggleSidePanel();
+      return;
+    }
+    setIsDetailsOpen(!isDetailsOpen);
+  }
+
+  useDetailsShortcut(toggleDetails);
+
+  const tools: Tool[] = [
+    { label: "Details", shortcut: "⌘I", Icon: SquareMenu, isPressed: isDetailsShown, onToggle: toggleDetails },
+    {
+      label: "Terminal",
+      shortcut: "⌘J",
+      Icon: PanelBottom,
+      isPressed: isTerminalOpen,
+      onToggle: actions.onToggleTerminal,
+    },
+    {
+      label: "Side panel",
+      shortcut: "⌘D",
+      Icon: PanelRight,
+      isPressed: isSidePanelOpen,
+      onToggle: actions.onToggleSidePanel,
+    },
+  ];
+
   return (
     <>
-      <nav aria-label="Chat breadcrumb" data-tauri-drag-region className="min-w-0 flex-1">
-        <ol className="m-0 flex min-w-0 list-none items-center gap-3 p-0 text-sm font-medium">
+      <nav
+        aria-label="Chat breadcrumb"
+        data-tauri-drag-region
+        className={cn("min-w-0 flex-1", !isSidePanelOpen && "pe-27")}
+      >
+        <ol data-tauri-drag-region className="m-0 flex min-w-0 list-none items-center gap-2 p-0 text-sm">
           {project && (
             <>
-              <li className="flex shrink-0 items-center">
-                <button
-                  type="button"
-                  title={`New chat in ${project.name}`}
-                  onClick={actions.onNewChatInProject}
-                  className={cn(
-                    "inline-flex max-w-40 min-w-0 cursor-pointer items-center gap-1.5 rounded-sm text-muted-foreground",
-                    "transition-colors hover:text-foreground",
-                  )}
-                >
-                  <Folder className="size-3.5 shrink-0" />
-                  <span className="truncate">{project.name}</span>
-                </button>
+              <li className="flex min-w-0 shrink items-center gap-1.75 text-soft" title={project.name}>
+                <span aria-hidden="true" className={PROJECT_MARK}>
+                  {projectLetter(project.name)}
+                </span>
+                <span className="truncate">{project.name}</span>
               </li>
-              <li aria-hidden="true" className="shrink-0 text-icon-muted">
+              <li aria-hidden="true" className="mx-px shrink-0 text-[15px] text-ghost">
                 /
               </li>
             </>
           )}
-          <li aria-current="page" className="flex min-w-28 items-center gap-3 text-foreground">
-            <h2 className="truncate" title={task.title}>
+          <li aria-current="page" className="flex min-w-0 shrink items-center">
+            <h1 className="truncate font-semibold tracking-[-0.005em] text-bright" title={task.title}>
               {task.title}
-            </h2>
-            {pr && (
-              <button
-                type="button"
-                title="Open pull request"
-                onClick={() => void openLink(pr.url)}
-                className={cn("inline-flex shrink-0 cursor-pointer rounded-sm", FOCUS_RING)}
-              >
-                <PrBadge pr={pr} />
-              </button>
-            )}
-            {!HIDDEN_HEADER_STATUSES.has(task.status) && <StatusLabel status={task.status} />}
+            </h1>
           </li>
         </ol>
       </nav>
-      <div className="flex shrink-0 items-center gap-0.5">
-        <button
-          type="button"
-          className={ICON_BUTTON}
-          aria-label="Toggle terminal"
-          title="Terminal (⌘J)"
-          aria-pressed={isTerminalOpen}
-          onClick={actions.onToggleTerminal}
-        >
-          <SquareTerminal />
-        </button>
-        <ChangesSummary files={status.data?.files ?? []} onOpen={detailsActions.onOpenDiff} />
-        <button
-          type="button"
-          className={ICON_BUTTON}
-          aria-label="Toggle side panel"
-          title="Side panel (Changes ⌘D, Files ⌘⇧E)"
-          aria-pressed={isSidePanelOpen}
-          onClick={actions.onToggleSidePanel}
-        >
-          <PanelRight />
-        </button>
-        <ThreadDetails key={task.id} task={task} project={project} status={status} actions={detailsActions} />
-      </div>
+      <ToolsCapsule tools={tools} />
+      {isDetailsShown && (
+        <ThreadDetails key={task.id} task={task} status={status} onOpenSidePanel={actions.onOpenSidePanel} />
+      )}
     </>
   );
 }
