@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { Bell, Bot, Clock, Contrast, GitBranch, Info, Keyboard, Smartphone, type LucideIcon } from "lucide-react";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
 import { CLAUDE_COMMANDS, DEFAULT_EFFORT } from "../agentOptions";
 import { MAIN_AGENT } from "../agentTypes";
@@ -13,7 +14,6 @@ import {
   choiceOf,
   COLOR_SCHEME_SETTING,
   COLOR_SCHEMES,
-  type ColorScheme,
   DEFAULT_BRANCH_PREFIX,
   DIFF_COLOR_SCHEME_SETTING,
   type DiffColorScheme,
@@ -45,9 +45,9 @@ import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls"
 import { ExarchMark } from "./ExarchMark";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { SchedulesSection } from "./SchedulesSection";
-import { Segmented } from "./Segmented";
+import { ThemePicker } from "./ThemePicker";
 import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
-import { cn, Kbd, TEXT_INPUT } from "./ui";
+import { cn, FOCUS_RING, Kbd, TEXT_INPUT } from "./ui";
 
 interface SettingsPageProps {
   settings: Settings;
@@ -62,17 +62,34 @@ interface SettingsGroupProps {
   onRemember: (key: string, value: string) => void;
 }
 
-const COLOR_SCHEME_LABELS: Record<ColorScheme, string> = { system: "System", light: "Light", dark: "Dark" };
+type SettingsPane = "appearance" | "notifications" | "providers" | "schedules" | "devices" | "git" | "shortcuts" | "about";
+
+interface PaneInfo {
+  id: SettingsPane;
+  title: string;
+  icon: LucideIcon;
+}
+
+const PANES: PaneInfo[] = [
+  { id: "appearance", title: "Appearance", icon: Contrast },
+  { id: "notifications", title: "Notifications", icon: Bell },
+  { id: "providers", title: "Providers", icon: Bot },
+  { id: "schedules", title: "Schedules", icon: Clock },
+  { id: "devices", title: "Connected devices", icon: Smartphone },
+  { id: "git", title: "Source control", icon: GitBranch },
+  { id: "shortcuts", title: "Shortcuts", icon: Keyboard },
+  { id: "about", title: "About", icon: Info },
+];
 
 const CHAT_WIDTH_OPTIONS: SelectOption<ChatWidth>[] = [
-  { value: "comfortable", label: "Comfortable (default)" },
+  { value: "comfortable", label: "Comfortable" },
   { value: "wide", label: "Wide" },
   { value: "full", label: "Full" },
 ];
 
 const DIFF_COLOR_OPTIONS: SelectOption<DiffColorScheme>[] = [
-  { value: "red-green", label: "Red & green (default)" },
-  { value: "blue-orange", label: "Blue & orange" },
+  { value: "red-green", label: "Red and green" },
+  { value: "blue-orange", label: "Blue and orange" },
 ];
 
 const TIMESTAMP_FORMAT_OPTIONS: SelectOption<TimestampFormat>[] = [
@@ -82,9 +99,9 @@ const TIMESTAMP_FORMAT_OPTIONS: SelectOption<TimestampFormat>[] = [
 ];
 
 const SEND_SHORTCUT_OPTIONS: SelectOption<SendShortcut>[] = [
-  { value: "enter", label: "Enter" },
-  { value: "mod-enter-multiline", label: "⌘ + Enter for multiline prompts" },
-  { value: "mod-enter", label: "⌘ + Enter always" },
+  { value: "enter", label: "Send" },
+  { value: "mod-enter-multiline", label: "New line in long prompts" },
+  { value: "mod-enter", label: "New line" },
 ];
 
 const PERMISSION_MODE_OPTIONS: SelectOption<PermissionMode>[] = PERMISSION_MODES.map((mode) => ({
@@ -94,13 +111,20 @@ const PERMISSION_MODE_OPTIONS: SelectOption<PermissionMode>[] = PERMISSION_MODES
 
 const MERGE_METHOD_OPTIONS = MERGE_METHODS.map((method) => ({ value: method, label: MERGE_METHOD_LABELS[method] }));
 
-const SYSTEM_NOTIFICATIONS_DESCRIPTION =
-  "Show a macOS notification when a chat finishes, fails, or needs input or approval while this app is in the background.";
-const SYSTEM_NOTIFICATIONS_BLOCKED =
-  "macOS blocked notifications from Exarch. Allow them in System Settings > Notifications.";
+const SYSTEM_NOTIFICATIONS_DESCRIPTION = "A macOS alert when a chat finishes, fails or needs you while Exarch is in the background";
+const SYSTEM_NOTIFICATIONS_BLOCKED = "macOS blocked notifications from Exarch. Allow them in System Settings, Notifications";
 
-const BRANCH_PREFIX_RULE = "Use up to 32 letters, digits, dashes, underscores, dots or slashes.";
-const BRANCH_PREFIX_HINT = "For example, exarch or exarch/ produces exarch/add-search. Leave empty for no prefix.";
+const BRANCH_PREFIX_RULE = "Use up to 32 letters, digits, dashes, underscores, dots or slashes";
+const BRANCH_PREFIX_HINT = "exarch/ makes exarch/add-search. Leave empty for no prefix";
+
+const NAV_ITEM = cn(
+  "flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-row px-2.5 text-left text-[13.5px] font-medium",
+  "text-text transition-[background-color,color] duration-150 hover:bg-hover [&_svg]:size-4 [&_svg]:text-soft",
+  "aria-[current=page]:bg-sel aria-[current=page]:text-bright aria-[current=page]:shadow-lift-sel",
+  FOCUS_RING,
+);
+
+const SHORTCUT_KEY = "h-6 min-w-6 rounded-lg bg-control px-1.5 text-[12.5px] text-text";
 
 interface DefaultAgentRowProps {
   choice: AgentChoice;
@@ -115,7 +139,7 @@ function DefaultAgentRow({ choice, projectId, onChange }: DefaultAgentRowProps) 
   return (
     <SettingsRow
       title="Default agent"
-      description="New chats start with this command, model and effort. Starting a chat also updates it."
+      description="New chats start with this command, model and effort. Starting a chat updates it"
       control={
         <>
           <ModelPicker
@@ -140,8 +164,8 @@ function EditorRow({ settings, onRemember }: SettingsGroupProps) {
   const editors = useEditors().data ?? [];
   return (
     <SettingsRow
-      title="Preferred editor"
-      description="The files panel opens files in this editor."
+      title="Open files in"
+      description="The files panel opens files in this editor"
       control={
         <SettingsSelect
           label="Preferred editor"
@@ -157,7 +181,7 @@ function EditorRow({ settings, onRemember }: SettingsGroupProps) {
 
 function ghStatusLine(projectId: string | undefined, error: string | null, isLoading: boolean): string {
   if (!projectId) return "Add a project to check the GitHub CLI";
-  if (isLoading) return "Checking the GitHub CLI…";
+  if (isLoading) return "Checking the GitHub CLI";
   if (!error) return "Signed in and ready";
   const problem = ghProblemOf(error);
   if (problem === GH_NOT_INSTALLED) return "Not installed. Install gh to see pull requests";
@@ -168,17 +192,26 @@ function ghStatusLine(projectId: string | undefined, error: string | null, isLoa
 function GhStatusRow({ projectId }: { projectId: string | undefined }) {
   const check = useLoaded(projectId ? `gh:${projectId}` : null, () => prApi.list(projectId ?? ""));
   const isReady = Boolean(projectId) && !check.isLoading && !check.error;
+  const hasProblem = Boolean(projectId) && !check.isLoading && Boolean(check.error);
   return (
     <SettingsRow
       title="GitHub CLI"
-      description="Pull requests, checks and merges go through gh."
-      control={
-        <span className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span
-            aria-hidden
-            className={cn("size-2 rounded-full", isReady ? "bg-success-foreground" : "bg-warning-foreground")}
-          />
-          {ghStatusLine(projectId, check.error, check.isLoading)}
+      description={
+        <span className="flex items-center gap-1.5">
+          {check.isLoading ? (
+            <span aria-hidden className="spinner-ring" />
+          ) : (
+            <span
+              aria-hidden
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                isReady && "bg-good",
+                hasProblem && "bg-bad",
+                !isReady && !hasProblem && "shadow-[inset_0_0_0_1.5px_var(--dim)]",
+              )}
+            />
+          )}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{ghStatusLine(projectId, check.error, check.isLoading)}</span>
         </span>
       }
     />
@@ -197,8 +230,8 @@ function BranchPrefixRow({ settings, onRemember }: SettingsGroupProps) {
 
   return (
     <SettingsRow
-      title="Branch prefix"
-      description={isValid ? BRANCH_PREFIX_HINT : BRANCH_PREFIX_RULE}
+      title="New branch names start with"
+      description={isValid ? BRANCH_PREFIX_HINT : <span className="text-bad">{BRANCH_PREFIX_RULE}</span>}
       control={
         <input
           type="text"
@@ -212,7 +245,7 @@ function BranchPrefixRow({ settings, onRemember }: SettingsGroupProps) {
           onChange={(event) => setDraft(event.target.value)}
           onBlur={save}
           onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-          className={cn(TEXT_INPUT, "w-40 font-mono text-xs aria-invalid:border-error")}
+          className={cn(TEXT_INPUT, "w-40 font-mono text-[13px]")}
         />
       }
     />
@@ -225,41 +258,45 @@ function ComboKeys({ combo }: { combo: string }) {
   return (
     <span className="flex items-center gap-1">
       {comboKeys(combo).map((key) => (
-        <Kbd key={key}>{key}</Kbd>
+        <Kbd key={key} className={SHORTCUT_KEY}>
+          {key}
+        </Kbd>
       ))}
     </span>
   );
 }
 
-function KeybindingRows() {
-  return SHORTCUT_COMMANDS.map((command) => (
-    <SettingsRow
-      key={command}
-      title={SHORTCUT_COMMAND_TITLES[command]}
-      control={
-        <span className="flex items-center gap-3">
-          {KEYBINDINGS.filter((binding) => binding.command === command).map(({ combo }) => (
-            <ComboKeys key={combo} combo={combo} />
-          ))}
-        </span>
-      }
-    />
-  ));
+function ShortcutsPane() {
+  return (
+    <SettingsSection>
+      {SHORTCUT_COMMANDS.map((command) => (
+        <SettingsRow
+          key={command}
+          isCompact
+          title={SHORTCUT_COMMAND_TITLES[command]}
+          control={
+            <span className="flex items-center gap-3">
+              {KEYBINDINGS.filter((binding) => binding.command === command).map(({ combo }) => (
+                <ComboKeys key={combo} combo={combo} />
+              ))}
+            </span>
+          }
+        />
+      ))}
+    </SettingsSection>
+  );
 }
 
-function VersionRow() {
+function AboutPane() {
   const version = useLoaded("app-version", getVersion);
   return (
-    <SettingsRow
-      title={
-        <span className="inline-flex items-center gap-2">
-          <ExarchMark className="size-4" />
-          <span>Version</span>
-          <code className="text-2xs font-medium text-muted-foreground">{version.data ?? "unknown"}</code>
-        </span>
-      }
-      description="Current version of the application."
-    />
+    <div className="flex items-center gap-4 pt-1">
+      <ExarchMark className="size-11.5" />
+      <div className="min-w-0">
+        <p className="text-lg font-bold text-bright">Exarch</p>
+        <p className="text-soft tabular-nums">Version {version.data ?? "unknown"}</p>
+      </div>
+    </div>
   );
 }
 
@@ -275,7 +312,7 @@ function SystemNotificationsRow({ settings, onRemember }: SettingsGroupProps) {
   return (
     <SettingsRow
       title="System notifications"
-      description={isBlocked ? SYSTEM_NOTIFICATIONS_BLOCKED : SYSTEM_NOTIFICATIONS_DESCRIPTION}
+      description={isBlocked ? <span className="text-bad">{SYSTEM_NOTIFICATIONS_BLOCKED}</span> : SYSTEM_NOTIFICATIONS_DESCRIPTION}
       control={
         <Switch
           label="System notifications"
@@ -289,32 +326,75 @@ function SystemNotificationsRow({ settings, onRemember }: SettingsGroupProps) {
   );
 }
 
-function GeneralSections({ settings, onRemember }: SettingsGroupProps) {
+function NotificationsPane({ settings, onRemember }: SettingsGroupProps) {
+  return (
+    <SettingsSection>
+      <SettingsRow
+        title="In-app notifications"
+        description="A note in the corner when another chat finishes, fails or needs you"
+        control={
+          <Switch
+            label="In-app notifications"
+            isChecked={isToggleOn(settings, IN_APP_NOTIFICATIONS_SETTING, true)}
+            onChange={(isChecked) => onRemember(IN_APP_NOTIFICATIONS_SETTING, String(isChecked))}
+          />
+        }
+      />
+      <SystemNotificationsRow settings={settings} onRemember={onRemember} />
+    </SettingsSection>
+  );
+}
+
+function AppearancePane({ settings, onRemember }: SettingsGroupProps) {
   return (
     <>
-      <SettingsSection title="Notifications">
+      <ThemePicker
+        value={choiceOf(COLOR_SCHEMES, settings[COLOR_SCHEME_SETTING])}
+        onChange={(scheme) => onRemember(COLOR_SCHEME_SETTING, scheme)}
+      />
+      <SettingsSection title="Reading">
         <SettingsRow
-          title="In-app notifications"
-          description={
-            "Show a toast when another chat finishes, fails, or needs input or approval while this app has focus."
-          }
+          title="Chat width"
+          description="How wide messages and the message box grow on large screens"
           control={
-            <Switch
-              label="In-app notifications"
-              isChecked={isToggleOn(settings, IN_APP_NOTIFICATIONS_SETTING, true)}
-              onChange={(isChecked) => onRemember(IN_APP_NOTIFICATIONS_SETTING, String(isChecked))}
+            <SettingsSelect
+              label="Chat width"
+              options={CHAT_WIDTH_OPTIONS}
+              value={settings[CHAT_WIDTH_SETTING]}
+              onChange={(width) => onRemember(CHAT_WIDTH_SETTING, width)}
             />
           }
         />
-        <SystemNotificationsRow settings={settings} onRemember={onRemember} />
-      </SettingsSection>
-      <SettingsSection title="Display">
         <SettingsRow
-          title="Time format"
-          description="System default follows your browser or OS clock preference."
+          title="Enter key"
+          description="What Enter does in the message box"
           control={
             <SettingsSelect
-              label="Timestamp format"
+              label="Enter key"
+              options={SEND_SHORTCUT_OPTIONS}
+              value={settings[SEND_SHORTCUT_SETTING]}
+              onChange={(shortcut) => onRemember(SEND_SHORTCUT_SETTING, shortcut)}
+            />
+          }
+        />
+        <SettingsRow
+          title="Diff colors"
+          description="Colors for added and removed lines, and change counts"
+          control={
+            <SettingsSelect
+              label="Diff colors"
+              options={DIFF_COLOR_OPTIONS}
+              value={settings[DIFF_COLOR_SCHEME_SETTING]}
+              onChange={(scheme) => onRemember(DIFF_COLOR_SCHEME_SETTING, scheme)}
+            />
+          }
+        />
+        <SettingsRow
+          title="Time format"
+          description="System default follows your Mac's clock"
+          control={
+            <SettingsSelect
+              label="Time format"
               options={TIMESTAMP_FORMAT_OPTIONS}
               value={settings[TIMESTAMP_FORMAT_SETTING]}
               onChange={(format) => onRemember(TIMESTAMP_FORMAT_SETTING, format)}
@@ -326,75 +406,68 @@ function GeneralSections({ settings, onRemember }: SettingsGroupProps) {
   );
 }
 
-function AppearanceSection({ settings, onRemember }: SettingsGroupProps) {
+interface ProvidersPaneProps extends SettingsGroupProps {
+  defaultChoice: AgentChoice;
+  projectId: string | undefined;
+  onDefaultChoiceChange: (choice: AgentChoice) => void;
+}
+
+function ProvidersPane({ settings, onRemember, defaultChoice, projectId, onDefaultChoiceChange }: ProvidersPaneProps) {
   return (
-    <SettingsSection title="Appearance">
-      <SettingsRow
-        title="Color scheme"
-        description="Follow the system appearance, or always use light or dark."
-        control={
-          <Segmented
-            label="Color scheme"
-            options={COLOR_SCHEMES.map((scheme) => ({ value: scheme, label: COLOR_SCHEME_LABELS[scheme] }))}
-            value={choiceOf(COLOR_SCHEMES, settings[COLOR_SCHEME_SETTING])}
-            onChange={(scheme) => onRemember(COLOR_SCHEME_SETTING, scheme)}
+    <>
+      <SettingsSection title="New chats">
+        <DefaultAgentRow choice={defaultChoice} projectId={projectId} onChange={onDefaultChoiceChange} />
+        <SettingsRow
+          title="Permission mode"
+          description="New chats start in this mode. Change it per chat from the message box"
+          control={
+            <SettingsSelect
+              label="Permission mode"
+              options={PERMISSION_MODE_OPTIONS}
+              value={defaultPermissionModeOf(settings)}
+              onChange={(mode) => onRemember(PERMISSION_MODE_SETTING, mode)}
+            />
+          }
+        />
+      </SettingsSection>
+      <SettingsSection title="Claude commands">
+        {CLAUDE_COMMANDS.map((command) => (
+          <SettingsRow
+            key={command}
+            isCompact
+            title={<span className="font-mono text-[13px]">{command}</span>}
+            description="Pick it per chat in the agent menu"
           />
-        }
-      />
-      <SettingsRow
-        title="Chat width"
-        description="Set how wide messages and the composer can grow on large screens."
-        control={
-          <SettingsSelect
-            label="Chat width"
-            options={CHAT_WIDTH_OPTIONS}
-            value={settings[CHAT_WIDTH_SETTING]}
-            onChange={(width) => onRemember(CHAT_WIDTH_SETTING, width)}
-          />
-        }
-      />
-      <SettingsRow
-        title="Diff colors"
-        description="Choose colors for additions and deletions, including change counts."
-        control={
-          <SettingsSelect
-            label="Diff colors"
-            options={DIFF_COLOR_OPTIONS}
-            value={settings[DIFF_COLOR_SCHEME_SETTING]}
-            onChange={(scheme) => onRemember(DIFF_COLOR_SCHEME_SETTING, scheme)}
-          />
-        }
-      />
-    </SettingsSection>
+        ))}
+      </SettingsSection>
+    </>
   );
 }
 
-function WorktreeSections({ settings, onRemember }: SettingsGroupProps) {
+interface GitPaneProps extends SettingsGroupProps {
+  projectId: string | undefined;
+}
+
+function GitPane({ settings, onRemember, projectId }: GitPaneProps) {
+  const [mergeMethod, chooseMergeMethod] = useMergeMethod();
   return (
     <>
-      <SettingsSection title="Worktrees">
+      <SettingsSection>
+        <BranchPrefixRow settings={settings} onRemember={onRemember} />
         <SettingsRow
-          title="Work in worktrees"
-          description={
-            "Each new chat gets its own git worktree on a new branch from the project's current branch, " +
-            "kept in the app data folder under worktrees/<repository>/<branch>. Off runs new chats in the " +
-            "project folder. Worktrees stay until you remove them from the chat's details, and a worktree " +
-            "with uncommitted work is never removed."
-          }
+          title="Start chats in their own worktree"
+          description="A separate copy of the project on a new branch, so chats do not touch each other. A worktree with uncommitted work is never removed"
           control={
             <Switch
-              label="Work in worktrees"
+              label="Start chats in their own worktree"
               isChecked={isToggleOn(settings, WORK_IN_WORKTREES_SETTING, false)}
               onChange={(isChecked) => onRemember(WORK_IN_WORKTREES_SETTING, String(isChecked))}
             />
           }
         />
         <SettingsRow
-          title="Start from remote"
-          description={
-            "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. " +
-            "Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing."
-          }
+          title="Start worktrees from the remote"
+          description="Branch from the latest commit on the remote. Falls back to your local branch when the remote one is missing"
           control={
             <Switch
               label="Start new worktrees from remote by default"
@@ -403,32 +476,24 @@ function WorktreeSections({ settings, onRemember }: SettingsGroupProps) {
             />
           }
         />
+        <SettingsRow
+          title="How to merge"
+          description="Picking another method when merging changes it too"
+          control={
+            <SettingsSelect
+              label="How to merge"
+              options={MERGE_METHOD_OPTIONS}
+              value={mergeMethod}
+              onChange={chooseMergeMethod}
+            />
+          }
+        />
+        <EditorRow settings={settings} onRemember={onRemember} />
       </SettingsSection>
-      <SettingsSection title="Branches">
-        <BranchPrefixRow settings={settings} onRemember={onRemember} />
+      <SettingsSection title="GitHub">
+        <GhStatusRow projectId={projectId} />
       </SettingsSection>
     </>
-  );
-}
-
-function SourceControlSection({ projectId }: { projectId: string | undefined }) {
-  const [mergeMethod, chooseMergeMethod] = useMergeMethod();
-  return (
-    <SettingsSection title="Source control">
-      <GhStatusRow projectId={projectId} />
-      <SettingsRow
-        title="Default merge method"
-        description="Merging a pull request uses this method. Picking another method when merging changes it too."
-        control={
-          <SettingsSelect
-            label="Default merge method"
-            options={MERGE_METHOD_OPTIONS}
-            value={mergeMethod}
-            onChange={chooseMergeMethod}
-          />
-        }
-      />
-    </SettingsSection>
   );
 }
 
@@ -438,68 +503,63 @@ function defaultOptionsOf(choice: AgentChoice, settings: Settings): ChatOptions 
   return { command, model, effort, permissionMode, fastMode: false, ultracode: false, agent: MAIN_AGENT };
 }
 
+function SettingsNav({ current, onSelect }: { current: SettingsPane; onSelect: (pane: SettingsPane) => void }) {
+  return (
+    <nav aria-label="Settings sections" className="w-56 shrink-0 overflow-y-auto px-2 pt-2 pb-4">
+      <ul className="flex flex-col gap-px">
+        {PANES.map(({ id, title, icon: Icon }) => (
+          <li key={id}>
+            <button
+              type="button"
+              aria-current={id === current ? "page" : undefined}
+              onClick={() => onSelect(id)}
+              className={NAV_ITEM}
+            >
+              <Icon aria-hidden />
+              {title}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
+
 export function SettingsPage(props: SettingsPageProps) {
   const { settings, projects, defaultChoice, onDefaultChoiceChange, onRemember } = props;
+  const [pane, setPane] = useState<SettingsPane>("appearance");
   const firstProjectId = projects[0]?.id;
+  const group = { settings, onRemember };
+  const panes: Record<SettingsPane, () => ReactNode> = {
+    appearance: () => <AppearancePane {...group} />,
+    notifications: () => <NotificationsPane {...group} />,
+    providers: () => (
+      <ProvidersPane
+        {...group}
+        defaultChoice={defaultChoice}
+        projectId={firstProjectId}
+        onDefaultChoiceChange={onDefaultChoiceChange}
+      />
+    ),
+    schedules: () => (
+      <SchedulesSection projects={projects} defaultOptions={defaultOptionsOf(defaultChoice, settings)} />
+    ),
+    devices: () => <RemoteAccessSection />,
+    git: () => <GitPane {...group} projectId={firstProjectId} />,
+    shortcuts: () => <ShortcutsPane />,
+    about: () => <AboutPane />,
+  };
+  const title = PANES.find((candidate) => candidate.id === pane)?.title;
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 px-5 pt-6 pb-12 sm:px-6">
-        <GeneralSections settings={settings} onRemember={onRemember} />
-        <AppearanceSection settings={settings} onRemember={onRemember} />
-        <SettingsSection title="Composer">
-          <SettingsRow
-            title="Send shortcut"
-            description="Choose when Enter sends a prompt or inserts a new line"
-            control={
-              <SettingsSelect
-                label="Send shortcut"
-                options={SEND_SHORTCUT_OPTIONS}
-                value={settings[SEND_SHORTCUT_SETTING]}
-                onChange={(shortcut) => onRemember(SEND_SHORTCUT_SETTING, shortcut)}
-              />
-            }
-          />
-        </SettingsSection>
-        <SettingsSection title="Providers">
-          <DefaultAgentRow choice={defaultChoice} projectId={firstProjectId} onChange={onDefaultChoiceChange} />
-          <SettingsRow
-            title="Permission mode"
-            description="New chats start in this mode. Change it per chat from the composer."
-            control={
-              <SettingsSelect
-                label="Permission mode"
-                options={PERMISSION_MODE_OPTIONS}
-                value={defaultPermissionModeOf(settings)}
-                onChange={(mode) => onRemember(PERMISSION_MODE_SETTING, mode)}
-              />
-            }
-          />
-          <SettingsRow
-            title="Claude commands"
-            description="The Claude Code launchers a chat can run. Pick one per chat in the agent menu."
-          >
-            <ul className="mt-2.5 flex flex-wrap gap-1.5">
-              {CLAUDE_COMMANDS.map((command) => (
-                <li key={command} className="rounded-md bg-foreground/[0.06] px-2 py-0.5 font-mono text-xs">
-                  {command}
-                </li>
-              ))}
-            </ul>
-          </SettingsRow>
-        </SettingsSection>
-        <SchedulesSection projects={projects} defaultOptions={defaultOptionsOf(defaultChoice, settings)} />
-        <WorktreeSections settings={settings} onRemember={onRemember} />
-        <SettingsSection title="Editor">
-          <EditorRow settings={settings} onRemember={onRemember} />
-        </SettingsSection>
-        <SourceControlSection projectId={firstProjectId} />
-        <RemoteAccessSection />
-        <SettingsSection title="Keybindings">
-          <KeybindingRows />
-        </SettingsSection>
-        <SettingsSection title="App">
-          <VersionRow />
-        </SettingsSection>
+    <div className="flex min-h-0 flex-1">
+      <SettingsNav current={pane} onSelect={setPane} />
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <section aria-labelledby="settings-pane-title" className="mx-auto flex w-full max-w-190 flex-col gap-7 px-5 pt-2 pb-12">
+          <h2 id="settings-pane-title" className="sr-only">
+            {title}
+          </h2>
+          {panes[pane]()}
+        </section>
       </div>
     </div>
   );

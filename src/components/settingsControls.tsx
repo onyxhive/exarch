@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { useId, type ReactNode } from "react";
+import { Check, ChevronsUpDown } from "lucide-react";
 import { cn, FOCUS_RING, MENU_ITEM, MENU_POPUP } from "./ui";
 import { usePopup } from "./usePopup";
 
@@ -7,7 +7,9 @@ interface SettingsRowProps {
   title: ReactNode;
   description?: ReactNode;
   control?: ReactNode;
+  lead?: ReactNode;
   children?: ReactNode;
+  isCompact?: boolean;
 }
 
 export interface SelectOption<T extends string> {
@@ -29,28 +31,49 @@ interface SwitchProps {
   onChange: (isChecked: boolean) => void;
 }
 
-const SECTION_CARD = cn(
-  "rounded-xl border border-border/60 bg-card/40 shadow-xs/5",
-  "[&>*+*]:border-t [&>*+*]:border-border/50",
+interface SettingsSectionProps {
+  title?: string;
+  description?: string;
+  action?: ReactNode;
+  children: ReactNode;
+}
+
+export const SETTINGS_GROUP = cn(
+  "rounded-sidebar bg-sheet px-4 shadow-lift-1 dark:shadow-[inset_0_1px_0_rgb(255_255_255/5%)]",
+  "[&>*+*]:border-t [&>*+*]:border-line-2",
 );
 
-export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
+export const SMALL_BUTTON = "h-7 px-3 text-[13px]";
+
+export function SettingsSection({ title, description, action, children }: SettingsSectionProps) {
+  const headingId = useId();
   return (
-    <section aria-label={title} className="flex flex-col gap-2.5">
-      <h2 className="flex min-h-7 items-center px-3 text-base font-semibold text-foreground sm:px-4">{title}</h2>
-      <div className={SECTION_CARD}>{children}</div>
+    <section aria-labelledby={title ? headingId : undefined} className="flex flex-col">
+      {(title || description || action) && (
+        <div className="mb-2.5 flex min-h-7.5 items-center gap-2.5">
+          {title && (
+            <h3 id={headingId} className="min-w-0 flex-1 text-[15px] font-semibold text-bright">
+              {title}
+            </h3>
+          )}
+          {description && <p className="min-w-0 flex-1 text-soft">{description}</p>}
+          {action}
+        </div>
+      )}
+      <div className={SETTINGS_GROUP}>{children}</div>
     </section>
   );
 }
 
-export function SettingsRow({ title, description, control, children }: SettingsRowProps) {
+export function SettingsRow({ title, description, control, lead, children, isCompact }: SettingsRowProps) {
   return (
-    <div className={cn("px-3 sm:px-4", children ? "pt-3 pb-3" : "py-3")}>
-      <div className="flex items-center gap-8">
-        <div className="min-w-0 flex-1 space-y-1">
-          <h3 className="text-sm font-medium text-foreground">{title}</h3>
+    <div className={cn(isCompact ? "py-1.5" : "py-2.5")}>
+      <div className={cn("flex items-center gap-4", isCompact ? "min-h-8" : "min-h-9")}>
+        {lead && <span className="flex shrink-0 text-soft [&_svg]:size-4.5">{lead}</span>}
+        <div className="min-w-0 flex-1">
+          <div className={cn("text-[13.5px] leading-[19px] text-bright", !isCompact && "font-semibold")}>{title}</div>
           {description && (
-            <p className="max-w-2xl text-xs leading-normal text-pretty text-muted-foreground">{description}</p>
+            <div className="max-w-2xl text-[13px] leading-[18px] text-pretty text-soft">{description}</div>
           )}
         </div>
         {control && <div className="flex shrink-0 items-center gap-2">{control}</div>}
@@ -69,21 +92,31 @@ export function Switch({ label, isChecked, onChange }: SwitchProps) {
       aria-checked={isChecked}
       onClick={() => onChange(!isChecked)}
       className={cn(
-        "inline-flex h-5 w-8 shrink-0 cursor-pointer items-center rounded-full p-0.5 transition-colors",
-        "bg-input aria-checked:bg-primary dark:bg-input/80",
+        "group/switch relative inline-flex h-5.5 w-9 shrink-0 cursor-pointer items-center rounded-full bg-ghost",
+        "transition-colors duration-150 aria-checked:bg-bright",
         FOCUS_RING,
+        "focus-visible:ring-offset-2 focus-visible:ring-offset-sheet",
       )}
     >
       <span
         aria-hidden
         className={cn(
-          "size-4 rounded-full bg-white shadow-xs/10 transition-transform",
-          isChecked && "translate-x-3",
+          "absolute top-0.5 left-0.5 size-4.5 rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/30%)]",
+          "transition-transform duration-200 ease-fluid motion-reduce:transition-none",
+          "group-aria-checked/switch:translate-x-3.5 group-aria-checked/switch:bg-ink",
         )}
       />
     </button>
   );
 }
+
+export const DROP_BUTTON = cn(
+  "inline-flex h-7.5 max-w-full shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-control ps-3 pe-2.5",
+  "text-[13.5px] font-medium whitespace-nowrap text-bright transition-colors duration-150 hover:bg-control-on",
+  "disabled:cursor-default disabled:opacity-45 disabled:hover:bg-control aria-expanded:bg-control-on",
+  "[&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-soft",
+  FOCUS_RING,
+);
 
 export function SettingsSelect<T extends string>(props: SettingsSelectProps<T>) {
   const { label, options, value, emptyLabel, onChange } = props;
@@ -93,22 +126,22 @@ export function SettingsSelect<T extends string>(props: SettingsSelectProps<T>) 
     <div className="relative" ref={popup.rootRef}>
       <button
         type="button"
-        aria-label={label}
+        aria-label={`${label}: ${current?.label ?? emptyLabel ?? ""}`}
         aria-haspopup="menu"
         aria-expanded={popup.isOpen}
         disabled={options.length === 0}
         onClick={popup.toggle}
-        className={cn(
-          "inline-flex h-8 min-w-40 cursor-pointer items-center justify-between gap-2 rounded-lg border",
-          "border-input bg-popover px-3 text-sm text-foreground shadow-xs/5 hover:bg-accent/50",
-          "disabled:opacity-64 dark:bg-input/32",
-        )}
+        className={DROP_BUTTON}
       >
-        {current?.label ?? emptyLabel}
-        <ChevronDown className="size-4 text-muted-foreground" />
+        <span className="truncate">{current?.label ?? emptyLabel}</span>
+        <ChevronsUpDown aria-hidden />
       </button>
       {popup.isOpen && (
-        <div role="menu" aria-label={label} className={cn(MENU_POPUP, "absolute top-full right-0 mt-1 min-w-56")}>
+        <div
+          role="menu"
+          aria-label={label}
+          className={cn(MENU_POPUP, "absolute top-full right-0 z-50 mt-1.5 min-w-48 origin-top-right")}
+        >
           {options.map((option) => (
             <button
               key={option.value}
@@ -121,8 +154,8 @@ export function SettingsSelect<T extends string>(props: SettingsSelectProps<T>) 
                 popup.close();
               }}
             >
+              <Check aria-hidden className={cn(option.value !== current?.value && "invisible")} />
               {option.label}
-              <Check className={cn("ms-auto size-3.5", option.value !== current?.value && "invisible")} />
             </button>
           ))}
         </div>
