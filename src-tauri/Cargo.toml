@@ -1,6 +1,6 @@
 [package]
 name = "exarch-desktop"
-version = "0.12.0"
+version = "0.13.0"
 description = "Exarch desktop app for running and managing Claude Code agents"
 authors = ["you"]
 edition = "2024"
