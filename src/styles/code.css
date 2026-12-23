@@ -363,3 +363,14 @@
   background: var(--press);
   color: var(--bright);
 }
+
+.feed-prose.chat-markdown div.chat-markdown-codeblock > pre {
+  margin: 0;
+}
+
+.ask-question.chat-markdown {
+  color: var(--bright);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 21px;
+}

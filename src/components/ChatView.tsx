@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type WheelEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type WheelEvent } from "react";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
 import { needsRespawn, RESPAWN_LOCKED, type OptionLock } from "../liveOptions";
 import { mentionTargetsOf } from "../mentions";
@@ -153,6 +153,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const isFollowingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const dockRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const dockHeight = useDockHeight(dockRef);
   const { capabilities } = useCapabilities(task.command, task.projectId);
   const files = useProjectFiles({ chat: task.id });
@@ -194,6 +195,18 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     if (!isFollowingRef.current || hasSelectionIn(scrollRef.current)) return;
     scrollToBottom();
   }, [task.feed.length, scrollKey, isRunning, dockHeight]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    const scroller = scrollRef.current;
+    if (!content || !scroller) return;
+    const observer = new ResizeObserver(() => {
+      if (isFollowingRef.current && !hasSelectionIn(scroller)) scrollToBottom();
+    });
+    observer.observe(content);
+    observer.observe(scroller);
+    return () => observer.disconnect();
+  }, []);
 
   function stopFollowingOnWheelUp(event: WheelEvent<HTMLDivElement>) {
     if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) isFollowingRef.current = false;
@@ -263,7 +276,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 <p className="text-sm text-soft">Send a message to start the conversation.</p>
               </div>
             )}
-            <div className="mx-auto w-full max-w-(--chat-content-max-width) pt-4">
+            <div ref={contentRef} className="mx-auto w-full max-w-(--chat-content-max-width) pt-4">
               {feedWindow.shown.map((block) => (
                 <FeedItemView
                   key={block.key}

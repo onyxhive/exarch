@@ -126,7 +126,7 @@ export function QuestionDrawer({ answers }: { answers: QuestionAnswers }) {
       <div className="max-h-[min(24rem,40vh)] overflow-y-auto">
         <Markdown
           source={question.question}
-          className="chat-markdown-flush px-1.5 pt-1.5 text-[15px] leading-[21px] font-semibold text-bright"
+          className="ask-question chat-markdown-flush px-1.5 pt-1.5"
         />
         <div className="grid gap-0.5 pt-[9px] pb-2.5" role={question.multiSelect ? "group" : "radiogroup"}>
           {question.options.map((option, position) => {
