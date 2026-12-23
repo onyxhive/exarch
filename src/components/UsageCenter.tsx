@@ -222,7 +222,7 @@ export function UsageCenter({ commands }: { commands: string[] }) {
   const position = useAnchoredPosition(popup.rootRef, popup.isOpen, POPOVER_WIDTH);
 
   return (
-    <div ref={popup.rootRef} className="shrink-0">
+    <div ref={popup.rootRef} className="flex min-w-0 flex-1">
       <button
         type="button"
         aria-label="Usage"
@@ -230,7 +230,7 @@ export function UsageCenter({ commands }: { commands: string[] }) {
         aria-haspopup="dialog"
         aria-expanded={popup.isOpen}
         onClick={popup.toggle}
-        className={CAPSULE_BUTTON}
+        className={cn(CAPSULE_BUTTON, "w-full")}
       >
         <ChartNoAxesColumn />
       </button>

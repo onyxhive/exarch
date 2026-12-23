@@ -119,7 +119,7 @@ export function NotificationCenter({ entries, unreadCount, projects, chats, acti
   }
 
   return (
-    <div ref={popup.rootRef} className="shrink-0">
+    <div ref={popup.rootRef} className="flex min-w-0 flex-1">
       <button
         type="button"
         aria-label={label}
@@ -127,7 +127,7 @@ export function NotificationCenter({ entries, unreadCount, projects, chats, acti
         aria-haspopup="dialog"
         aria-expanded={popup.isOpen}
         onClick={popup.toggle}
-        className={CAPSULE_BUTTON}
+        className={cn(CAPSULE_BUTTON, "w-full")}
       >
         <Bell />
         {unreadCount > 0 && (
