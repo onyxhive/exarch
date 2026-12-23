@@ -127,7 +127,7 @@ export function TerminalDrawer({ chatId, height, onHeightChange, onHide, onError
   }
 
   return (
-    <section aria-label="Terminal" style={{ height }} className="relative flex shrink-0 flex-col border-t border-line bg-well">
+    <section aria-label="Terminal" style={{ height }} className="relative flex shrink-0 flex-col border-t border-line bg-well text-[13.5px] leading-[19px]">
       <div
         role="separator"
         aria-orientation="horizontal"

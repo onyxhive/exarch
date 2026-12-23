@@ -158,7 +158,7 @@ function FolderRows({ path, depth, tree, changed, selectedPath, onOpenFile }: Fo
     return <p className="px-2 py-2 text-dim">This folder is empty.</p>;
   }
   return (
-    <ul role="group">
+    <ul>
       {listing.entries.map((entry) => {
         const entryPath = childPath(path, entry.name);
         const isExpanded = entry.isDir && tree.expanded.has(entryPath);

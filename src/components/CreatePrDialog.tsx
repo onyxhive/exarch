@@ -73,7 +73,7 @@ export function CreatePrDialog({ target, initialTitle, branch, onClose }: Create
       {created && <CreatedPr pr={created} onClose={onClose} />}
       {!created && ghProblem && <GhProblemState problem={ghProblem} onRetry={() => setError(null)} className="py-6" />}
       {!created && !ghProblem && (
-        <form onSubmit={submit} className="px-5.5 pb-5.5">
+        <form onSubmit={submit} className="px-5.5 pb-5.5 text-[13.5px] leading-[19px]">
           <label className={cn(FIELD_LABEL, "mt-0")}>
             Title
             <input

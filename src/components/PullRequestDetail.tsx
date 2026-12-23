@@ -87,15 +87,14 @@ function CheckRow({ check }: { check: PrCheck }) {
   return (
     <div className={cn(GROUP_ROW, "min-h-11.5 py-1.5")}>
       <look.Icon aria-hidden strokeWidth={2} className={cn("size-4.25 shrink-0", look.iconClass)} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-semibold text-bright">{check.name}</p>
-        {check.workflow && <p className="truncate text-[13px] text-soft">{check.workflow}</p>}
-      </div>
+      <p title={check.workflow || undefined} className="min-w-0 flex-1 truncate font-semibold text-bright">
+        {check.name}
+      </p>
       <span className={cn("shrink-0", look.wordClass)}>
         {look.word}
         {isDone && duration ? ` in ${duration}` : ""}
       </span>
-      {check.link && (
+      {check.link && check.bucket === "fail" && (
         <button
           type="button"
           className={cn(OUTLINE_BUTTON, "h-7 px-3 text-[13px]")}

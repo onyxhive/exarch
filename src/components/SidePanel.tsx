@@ -90,7 +90,7 @@ export function SidePanel({ workbench, ...body }: SidePanelProps) {
     <aside
       aria-label="Side panel"
       className={cn(
-        "flex h-full min-w-0 flex-col overflow-hidden bg-main",
+        "flex h-full min-w-0 flex-col overflow-hidden bg-main text-[13.5px] leading-[19px]",
         isSidePanelFull ? "flex-1" : "w-(--diff-panel-width) shrink-0 border-l border-line",
       )}
     >

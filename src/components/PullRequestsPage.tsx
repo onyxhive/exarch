@@ -174,7 +174,7 @@ export function PullRequestsPage({ projects, initialSelection, author, onAuthorC
 
   if (selection) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex min-h-0 flex-1 flex-col text-[13.5px] leading-[19px]">
         <BackToList onBack={() => setSelection(null)} />
         <PullRequestDetail
           key={`${selection.projectId}:${selection.number}`}
@@ -187,7 +187,7 @@ export function PullRequestsPage({ projects, initialSelection, author, onAuthorC
   }
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-12">
+    <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-2 pb-12 text-[13.5px] leading-[19px]">
       <div className="mx-auto max-w-230">
         <div className="mb-4.5 flex flex-wrap items-center gap-2.5">
           <Segmented

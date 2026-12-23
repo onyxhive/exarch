@@ -27,12 +27,13 @@ export function ChecksFact({ checks }: { checks: ChecksSummary }) {
 }
 
 export function ProjectMark({ name }: { name: string }) {
+  const initial = name.split(/[-_\s]/).filter(Boolean).pop()?.slice(0, 1) ?? name.slice(0, 1);
   return (
     <span
       aria-hidden
       className="grid size-4.5 shrink-0 place-items-center rounded-md bg-tile text-[11px] leading-none font-semibold text-tile-text"
     >
-      {name.slice(0, 1).toUpperCase()}
+      {initial.toUpperCase()}
     </span>
   );
 }
