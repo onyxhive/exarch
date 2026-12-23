@@ -43,7 +43,7 @@ function HighlightedMatch({ text, query }: { text: string; query: string }) {
   const matched = matchedCharacters(text, query);
   return Array.from(text, (character, index) =>
     matched.has(index) ? (
-      <b key={index} className="font-semibold text-foreground">
+      <b key={index} className="font-semibold text-bright">
         {character}
       </b>
     ) : (
@@ -65,24 +65,33 @@ function SuggestionOption({ optionId, suggestion, query, isActive, onPick, onHig
       onMouseMove={() => !isActive && onHighlight()}
       onClick={onPick}
       className={cn(
-        "flex h-7 cursor-pointer select-none items-center gap-2 rounded-md px-2 text-[13px] outline-none",
-        "aria-selected:bg-accent",
+        "group flex min-h-6.5 cursor-pointer select-none items-center gap-[9px] rounded-menu-item px-[9px] py-[3px]",
+        "text-[13px] leading-[18px] font-medium text-text outline-none aria-selected:bg-pop-on",
+        "aria-selected:text-bright",
       )}
     >
-      <span className="max-w-[55%] min-w-0 shrink-0 truncate text-foreground/90">
+      <span className="max-w-[55%] min-w-0 shrink-0 truncate">
         {isCommand && COMMAND_PREFIX}
         <HighlightedMatch text={displayNameOf(suggestion)} query={query} />
-        {suggestion.hint && <span className="ms-1.5 text-muted-foreground">{suggestion.hint}</span>}
+        {suggestion.hint && (
+          <span className="ms-1.5 font-normal text-soft group-aria-selected:text-text">{suggestion.hint}</span>
+        )}
       </span>
-      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{description}</span>
-      {!isCommand && <span className="shrink-0 text-[11px] text-muted-foreground">{suggestion.kind}</span>}
+      <span className="min-w-0 flex-1 truncate text-[12.5px] font-normal text-soft group-aria-selected:text-text">
+        {description}
+      </span>
+      {!isCommand && (
+        <span className="shrink-0 text-[12.5px] font-normal text-soft group-aria-selected:text-text">
+          {suggestion.kind}
+        </span>
+      )}
     </li>
   );
 }
 
 function GroupHeader({ label }: { label: string }) {
   return (
-    <li role="presentation" className="px-2 pt-2 pb-1 text-[11px] font-medium text-muted-foreground first:pt-1">
+    <li role="presentation" className="px-[9px] pt-[5px] pb-[3px] text-[12.5px] text-soft">
       {label}
     </li>
   );
@@ -106,7 +115,7 @@ export function SuggestionList({ id, suggestions, query, activeIndex, onPick, on
       role="listbox"
       id={id}
       aria-label={KIND_LABELS[suggestions[0]?.kind ?? "command"]}
-      className="max-h-64 min-h-0 overflow-y-auto p-1"
+      className="max-h-64 min-h-0 overflow-y-auto"
     >
       {suggestions.map((suggestion, index) => {
         const header = headerBefore(suggestions, index);

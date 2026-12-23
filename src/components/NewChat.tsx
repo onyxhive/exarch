@@ -54,14 +54,14 @@ function ProjectPicker({ project, projects, onPick, onAddProject }: ProjectPicke
   }
 
   return (
-    <span className="relative inline-flex max-w-full min-w-0 align-top" ref={popup.rootRef}>
+    <span className="relative -ms-1 -me-1.5 inline-flex max-w-full min-w-0 align-top" ref={popup.rootRef}>
       <button
         type="button"
         aria-haspopup="menu"
         aria-expanded={popup.isOpen}
         title={project.path}
         className={cn(
-          "-ms-1 -me-1.5 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-[5px] rounded-xl ps-2 pe-1",
+          "inline-flex max-w-full min-w-0 cursor-pointer items-center gap-[5px] rounded-xl ps-2 pe-1",
           "text-soft transition-colors duration-150 hover:bg-press hover:text-bright aria-expanded:bg-press",
           "aria-expanded:text-bright",
           FOCUS_RING,

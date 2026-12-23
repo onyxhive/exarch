@@ -123,7 +123,11 @@ function AccountRail({ choice, isShowingFavorites, lockReasonFor, onFavorites, o
   const usage = usePlanUsage(CLAUDE_COMMANDS, true);
   const spend = useUsageCosts(true);
   return (
-    <div role="group" aria-label="Account" className="flex flex-col gap-px overflow-y-auto border-r border-line-2 p-1.5">
+    <div
+      role="group"
+      aria-label="Account"
+      className="flex flex-col gap-px overflow-y-auto border-r border-line-2 p-1.5"
+    >
       <button type="button" aria-pressed={isShowingFavorites} className={RAIL_BUTTON} onClick={onFavorites}>
         <Star className={cn("size-4", isShowingFavorites && "fill-current")} strokeWidth={1.7} />
         <span>Favorites</span>
@@ -373,8 +377,8 @@ function PickerPanel(props: PickerPanelProps) {
           <Search aria-hidden="true" className="size-3.75 shrink-0" strokeWidth={1.9} />
           <input
             role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
+            aria-expanded={rows.length > 0}
+            aria-controls={rows.length > 0 ? listId : undefined}
             aria-autocomplete="list"
             aria-activedescendant={rows.length > 0 ? optionIdOf(listId, active) : undefined}
             aria-label="Search models"
@@ -392,12 +396,18 @@ function PickerPanel(props: PickerPanelProps) {
             }}
           />
         </div>
-        <div id={listId} role="listbox" aria-label="Models" className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5">
-          {rows.length === 0 && (
-            <p className="px-[9px] py-2 text-[12.5px] text-soft">
-              {isShowingFavorites && !needle ? "Star a model to keep it here" : "No models match"}
-            </p>
-          )}
+        {rows.length === 0 && (
+          <p role="status" className="px-[15px] py-3.5 text-[12.5px] text-soft">
+            {isShowingFavorites && !needle ? "Star a model to keep it here" : "No models match"}
+          </p>
+        )}
+        <div
+          id={listId}
+          role="listbox"
+          aria-label="Models"
+          hidden={rows.length === 0}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto p-1.5"
+        >
           {rows.map((row, index) => (
             <ModelRow
               key={`${row.command}:${row.model}`}

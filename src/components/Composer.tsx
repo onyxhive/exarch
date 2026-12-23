@@ -53,6 +53,8 @@ const ATTACH_IMAGES_LABEL = "Attach images";
 const TALK_LABEL = "Talk";
 const COMPOSER_TEXT = "text-[15px] leading-[23px] whitespace-pre-wrap break-words";
 const COMPOSER_BUTTON = cn(ICON_BUTTON, "size-8");
+const FOCUSED_COMPOSER_SHADOW =
+  "has-[textarea:focus-visible]:shadow-[var(--lift-1),0_0_0_1.5px_color-mix(in_srgb,var(--call)_70%,transparent)]";
 
 export const COMPOSER_PLACEHOLDER = "Reply, @ for files, / for commands";
 export const NEW_CHAT_PLACEHOLDER = "Say what to build, @ for files, / for commands";
@@ -309,7 +311,7 @@ export function Composer(props: ComposerProps) {
       <div
         className={cn(
           "relative z-10 rounded-[24px] bg-composer shadow-lift-1 transition-shadow duration-150",
-          "has-[textarea:focus-visible]:shadow-[var(--lift-1),0_0_0_1.5px_color-mix(in_srgb,var(--call)_70%,transparent)]",
+          FOCUSED_COMPOSER_SHADOW,
           isDraggingFiles && "shadow-[var(--lift-1),0_0_0_2px_var(--call)]",
         )}
         onDragOver={allowFileDrop}
