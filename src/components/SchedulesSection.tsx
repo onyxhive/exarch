@@ -55,7 +55,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
       Time
       <input
         type="time"
-        className={cn(TEXT_INPUT, "w-32")}
+        className={cn(TEXT_INPUT, "max-w-36")}
         value={form.time}
         onChange={(event) => onChange({ time: event.target.value })}
       />
@@ -69,7 +69,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
             Every
             <input
               type="number"
-              className={cn(TEXT_INPUT, "w-24")}
+              className={cn(TEXT_INPUT, "max-w-24")}
               value={form.amount}
               onChange={(event) => onChange({ amount: event.target.value })}
             />
@@ -109,7 +109,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
           Date and time
           <input
             type="datetime-local"
-            className={cn(TEXT_INPUT, "w-56")}
+            className={cn(TEXT_INPUT, "max-w-60")}
             value={form.onceAt.replace(" ", "T")}
             onChange={(event) => onChange({ onceAt: event.target.value })}
           />
@@ -154,7 +154,7 @@ function ScheduleEditor({ saved, projects, defaultOptions, onDone, onError }: Ed
           onChange={(event) => change({ prompt: event.target.value })}
         />
       </label>
-      <Segmented label="Repeats" options={KIND_OPTIONS} value={form.kind} onChange={(kind) => change({ kind })} />
+      <Segmented className="self-start" label="Repeats" options={KIND_OPTIONS} value={form.kind} onChange={(kind) => change({ kind })} />
       <TimingFields form={form} onChange={change} />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-text">
         <span className="flex items-center gap-2.5">

@@ -245,7 +245,7 @@ function BranchPrefixRow({ settings, onRemember }: SettingsGroupProps) {
           onChange={(event) => setDraft(event.target.value)}
           onBlur={save}
           onKeyDown={(event) => event.key === "Enter" && event.currentTarget.blur()}
-          className={cn(TEXT_INPUT, "w-40 font-mono text-[13px]")}
+          className={cn(TEXT_INPUT, "w-40 max-w-40 font-mono text-[13px]")}
         />
       }
     />
