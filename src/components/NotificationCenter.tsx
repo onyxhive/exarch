@@ -1,12 +1,11 @@
 import { Bell } from "lucide-react";
 import { elapsedSince } from "../tasks";
 import type { Chat, NotificationEntry, Project } from "../types";
-import { SIDEBAR_HEADER_ICON_BUTTON } from "./Sidebar";
-import { NotificationIcon } from "./Toasts";
-import { cn, FOCUS_RING, GHOST_BUTTON, MENU_POPUP, MenuLabel, MenuSeparator } from "./ui";
+import { CAPSULE_BUTTON, cn, FOCUS_RING, GHOST_BUTTON } from "./ui";
+import { ANCHORED_POPOVER, useAnchoredPosition } from "./useAnchoredPosition";
 import { usePopup } from "./usePopup";
 
-const BADGE_LIMIT = 9;
+const POPOVER_WIDTH = "22.5rem";
 const UNGROUPED_KEY = "exarch";
 const UNGROUPED_TITLE = "Exarch";
 
@@ -38,7 +37,7 @@ interface NotificationGroup extends GroupIdentity {
   entries: NotificationEntry[];
 }
 
-const HEADER_BUTTON = cn(GHOST_BUTTON, "h-6 px-2 text-xs");
+const HEADER_BUTTON = cn(GHOST_BUTTON, "h-7 px-3 text-[13px]");
 
 function groupIdentityOf(entry: NotificationEntry, lookup: ProjectLookup): GroupIdentity {
   const projectId = entry.projectId ?? lookup.chats.find((chat) => chat.id === entry.taskId)?.projectId;
@@ -64,10 +63,6 @@ function detailWithin(entry: NotificationEntry, group: NotificationGroup): strin
   return entry.detail === group.title ? "" : entry.detail;
 }
 
-function badgeOf(unreadCount: number): string {
-  return unreadCount > BADGE_LIMIT ? `${BADGE_LIMIT}+` : String(unreadCount);
-}
-
 interface NotificationRowProps {
   entry: NotificationEntry;
   detail: string;
@@ -76,42 +71,38 @@ interface NotificationRowProps {
 
 function NotificationRow({ entry, detail, onOpen }: NotificationRowProps) {
   return (
-    <li className="list-none">
+    <li>
       <button
         type="button"
         title={detail || undefined}
         onClick={() => onOpen(entry)}
         className={cn(
-          "flex w-full cursor-pointer items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-accent",
+          "grid w-full cursor-pointer grid-cols-[0.5rem_1fr_auto] items-center gap-x-2.25 rounded-row px-3 pt-1.75 pb-2",
+          "text-left text-soft transition-colors duration-150 hover:bg-pop-on focus-visible:bg-pop-on",
           FOCUS_RING,
         )}
       >
-        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-          <NotificationIcon tone={entry.tone} />
-        </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="flex min-w-0 items-start gap-2">
-            <span
-              className={cn(
-                "min-w-0 flex-1 text-sm leading-5 [overflow-wrap:anywhere]",
-                entry.isRead ? "text-foreground/70" : "font-medium text-foreground",
-              )}
-            >
-              {entry.headline}
-            </span>
-            <span className="flex h-5 shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
-              {elapsedSince(entry.createdAt, Date.now())}
-              {!entry.isRead && (
-                <span className="size-1.5 rounded-full bg-primary">
-                  <span className="sr-only">Unread</span>
-                </span>
-              )}
-            </span>
+        {entry.isRead ? (
+          <span />
+        ) : (
+          <span className="size-1.5 rounded-full bg-call">
+            <span className="sr-only">Unread</span>
           </span>
-          {detail && (
-            <span className="line-clamp-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">{detail}</span>
+        )}
+        <span
+          className={cn(
+            "min-w-0 [overflow-wrap:anywhere]",
+            entry.isRead ? "font-medium text-text" : "font-semibold text-bright",
           )}
+        >
+          {entry.headline}
         </span>
+        <span className="self-start text-[12.5px] leading-5 tabular-nums">{elapsedSince(entry.createdAt, Date.now())}</span>
+        {detail && (
+          <span className="col-start-2 col-end-4 line-clamp-2 text-[13px] leading-[18px] [overflow-wrap:anywhere]">
+            {detail}
+          </span>
+        )}
       </button>
     </li>
   );
@@ -119,6 +110,7 @@ function NotificationRow({ entry, detail, onOpen }: NotificationRowProps) {
 
 export function NotificationCenter({ entries, unreadCount, projects, chats, actions }: NotificationCenterProps) {
   const popup = usePopup();
+  const position = useAnchoredPosition(popup.rootRef, popup.isOpen, POPOVER_WIDTH);
   const label = unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications";
 
   function open(entry: NotificationEntry) {
@@ -127,7 +119,7 @@ export function NotificationCenter({ entries, unreadCount, projects, chats, acti
   }
 
   return (
-    <div ref={popup.rootRef} className="shrink-0">
+    <div ref={popup.rootRef} className="flex min-w-0 flex-1">
       <button
         type="button"
         aria-label={label}
@@ -135,63 +127,42 @@ export function NotificationCenter({ entries, unreadCount, projects, chats, acti
         aria-haspopup="dialog"
         aria-expanded={popup.isOpen}
         onClick={popup.toggle}
-        className={cn(
-          SIDEBAR_HEADER_ICON_BUTTON,
-          "aria-expanded:bg-sidebar-row-active aria-expanded:text-sidebar-foreground",
-        )}
+        className={cn(CAPSULE_BUTTON, "w-full")}
       >
         <Bell />
         {unreadCount > 0 && (
           <span
             aria-hidden="true"
-            className={cn(
-              "absolute top-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-primary",
-              "px-1 text-[10px] leading-none font-semibold text-primary-foreground tabular-nums",
-            )}
-          >
-            {badgeOf(unreadCount)}
-          </span>
+            className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-call shadow-[0_0_0_2px_var(--g-side)]"
+          />
         )}
       </button>
-      {popup.isOpen && (
-        <div
-          role="dialog"
-          aria-label="Notifications"
-          className={cn(
-            MENU_POPUP,
-            "fixed top-[calc(var(--topbar-height)-0.5rem)] left-2 flex w-[22rem] max-w-[calc(100vw-1rem)] flex-col",
-            "max-h-[min(32rem,calc(100vh-var(--topbar-height)))]",
-          )}
-        >
-          <div className="flex h-8 shrink-0 items-center gap-1 ps-2">
-            <span className="min-w-0 flex-1 truncate font-medium">Notifications</span>
-            <button
-              type="button"
-              className={HEADER_BUTTON}
-              disabled={unreadCount === 0}
-              onClick={actions.onMarkAllRead}
-            >
-              Mark all read
-            </button>
-            <button
-              type="button"
-              className={HEADER_BUTTON}
-              disabled={entries.length === 0}
-              onClick={actions.onClear}
-            >
-              Clear
-            </button>
-          </div>
-          <MenuSeparator />
+      {popup.isOpen && position && (
+        <div role="dialog" aria-label="Notifications" style={position} className={ANCHORED_POPOVER}>
+          <header className="flex shrink-0 items-center gap-0.5 ps-4.5 pe-2 pt-2.5 pb-1.5">
+            <h2 className="min-w-0 flex-1 truncate text-[14.5px] font-semibold text-bright">Notifications</h2>
+            {entries.length > 0 && (
+              <>
+                <button type="button" className={HEADER_BUTTON} disabled={unreadCount === 0} onClick={actions.onMarkAllRead}>
+                  Mark all read
+                </button>
+                <button type="button" className={HEADER_BUTTON} onClick={actions.onClear}>
+                  Clear
+                </button>
+              </>
+            )}
+          </header>
           {entries.length === 0 ? (
-            <p className="px-3 py-8 text-center text-xs text-muted-foreground">No notifications yet</p>
+            <div className="px-4 pt-6 pb-10 text-center text-dim">
+              <p className="mb-0.75 font-semibold text-text">Nothing new</p>
+              Chats that finish or need you show up here
+            </div>
           ) : (
-            <div className="min-h-0 flex-1 overflow-y-auto">
-              {groupsOf(entries, { projects, chats }).map((group, index) => (
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2">
+              {groupsOf(entries, { projects, chats }).map((group) => (
                 <section key={group.key} aria-label={group.title}>
-                  {index > 0 && <MenuSeparator />}
-                  <MenuLabel>{group.title}</MenuLabel>
-                  <ul className="flex flex-col gap-0.5">
+                  <h3 className="px-4.5 pt-2 pb-0.75 text-[12.5px] text-soft">{group.title}</h3>
+                  <ul className="mx-1.5 flex flex-col">
                     {group.entries.map((entry) => (
                       <NotificationRow
                         key={entry.id}

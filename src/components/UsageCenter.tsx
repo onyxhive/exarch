@@ -1,10 +1,10 @@
 import { ChartNoAxesColumn, RotateCw } from "lucide-react";
 import type { ExtraUsage, PlanUsage, UsageWindow } from "../planUsage";
-import { COST_SOURCE_NOTE, spendSummary, type WindowSpend } from "../usageCosts";
+import { COST_SOURCE_NOTE, formatCost, SPEND_WINDOW_LABEL, SPEND_WINDOWS, type WindowSpend } from "../usageCosts";
 import { usePlanUsage, type AccountUsage } from "../usePlanUsage";
 import { useUsageCosts } from "../useUsageCosts";
-import { SIDEBAR_UTILITY_BUTTON } from "./Sidebar";
-import { cn, ICON_BUTTON, MENU_POPUP, MenuLabel, MenuSeparator } from "./ui";
+import { CAPSULE_BUTTON, cn, ICON_BUTTON } from "./ui";
+import { ANCHORED_POPOVER, useAnchoredPosition } from "./useAnchoredPosition";
 import { useNow } from "./useNow";
 import { usePopup } from "./usePopup";
 
@@ -12,10 +12,11 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
-const WARNING_PERCENT = 80;
+const HOT_PERCENT = 80;
 const FULL_PERCENT = 100;
 const SKELETON_ROWS = 2;
-const SKELETON = "rounded-full bg-foreground/[0.07] animate-pulse motion-reduce:animate-none";
+const POPOVER_WIDTH = "22.5rem";
+const SKELETON = "rounded-full bg-press animate-pulse motion-reduce:animate-none";
 
 function minutesUntil(timestamp: number, now: number): number {
   return Math.max(0, Math.round((timestamp - now) / MS_PER_SECOND / SECONDS_PER_MINUTE));
@@ -52,12 +53,6 @@ function spentLabel(extra: ExtraUsage): string | null {
   return `${used} of ${money(extra.monthlyLimit, extra.currency)} spent`;
 }
 
-function fillTone(utilization: number): string {
-  if (utilization >= FULL_PERCENT) return "bg-error";
-  if (utilization >= WARNING_PERCENT) return "bg-warning";
-  return "bg-primary";
-}
-
 interface MeterProps {
   label: string;
   utilization: number;
@@ -66,24 +61,26 @@ interface MeterProps {
 }
 
 function Meter({ label, utilization, note, noteTitle }: MeterProps) {
+  const percent = Math.round(utilization);
   return (
-    <div className="flex flex-col gap-1 px-2 py-1.5">
-      <div className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{Math.round(utilization)}% used</span>
-      </div>
+    <div className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-0.5">
+      <span className="min-w-0 truncate text-text">{label}</span>
+      <span className="font-semibold text-bright tabular-nums">{percent}%</span>
       <div
         role="progressbar"
         aria-label={label}
         aria-valuemin={0}
         aria-valuemax={FULL_PERCENT}
-        aria-valuenow={Math.round(utilization)}
-        className="h-1 overflow-hidden rounded-full bg-foreground/10"
+        aria-valuenow={percent}
+        className="col-span-2 my-0.5 h-1 overflow-hidden rounded-full bg-tile"
       >
-        <div className={cn("h-full rounded-full", fillTone(utilization))} style={{ width: `${utilization}%` }} />
+        <div
+          className={cn("h-full rounded-full", utilization >= HOT_PERCENT ? "bg-bright" : "bg-soft")}
+          style={{ width: `${Math.min(utilization, FULL_PERCENT)}%` }}
+        />
       </div>
       {note && (
-        <span title={noteTitle} className="text-xs text-muted-foreground">
+        <span title={noteTitle} className="col-span-2 text-[12.5px] leading-[17px] text-soft tabular-nums">
           {note}
         </span>
       )}
@@ -107,28 +104,40 @@ function ExtraUsageMeter({ extra }: { extra: ExtraUsage }) {
   const spent = spentLabel(extra);
   if (extra.utilization === null) {
     return (
-      <p className="px-2 py-1.5 text-sm">
-        Extra usage{spent && <span className="text-muted-foreground"> {spent}</span>}
+      <p className="text-text">
+        Extra usage{spent && <span className="text-soft"> {spent}</span>}
       </p>
     );
   }
   return <Meter label="Extra usage" utilization={extra.utilization} note={spent} />;
 }
 
-function Note({ children, className }: { children: string; className?: string }) {
-  return <p className={cn("px-2 pb-1.5 text-xs text-muted-foreground", className)}>{children}</p>;
+function Note({ children }: { children: string }) {
+  return <p className="text-soft">{children}</p>;
 }
 
-function UsageDetails({ usage, now }: { usage: PlanUsage; now: number }) {
-  if (!usage.hasPlanLimits) return <Note>Not available for API-key accounts</Note>;
+function PayAsYouGo({ spend }: { spend: WindowSpend | undefined }) {
+  if (!spend) return <Note>No plan limits on API-key accounts</Note>;
+  return (
+    <div title={COST_SOURCE_NOTE}>
+      <p className="text-[27px] leading-[34px] font-bold tracking-[-0.025em] text-bright tabular-nums">
+        {formatCost(spend.today.costUsd)}
+      </p>
+      <p className="mt-0.5 text-soft">Spent today. There is no limit, you pay for what you use</p>
+    </div>
+  );
+}
+
+function UsageDetails({ usage, spend, now }: { usage: PlanUsage; spend: WindowSpend | undefined; now: number }) {
+  if (!usage.hasPlanLimits) return <PayAsYouGo spend={spend} />;
   const hasWindows = usage.session || usage.week || usage.modelWeeks.length > 0;
   return (
     <>
       {!hasWindows && <Note>No limits reported</Note>}
-      {usage.session && <WindowMeter label="Current session" window={usage.session} now={now} />}
-      {usage.week && <WindowMeter label="Current week (all models)" window={usage.week} now={now} />}
+      {usage.session && <WindowMeter label="Session" window={usage.session} now={now} />}
+      {usage.week && <WindowMeter label="Week" window={usage.week} now={now} />}
       {usage.modelWeeks.map((week) => (
-        <WindowMeter key={week.model} label={`Current week (${week.model})`} window={week} now={now} />
+        <WindowMeter key={week.model} label={`Week, ${week.model}`} window={week} now={now} />
       ))}
       {usage.extraUsage && <ExtraUsageMeter extra={usage.extraUsage} />}
     </>
@@ -137,12 +146,12 @@ function UsageDetails({ usage, now }: { usage: PlanUsage; now: number }) {
 
 function UsageSkeleton() {
   return (
-    <div aria-hidden="true">
+    <div aria-hidden="true" className="flex flex-col gap-3">
       {Array.from({ length: SKELETON_ROWS }, (_, row) => (
-        <div key={row} className="flex flex-col gap-1.5 px-2 py-2">
+        <div key={row} className="flex flex-col gap-1.5">
           <div className="flex justify-between">
             <span className={cn(SKELETON, "h-3 w-28")} />
-            <span className={cn(SKELETON, "h-3 w-12")} />
+            <span className={cn(SKELETON, "h-3 w-10")} />
           </div>
           <span className={cn(SKELETON, "h-1 w-full")} />
           <span className={cn(SKELETON, "h-2.5 w-20")} />
@@ -152,17 +161,30 @@ function UsageSkeleton() {
   );
 }
 
-function AccountBody({ account, now }: { account: AccountUsage; now: number }) {
+function SpendStrip({ spend }: { spend: WindowSpend }) {
+  return (
+    <dl title={COST_SOURCE_NOTE} className="grid grid-cols-3 gap-2 border-t border-line-2 pt-2.5">
+      {SPEND_WINDOWS.map((window) => (
+        <div key={window} className="flex min-w-0 flex-col">
+          <dt className="text-[12.5px] text-soft">{SPEND_WINDOW_LABEL[window]}</dt>
+          <dd className="font-semibold text-bright tabular-nums">{formatCost(spend[window].costUsd)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function AccountBody({ account, spend, now }: { account: AccountUsage; spend: WindowSpend | undefined; now: number }) {
   if (account.problem) {
     return (
-      <p title={account.problem} className="px-2 pb-1.5 text-xs">
-        <span className="font-medium text-error-foreground">Usage unavailable</span>
-        <span className="line-clamp-2 text-muted-foreground [overflow-wrap:anywhere]">{account.problem}</span>
+      <p title={account.problem} className="flex flex-col gap-0.5">
+        <span className="font-medium text-bad">Usage unavailable</span>
+        <span className="line-clamp-2 text-[12.5px] text-soft [overflow-wrap:anywhere]">{account.problem}</span>
       </p>
     );
   }
   if (!account.report) return <UsageSkeleton />;
-  return <UsageDetails usage={account.report.usage} now={now} />;
+  return <UsageDetails usage={account.report.usage} spend={spend} now={now} />;
 }
 
 interface AccountSectionProps {
@@ -173,21 +195,21 @@ interface AccountSectionProps {
 }
 
 function AccountSection({ command, account, spend, now }: AccountSectionProps) {
-  const plan = planLabel(account.report?.usage.subscriptionType ?? null);
+  const usage = account.report?.usage;
+  const plan = usage?.hasPlanLimits === false ? "Pay as you go" : planLabel(usage?.subscriptionType ?? null);
+  const showsSpendStrip = spend && usage?.hasPlanLimits !== false;
   return (
-    <section aria-label={command} aria-busy={account.isLoading}>
-      <MenuLabel>
-        <span className="flex items-baseline gap-2">
-          <span className="min-w-0 flex-1 truncate">{command}</span>
-          {plan && <span className="shrink-0 font-normal">{plan}</span>}
-        </span>
-      </MenuLabel>
-      {spend && (
-        <p title={COST_SOURCE_NOTE} className="px-2 pb-1 text-xs text-muted-foreground tabular-nums">
-          {spendSummary(spend)}
-        </p>
-      )}
-      <AccountBody account={account} now={now} />
+    <section
+      aria-label={command}
+      aria-busy={account.isLoading}
+      className="flex flex-col gap-2.75 rounded-row bg-sheet px-3.5 pt-3 pb-3.5 shadow-lift-1 dark:shadow-[inset_0_1px_0_rgb(255_255_255/5%)]"
+    >
+      <header className="flex items-baseline gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold text-bright">{command}</span>
+        {plan && <span className="shrink-0 text-soft">{plan}</span>}
+      </header>
+      <AccountBody account={account} spend={spend} now={now} />
+      {showsSpendStrip && <SpendStrip spend={spend} />}
     </section>
   );
 }
@@ -197,9 +219,10 @@ export function UsageCenter({ commands }: { commands: string[] }) {
   const usage = usePlanUsage(commands, popup.isOpen);
   const spends = useUsageCosts(popup.isOpen);
   const now = useNow(popup.isOpen);
+  const position = useAnchoredPosition(popup.rootRef, popup.isOpen, POPOVER_WIDTH);
 
   return (
-    <div ref={popup.rootRef} className="shrink-0">
+    <div ref={popup.rootRef} className="flex min-w-0 flex-1">
       <button
         type="button"
         aria-label="Usage"
@@ -207,25 +230,15 @@ export function UsageCenter({ commands }: { commands: string[] }) {
         aria-haspopup="dialog"
         aria-expanded={popup.isOpen}
         onClick={popup.toggle}
-        className={cn(
-          SIDEBAR_UTILITY_BUTTON,
-          "aria-expanded:bg-sidebar-row-active aria-expanded:text-sidebar-foreground",
-        )}
+        className={cn(CAPSULE_BUTTON, "w-full")}
       >
         <ChartNoAxesColumn />
       </button>
-      {popup.isOpen && (
-        <div
-          role="dialog"
-          aria-label="Usage"
-          className={cn(
-            MENU_POPUP,
-            "fixed bottom-12 flex max-h-[min(32rem,calc(100vh-6rem))] w-80 flex-col",
-          )}
-        >
-          <div className="flex h-8 shrink-0 items-center gap-2 ps-2">
-            <span className="font-medium">Usage</span>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground tabular-nums">
+      {popup.isOpen && position && (
+        <div role="dialog" aria-label="Usage" style={position} className={ANCHORED_POPOVER}>
+          <header className="flex shrink-0 items-center gap-2 ps-4.5 pe-2 pt-2.5 pb-1.5">
+            <span className="text-[14.5px] font-semibold text-bright">Usage</span>
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-soft tabular-nums">
               {usage.oldestUpdate !== null && updatedLabel(usage.oldestUpdate, now)}
             </span>
             <button
@@ -234,18 +247,14 @@ export function UsageCenter({ commands }: { commands: string[] }) {
               title="Refresh usage"
               disabled={usage.isRefreshing}
               onClick={usage.refresh}
-              className={cn(ICON_BUTTON, "size-6 [&_svg]:size-3.5")}
+              className={ICON_BUTTON}
             >
               <RotateCw className={cn(usage.isRefreshing && "animate-spin motion-reduce:animate-none")} />
             </button>
-          </div>
-          <MenuSeparator />
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            {usage.accounts.map(({ command, account }, index) => (
-              <div key={command}>
-                {index > 0 && <MenuSeparator />}
-                <AccountSection command={command} account={account} spend={spends.get(command)} now={now} />
-              </div>
+          </header>
+          <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain px-2 pb-2">
+            {usage.accounts.map(({ command, account }) => (
+              <AccountSection key={command} command={command} account={account} spend={spends.get(command)} now={now} />
             ))}
           </div>
         </div>

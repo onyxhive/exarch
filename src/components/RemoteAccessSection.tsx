@@ -1,31 +1,35 @@
 import { useState } from "react";
 import { api, type RemoteStatus } from "../api";
 import { useLoaded } from "../useLoaded";
-import { CopyButton } from "./CopyButton";
-import { SettingsRow, SettingsSection, Switch } from "./settingsControls";
-import { GHOST_BUTTON } from "./ui";
+import { SettingsRow, SettingsSection, SMALL_BUTTON, Switch } from "./settingsControls";
+import { cn, GHOST_BUTTON, OUTLINE_BUTTON } from "./ui";
+import { useCopyToClipboard } from "./useCopyToClipboard";
 
-const REMOTE_ACCESS_DESCRIPTION = "Lets the Exarch phone app run chats on this Mac over Tailscale.";
-const OWNER_DEVICES_DESCRIPTION =
-  "Your Tailscale devices can connect without a token. Type this name in the phone app.";
-const ADDRESS_DESCRIPTION = "Enter this address in the phone app.";
+const REMOTE_ACCESS_DESCRIPTION = "The Exarch phone app and your other Macs run chats here over Tailscale";
+const OWNER_DEVICES_DESCRIPTION = "Your Tailscale devices connect without a token. Type this name in the phone app";
+const ADDRESS_DESCRIPTION = "Enter this address in the phone app";
+const TOKEN_DESCRIPTION = "For devices outside your Tailscale account. Rotating it signs out every phone that uses it";
 const TOKEN_PREVIEW_LENGTH = 8;
 
-function CopyableValue({ label, shown, value }: { label: string; shown: string; value: string }) {
+function CopyValueButton({ label, value }: { label: string; value: string }) {
+  const { isCopied, copy } = useCopyToClipboard();
   return (
-    <>
-      <code className="font-mono text-xs text-muted-foreground">{shown}</code>
-      <CopyButton text={value} label={label} variant="code" />
-    </>
+    <button type="button" aria-label={label} onClick={() => copy(value)} className={cn(OUTLINE_BUTTON, SMALL_BUTTON)}>
+      <span aria-live="polite">{isCopied ? "Copied" : "Copy"}</span>
+    </button>
   );
 }
 
 function ProblemText({ problem }: { problem: string }) {
   return (
-    <span role="alert" className="text-error-foreground">
+    <span role="alert" className="text-bad [overflow-wrap:anywhere]">
       {problem}
     </span>
   );
+}
+
+function MonoValue({ children }: { children: string }) {
+  return <span className="font-mono text-[12.5px] text-soft [overflow-wrap:anywhere]">{children}</span>;
 }
 
 export function RemoteAccessSection() {
@@ -52,13 +56,13 @@ export function RemoteAccessSection() {
   const shortMachineName = status?.machineName?.split(".")[0];
   const phoneAddress = shortMachineName || status?.address;
   return (
-    <SettingsSection title="Remote access">
+    <SettingsSection>
       <SettingsRow
-        title="Remote access"
+        title="Let other devices connect"
         description={problem ? <ProblemText problem={problem} /> : REMOTE_ACCESS_DESCRIPTION}
         control={
           <Switch
-            label="Remote access"
+            label="Let other devices connect"
             isChecked={status?.isEnabled ?? false}
             onChange={(isChecked) => void apply(() => api.setRemoteEnabled(isChecked))}
           />
@@ -66,27 +70,33 @@ export function RemoteAccessSection() {
       />
       {phoneAddress && (
         <SettingsRow
-          title="Address"
-          description={status?.ownerLogin ? OWNER_DEVICES_DESCRIPTION : ADDRESS_DESCRIPTION}
-          control={<CopyableValue label="Copy address" shown={phoneAddress} value={phoneAddress} />}
+          title="This Mac's address"
+          description={
+            <>
+              <MonoValue>{phoneAddress}</MonoValue>
+              <span className="block">{status?.ownerLogin ? OWNER_DEVICES_DESCRIPTION : ADDRESS_DESCRIPTION}</span>
+            </>
+          }
+          control={<CopyValueButton label="Copy address" value={phoneAddress} />}
         />
       )}
       {status?.token && (
         <SettingsRow
-          title="Token (for devices outside your account)"
-          description="Rotating the token signs out every phone that uses it."
+          title="Token"
+          description={
+            <>
+              <MonoValue>{`${status.token.slice(0, TOKEN_PREVIEW_LENGTH)}…`}</MonoValue>
+              <span className="block">{TOKEN_DESCRIPTION}</span>
+            </>
+          }
           control={
             <>
-              <CopyableValue
-                label="Copy token"
-                shown={`${status.token.slice(0, TOKEN_PREVIEW_LENGTH)}…`}
-                value={status.token}
-              />
+              <CopyValueButton label="Copy token" value={status.token} />
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={() => void apply(api.rotateRemoteToken)}
-                className={GHOST_BUTTON}
+                className={cn(GHOST_BUTTON, SMALL_BUTTON)}
               >
                 Rotate
               </button>

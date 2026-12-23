@@ -6,11 +6,11 @@ import type { Tag, Workspace, WorkspaceLogo } from "../types";
 import { Dialog } from "./Dialog";
 import { TagChip } from "./TagChip";
 import { TonePicker } from "./TonePicker";
-import { cn, GHOST_BUTTON, OUTLINE_BUTTON, TEXT_INPUT } from "./ui";
+import { cn, GHOST_BUTTON, OUTLINE_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
 import { WorkspaceMark } from "./WorkspaceMark";
 
-const SECTION_LABEL = "text-xs font-medium text-muted-foreground";
-const FIELD_LABEL = cn("flex flex-col gap-1", SECTION_LABEL);
+const SECTION_LABEL = "text-[13.5px] font-medium text-text";
+const FIELD_LABEL = cn("flex flex-col gap-1.5", SECTION_LABEL);
 const MAX_WORKSPACE_NAME_LENGTH = 80;
 const MAX_TAG_NAME_LENGTH = 32;
 const MAX_LOGO_BYTES = 1024 * 1024;
@@ -97,7 +97,7 @@ function WorkspaceLogoField({ workspace, onChange }: WorkspaceLogoFieldProps) {
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
+    <div className="flex flex-col gap-2">
       <span className={SECTION_LABEL}>Logo</span>
       <div className="flex items-center gap-3">
         <WorkspaceMark workspace={workspace} size="large" />
@@ -118,7 +118,7 @@ function WorkspaceLogoField({ workspace, onChange }: WorkspaceLogoFieldProps) {
           onChange={pick}
         />
       </div>
-      {problem && <p role="alert" className="text-xs text-error-foreground">{problem}</p>}
+      {problem && <p role="alert" className="text-[13px] text-bad">{problem}</p>}
     </div>
   );
 }
@@ -132,9 +132,9 @@ interface TagOptionProps {
 
 function TagOption({ tag, isAttached, onToggle, onRecolor }: TagOptionProps) {
   return (
-    <li className="flex h-8 items-center gap-2 rounded-md px-1.5 hover:bg-accent/50">
-      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-        <input type="checkbox" className="size-4 accent-(--primary)" checked={isAttached} onChange={onToggle} />
+    <li className="flex h-9 items-center gap-2 rounded-menu-item ps-2.5 pe-1.5 transition-colors duration-150 hover:bg-hover">
+      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+        <input type="checkbox" className="size-4 accent-(--bright)" checked={isAttached} onChange={onToggle} />
         <TagChip tag={tag} />
       </label>
       <TonePicker selected={tag.color} label={`${tag.name} color`} onPick={onRecolor} />
@@ -188,13 +188,15 @@ export function WorkspaceSettingsDialog({ workspace, tags, actions, onClose }: W
 
   return (
     <Dialog title="Workspace settings" description={workspace.name} onClose={onClose}>
-      <div className="flex flex-col gap-4 px-5 pb-5">
+      <div className="flex flex-col gap-4.5 px-5 pb-5">
         <WorkspaceNameField workspace={workspace} onRename={(name) => actions.onRename(workspace.id, name)} />
         <WorkspaceLogoField workspace={workspace} onChange={(logo) => actions.onSetLogo(workspace.id, logo)} />
-        <section aria-label="Tags" className="flex flex-col gap-1.5">
-          <span className={SECTION_LABEL}>Tags</span>
+        <section aria-labelledby="workspace-tags-label" className="flex flex-col gap-2">
+          <span id="workspace-tags-label" className={SECTION_LABEL}>
+            Tags
+          </span>
           {tags.length > 0 && (
-            <ul className="flex max-h-48 flex-col gap-0.5 overflow-y-auto">
+            <ul className="flex max-h-48 flex-col gap-px overflow-y-auto rounded-row bg-well p-1">
               {tags.map((tag) => (
                 <TagOption
                   key={tag.id}
@@ -208,8 +210,8 @@ export function WorkspaceSettingsDialog({ workspace, tags, actions, onClose }: W
           )}
           <NewTagForm onCreate={(name, color) => actions.onCreateTag(workspace.id, name, color)} />
         </section>
-        <div className="flex justify-end">
-          <button type="button" className={GHOST_BUTTON} onClick={onClose}>
+        <div className="flex justify-end pt-1">
+          <button type="button" className={PRIMARY_BUTTON} onClick={onClose}>
             Done
           </button>
         </div>

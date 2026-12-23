@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
-import { CircleAlert, X } from "lucide-react";
-import type { NotificationTone, Toast } from "../types";
-import { StatusDot } from "./StatusBadge";
+import { X } from "lucide-react";
+import type { Toast } from "../types";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 
 const TOAST_LIFETIME_MS = 3000;
@@ -18,45 +17,68 @@ interface ToastCardProps {
   onDismiss: (toastId: string) => void;
 }
 
-export function NotificationIcon({ tone }: { tone: NotificationTone }) {
-  if (tone === "error") return <CircleAlert className="size-4 text-error" />;
-  return <StatusDot status={tone} className="size-2" />;
+const ENTER_MOTION = cn(
+  "transition-[opacity,translate] duration-250 ease-fluid starting:translate-y-2 starting:opacity-0",
+  "motion-reduce:transition-opacity motion-reduce:starting:translate-y-0",
+);
+
+function useLifetime(lifetimeMs: number, onExpire: () => void, key: string) {
+  const [isHeld, setIsHeld] = useState(false);
+
+  useEffect(() => {
+    if (isHeld) return;
+    const timer = window.setTimeout(onExpire, lifetimeMs);
+    return () => window.clearTimeout(timer);
+  }, [isHeld, key]);
+
+  return {
+    onMouseEnter: () => setIsHeld(true),
+    onMouseLeave: () => setIsHeld(false),
+  };
 }
 
 function ToastCard({ toast, onOpen, onDismiss }: ToastCardProps) {
-  const [isHovered, setIsHovered] = useState(false);
-
-  useEffect(() => {
-    if (isHovered) return;
-    const timer = window.setTimeout(() => onDismiss(toast.id), TOAST_LIFETIME_MS);
-    return () => window.clearTimeout(timer);
-  }, [isHovered, toast.id]);
+  const hold = useLifetime(
+    TOAST_LIFETIME_MS,
+    () => onDismiss(toast.id),
+    toast.id,
+  );
+  const isError = toast.tone === "error";
 
   return (
     <div
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
-      className="dropdown-glass pointer-events-auto relative flex items-start gap-1 rounded-lg p-1 text-sm"
+      {...hold}
+      className={cn(
+        "pointer-events-auto relative flex items-start gap-1 rounded-row bg-float p-1 shadow-lift-2",
+        ENTER_MOTION,
+      )}
     >
       <button
         type="button"
         onClick={() => onOpen(toast)}
         className={cn(
-          "flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-md p-2 text-left hover:bg-accent/50",
+          "flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-menu-item px-2.5 py-2 text-left",
+          "transition-colors duration-150 hover:bg-float-on",
           FOCUS_RING,
         )}
       >
-        <span className="flex h-5 w-4 shrink-0 items-center justify-center">
-          <NotificationIcon tone={toast.tone} />
+        <span
+          className={cn(
+            "font-semibold [overflow-wrap:anywhere]",
+            isError ? "text-bad" : "text-bright",
+          )}
+        >
+          {toast.headline}
         </span>
-        <span className="flex min-w-0 flex-col gap-0.5">
-          <span className="font-medium [overflow-wrap:anywhere]">{toast.headline}</span>
-          <span className="truncate text-xs text-muted-foreground">{toast.detail}</span>
-        </span>
+        {toast.detail && (
+          <span className="line-clamp-2 text-[13px] text-soft [overflow-wrap:anywhere]">
+            {toast.detail}
+          </span>
+        )}
       </button>
       <button
         type="button"
-        className={cn(ICON_BUTTON, "size-6 [&_svg]:size-3.5")}
+        className={cn(ICON_BUTTON, "mt-1 me-1 size-7")}
         aria-label="Dismiss"
         onClick={() => onDismiss(toast.id)}
       >
@@ -70,12 +92,17 @@ export function Toasts({ toasts, onOpen, onDismiss }: ToastsProps) {
   return (
     <div
       role="region"
-      aria-label="Notifications"
+      aria-label="Alerts"
       aria-live="polite"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[22rem] max-w-[calc(100vw-2rem)] flex-col gap-2"
+      className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-88 max-w-[calc(100vw-2rem)] flex-col gap-2 text-[13.5px]"
     >
       {toasts.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} onOpen={onOpen} onDismiss={onDismiss} />
+        <ToastCard
+          key={toast.id}
+          toast={toast}
+          onOpen={onOpen}
+          onDismiss={onDismiss}
+        />
       ))}
     </div>
   );

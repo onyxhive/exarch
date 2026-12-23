@@ -22,8 +22,8 @@ import {
 import type { Project } from "../types";
 import { useSchedules } from "../useSchedules";
 import { Segmented } from "./Segmented";
-import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
-import { cn, GHOST_BUTTON, ICON_BUTTON, OUTLINE_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
+import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, SMALL_BUTTON, Switch } from "./settingsControls";
+import { cn, DANGER_BUTTON, GHOST_BUTTON, ICON_BUTTON, OUTLINE_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
 
 const NEW_SCHEDULE = "new";
 const KIND_OPTIONS = TIMING_KINDS.map((kind) => ({ value: kind, label: TIMING_KIND_LABELS[kind] }));
@@ -31,9 +31,8 @@ const UNIT_OPTIONS: SelectOption<RepeatUnit>[] = [
   { value: "minutes", label: "Minutes" },
   { value: "hours", label: "Hours" },
 ];
-const SECTION_DESCRIPTION =
-  "Start a session on a timer in this Mac's time zone while Exarch is open. New ones use the default agent.";
-const FIELD_LABEL = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
+const SECTION_DESCRIPTION = "Chats that start on their own, in this Mac's time zone, while Exarch is open";
+const FIELD_LABEL = "flex flex-col gap-1.5 font-medium text-text";
 
 type Editing = Schedule | typeof NEW_SCHEDULE | null;
 
@@ -56,7 +55,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
       Time
       <input
         type="time"
-        className={cn(TEXT_INPUT, "w-32")}
+        className={cn(TEXT_INPUT, "max-w-36")}
         value={form.time}
         onChange={(event) => onChange({ time: event.target.value })}
       />
@@ -70,7 +69,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
             Every
             <input
               type="number"
-              className={cn(TEXT_INPUT, "w-24")}
+              className={cn(TEXT_INPUT, "max-w-24")}
               value={form.amount}
               onChange={(event) => onChange({ amount: event.target.value })}
             />
@@ -95,7 +94,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
                 type="button"
                 aria-pressed={form.days.includes(day)}
                 onClick={() => onChange({ days: toggledDay(form.days, day) })}
-                className={cn(OUTLINE_BUTTON, "px-2 aria-pressed:border-primary aria-pressed:text-primary")}
+                className={cn(OUTLINE_BUTTON, "w-12 px-0 aria-pressed:bg-bright aria-pressed:text-ink")}
               >
                 {DAY_LABELS[day]}
               </button>
@@ -110,7 +109,7 @@ function TimingFields({ form, onChange }: { form: ScheduleForm; onChange: (chang
           Date and time
           <input
             type="datetime-local"
-            className={cn(TEXT_INPUT, "w-56")}
+            className={cn(TEXT_INPUT, "max-w-60")}
             value={form.onceAt.replace(" ", "T")}
             onChange={(event) => onChange({ onceAt: event.target.value })}
           />
@@ -139,7 +138,7 @@ function ScheduleEditor({ saved, projects, defaultOptions, onDone, onError }: Ed
   }
 
   return (
-    <div className="flex flex-col gap-3 px-3 py-3 sm:px-4">
+    <div className="flex flex-col gap-3.5 py-4">
       <div className="flex flex-wrap items-end gap-3">
         <label className={cn(FIELD_LABEL, "min-w-48 flex-1")}>
           Name
@@ -155,14 +154,14 @@ function ScheduleEditor({ saved, projects, defaultOptions, onDone, onError }: Ed
           onChange={(event) => change({ prompt: event.target.value })}
         />
       </label>
-      <Segmented label="Repeats" options={KIND_OPTIONS} value={form.kind} onChange={(kind) => change({ kind })} />
+      <Segmented className="self-start" label="Repeats" options={KIND_OPTIONS} value={form.kind} onChange={(kind) => change({ kind })} />
       <TimingFields form={form} onChange={change} />
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
-        <span className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-text">
+        <span className="flex items-center gap-2.5">
           <Switch label="On" isChecked={form.enabled} onChange={(enabled) => change({ enabled })} />
           On
         </span>
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2.5">
           <Switch
             label="Skip a run while the last one is still going"
             isChecked={form.skipIfRunning}
@@ -171,13 +170,13 @@ function ScheduleEditor({ saved, projects, defaultOptions, onDone, onError }: Ed
           Skip a run while the last one is still going
         </span>
       </div>
-      {problem && <p className="text-xs text-error-foreground">{problem}</p>}
-      <div className="flex gap-2">
-        <button type="button" className={PRIMARY_BUTTON} disabled={Boolean(problem) || isSaving} onClick={save}>
-          {isSaving ? "Saving…" : "Save schedule"}
-        </button>
+      {problem && <p className="text-[13px] text-bad">{problem}</p>}
+      <div className="flex justify-end gap-2">
         <button type="button" className={GHOST_BUTTON} onClick={onDone}>
           Cancel
+        </button>
+        <button type="button" className={PRIMARY_BUTTON} disabled={Boolean(problem) || isSaving} onClick={save}>
+          {isSaving ? "Saving…" : "Save schedule"}
         </button>
       </div>
     </div>
@@ -204,8 +203,8 @@ function ScheduleRow({ schedule, projectName, onEdit, onError }: ScheduleRowProp
 
   const description = (
     <>
-      {`${describeTiming(schedule.timing)} · ${projectName} · ${describeNextRun(schedule, now)}`}
-      {schedule.lastRun && <span className="block">{describeLastRun(schedule.lastRun, now)}</span>}
+      {`${projectName}, ${describeTiming(schedule.timing)}`}
+      {schedule.lastRun && <span className="block text-dim">{describeLastRun(schedule.lastRun, now)}</span>}
     </>
   );
   return (
@@ -214,6 +213,9 @@ function ScheduleRow({ schedule, projectName, onEdit, onError }: ScheduleRowProp
       description={description}
       control={
         <>
+          <span className="me-1 hidden text-soft tabular-nums md:inline">
+            {schedule.enabled ? describeNextRun(schedule, now) : "Paused"}
+          </span>
           <button type="button" className={ICON_BUTTON} aria-label={`Run ${schedule.name} now`} onClick={runNow}>
             <Play />
           </button>
@@ -223,7 +225,7 @@ function ScheduleRow({ schedule, projectName, onEdit, onError }: ScheduleRowProp
           {isConfirmingDelete ? (
             <button
               type="button"
-              className={cn(GHOST_BUTTON, "text-error-foreground")}
+              className={cn(DANGER_BUTTON, SMALL_BUTTON)}
               onClick={() => void api.deleteSchedule(schedule.id).catch(report)}
             >
               Delete?
@@ -265,24 +267,24 @@ export function SchedulesSection({ projects, defaultOptions }: SchedulesSectionP
   );
 
   return (
-    <SettingsSection title="Schedules">
-      <SettingsRow
-        title="Scheduled sessions"
-        description={SECTION_DESCRIPTION}
-        control={
-          <button type="button" className={OUTLINE_BUTTON} onClick={() => setEditing(NEW_SCHEDULE)}>
-            <Plus />
-            New schedule
-          </button>
-        }
-      >
-        {error && (
-          <p role="alert" className="mt-2 text-xs text-error-foreground">
-            {error}
-          </p>
-        )}
-      </SettingsRow>
+    <SettingsSection
+      description={SECTION_DESCRIPTION}
+      action={
+        <button type="button" className={OUTLINE_BUTTON} onClick={() => setEditing(NEW_SCHEDULE)}>
+          <Plus />
+          New schedule
+        </button>
+      }
+    >
+      {error && (
+        <p role="alert" className="py-3 text-[13px] text-bad [overflow-wrap:anywhere]">
+          {error}
+        </p>
+      )}
       {editing === NEW_SCHEDULE && editor(null)}
+      {schedules.length === 0 && editing !== NEW_SCHEDULE && (
+        <p className="py-6 text-center text-dim">No schedules yet</p>
+      )}
       {upcomingFirst(schedules).map((schedule) =>
         editing !== NEW_SCHEDULE && editing?.id === schedule.id ? (
           editor(schedule)
