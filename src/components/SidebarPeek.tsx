@@ -120,6 +120,7 @@ export function SidebarPeek(props: SidebarPeekProps) {
   }
 
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
+    event.stopPropagation();
     if (event.key === "Escape") {
       event.preventDefault();
       props.onClose(true);
@@ -170,7 +171,7 @@ export function SidebarPeek(props: SidebarPeekProps) {
           <button type="button" className={cn(OUTLINE_BUTTON, "h-8")} onClick={() => decide("deny")}>
             Decline
           </button>
-          <button type="button" className={cn(PRIMARY_BUTTON, "h-8")} onClick={() => decide("once")}>
+          <button type="button" data-peek-allow className={cn(PRIMARY_BUTTON, "h-8")} onClick={() => decide("once")}>
             Allow
             {byKey && <Kbd className="text-ink/70">⌘↵</Kbd>}
           </button>
@@ -200,7 +201,13 @@ export function SidebarPeek(props: SidebarPeekProps) {
         <p className="px-3.5 text-sm leading-5 text-text">{first.question}</p>
         <div className="flex flex-col p-2 pt-1.5">
           {first.options.map((option, index) => (
-            <button key={option.label} type="button" className={OPTION_BUTTON} onClick={() => answer(option.label)}>
+            <button
+              key={option.label}
+              type="button"
+              data-peek-option={index + 1}
+              className={OPTION_BUTTON}
+              onClick={() => answer(option.label)}
+            >
               <span className="flex items-center gap-2 text-sm leading-5 font-semibold text-bright">
                 {option.label}
                 {byKey && <Kbd className="ms-auto">{index + 1}</Kbd>}

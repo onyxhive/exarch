@@ -272,6 +272,14 @@ function EmptyNote({ title, children }: { title: string; children?: ReactNode })
   );
 }
 
+function peekShortcutTarget(event: KeyboardEvent<HTMLButtonElement>): string | null {
+  if (event.key === "Enter" && event.metaKey) return "[data-peek-allow]";
+  if (/^[1-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    return `[data-peek-option="${event.key}"]`;
+  }
+  return null;
+}
+
 function runningNote(count: number): string {
   if (count === 1) return "1 chat is running. You see it here when it finishes or has a question.";
   return `${count} chats are running. You see them here when they finish or have a question.`;
@@ -288,6 +296,7 @@ export function Sidebar(props: SidebarProps) {
   const [query, setQuery] = useState("");
   const [peek, setPeek] = useState<PeekState | null>(null);
   const peekTimer = useRef(0);
+  const mutedPeekTaskId = useRef<string | null>(null);
   const asideRef = useRef<HTMLElement>(null);
   const messageMatches = useMessageMatches(query, workspace.id);
   const isSearching = query.trim().length > 0;
@@ -336,13 +345,18 @@ export function Sidebar(props: SidebarProps) {
   }
 
   function keyFocusRow(task: Task, row: HTMLElement) {
+    if (mutedPeekTaskId.current === task.id) return;
+    mutedPeekTaskId.current = null;
     if (canPeek(task)) schedulePeek({ taskId: task.id, row, byKey: true }, PEEK_KEY_OPEN_MS);
     else if (peek) schedulePeek(null, 0);
   }
 
   function closePeek(returnFocus: boolean) {
     window.clearTimeout(peekTimer.current);
-    if (returnFocus) peek?.row.querySelector<HTMLButtonElement>("button")?.focus();
+    if (returnFocus && peek) {
+      mutedPeekTaskId.current = peek.taskId;
+      peek.row.querySelector<HTMLButtonElement>("button")?.focus();
+    }
     setPeek(null);
   }
 
@@ -355,8 +369,17 @@ export function Sidebar(props: SidebarProps) {
       return;
     }
     if (peek?.taskId !== task.id) return;
+    const peekButton = peekShortcutTarget(event);
+    if (peekButton !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      document.querySelector<HTMLButtonElement>(`[data-sidebar-peek] ${peekButton}`)?.click();
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopPropagation();
+      mutedPeekTaskId.current = task.id;
       closePeek(false);
       return;
     }
