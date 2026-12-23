@@ -1,32 +1,32 @@
 import { useState, type FormEvent } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ExternalLink } from "lucide-react";
 import { ghProblemOf, prApi, type GitTarget } from "../gitApi";
 import type { PullRequestDetail } from "../types";
 import { Dialog } from "./Dialog";
 import { GhProblemState } from "./GhProblemState";
-import { cn, GHOST_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
+import { cn, OUTLINE_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
 
 interface CreatePrDialogProps {
   target: GitTarget;
   initialTitle: string;
+  branch?: string | null;
   onClose: () => void;
 }
 
-const FIELD_LABEL = "flex flex-col gap-1 text-xs font-medium text-muted-foreground";
+const FIELD_LABEL = "mt-3.5 flex flex-col gap-1.5 text-sm font-medium text-text";
+const DIALOG_FOOTER = "mt-5 flex justify-end gap-2";
 
 function CreatedPr({ pr, onClose }: { pr: PullRequestDetail; onClose: () => void }) {
   return (
-    <div className="flex flex-col gap-4 px-5 pb-5">
-      <p className="text-sm text-foreground/85">
-        Opened pull request <span className="font-medium text-foreground">#{pr.number}</span> {pr.title}.
+    <div className="px-5.5 pb-5.5">
+      <p className="text-sm text-soft">
+        Opened <span className="font-semibold text-bright">#{pr.number}</span> {pr.title}.
       </p>
-      <div className="flex justify-end gap-2">
-        <button type="button" className={GHOST_BUTTON} onClick={onClose}>
+      <div className={DIALOG_FOOTER}>
+        <button type="button" className={OUTLINE_BUTTON} onClick={onClose}>
           Done
         </button>
         <button type="button" className={PRIMARY_BUTTON} onClick={() => void openUrl(pr.url)}>
-          <ExternalLink />
           Open on GitHub
         </button>
       </div>
@@ -34,7 +34,12 @@ function CreatedPr({ pr, onClose }: { pr: PullRequestDetail; onClose: () => void
   );
 }
 
-export function CreatePrDialog({ target, initialTitle, onClose }: CreatePrDialogProps) {
+function descriptionOf(branch: string | null | undefined, base: string): string {
+  const into = base.trim() || "the default branch";
+  return branch ? `${branch} into ${into}` : `The current branch into ${into}`;
+}
+
+export function CreatePrDialog({ target, initialTitle, branch, onClose }: CreatePrDialogProps) {
   const [title, setTitle] = useState(initialTitle);
   const [body, setBody] = useState("");
   const [base, setBase] = useState("");
@@ -59,12 +64,17 @@ export function CreatePrDialog({ target, initialTitle, onClose }: CreatePrDialog
   }
 
   return (
-    <Dialog title="Create pull request" description="Opens a pull request for the current branch." onClose={onClose}>
+    <Dialog
+      title="Open a pull request"
+      description={descriptionOf(branch, base)}
+      onClose={onClose}
+      className="surface-sheet! max-w-110! rounded-sheet!"
+    >
       {created && <CreatedPr pr={created} onClose={onClose} />}
       {!created && ghProblem && <GhProblemState problem={ghProblem} onRetry={() => setError(null)} className="py-6" />}
       {!created && !ghProblem && (
-        <form onSubmit={submit} className="flex flex-col gap-3 px-5 pb-5">
-          <label className={FIELD_LABEL}>
+        <form onSubmit={submit} className="px-5.5 pb-5.5">
+          <label className={cn(FIELD_LABEL, "mt-0")}>
             Title
             <input
               autoFocus
@@ -77,48 +87,51 @@ export function CreatePrDialog({ target, initialTitle, onClose }: CreatePrDialog
             />
           </label>
           <label className={FIELD_LABEL}>
-            Description
+            What changed
             <textarea
               autoCapitalize="none"
               autoCorrect="off"
               spellCheck={false}
-              rows={6}
-              placeholder="What changed and how to test it. Markdown works."
-              className={cn(TEXT_INPUT, "h-auto resize-y py-2 leading-5")}
+              placeholder="What changed and how to try it. Markdown works."
+              className={cn(TEXT_INPUT, "h-22 resize-none py-2.25 leading-5")}
               value={body}
               onChange={(event) => setBody(event.target.value)}
             />
           </label>
           <div className="flex items-end gap-3">
-            <label className={cn(FIELD_LABEL, "flex-1")}>
-              Base branch
+            <label className={cn(FIELD_LABEL, "min-w-0 flex-1")}>
+              Into
               <input
                 autoCapitalize="none"
                 autoCorrect="off"
                 spellCheck={false}
-                className={cn(TEXT_INPUT, "font-mono text-xs")}
-                placeholder="Repository default"
+                className={cn(TEXT_INPUT, "font-mono text-[13px]")}
+                placeholder="Default branch"
                 value={base}
                 onChange={(event) => setBase(event.target.value)}
               />
             </label>
-            <label className="flex h-8 cursor-pointer items-center gap-2 text-sm text-foreground/85">
+            <label className="flex h-8 cursor-pointer items-center gap-2 text-sm font-medium text-text">
               <input
                 type="checkbox"
-                className="size-4 accent-(--primary)"
+                className="size-4 accent-(--bright)"
                 checked={isDraft}
                 onChange={(event) => setIsDraft(event.target.checked)}
               />
               Draft
             </label>
           </div>
-          {error !== null && <p role="alert" className="text-xs text-error-foreground">{String(error)}</p>}
-          <div className="flex justify-end gap-2 pt-1">
-            <button type="button" className={GHOST_BUTTON} onClick={onClose}>
+          {error !== null && (
+            <p role="alert" className="mt-2 text-[13px] text-bad">
+              {String(error)}
+            </p>
+          )}
+          <div className={DIALOG_FOOTER}>
+            <button type="button" className={OUTLINE_BUTTON} onClick={onClose}>
               Cancel
             </button>
             <button type="submit" className={PRIMARY_BUTTON} disabled={!title.trim() || isBusy}>
-              {isDraft ? "Create draft PR" : "Create PR"}
+              {isBusy ? "Opening…" : isDraft ? "Open as draft" : "Open pull request"}
             </button>
           </div>
         </form>
