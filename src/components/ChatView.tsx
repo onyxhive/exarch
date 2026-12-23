@@ -263,13 +263,13 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   return (
     <ProjectRootsContext value={projectRoots}>
       <MentionTargetsContext value={mentionTargets}>
-        <div className="relative flex min-h-0 flex-1 flex-col">
+        <div className="chat-view relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
             onWheel={stopFollowingOnWheelUp}
             onScroll={(event) => followScrollIntent(event.currentTarget)}
             style={{ paddingBottom: dockHeight + TIMELINE_END_GAP }}
-            className="scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 [overflow-anchor:none]"
+            className="details-clear scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 [overflow-anchor:none]"
           >
             {task.feed.length === 0 && !isRunning && (
               <div className="flex h-full items-center justify-center">
@@ -299,7 +299,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
           </div>
           <div
             ref={dockRef}
-            className="pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-background px-5 pt-2 pb-4"
+            className="details-clear pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-background px-5 pt-2 pb-4"
           >
             <div className="pointer-events-auto">
               <ActivityTray

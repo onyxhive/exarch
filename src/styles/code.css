@@ -374,3 +374,13 @@
   font-weight: 600;
   line-height: 21px;
 }
+
+.chat-view {
+  container: chat-view / inline-size;
+}
+
+@container chat-view (min-width: 1010px) {
+  :where(div:has(> header > aside[aria-label="Details"])) .details-clear {
+    padding-right: calc(296px + 1.25rem);
+  }
+}
