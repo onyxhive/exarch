@@ -1,32 +1,40 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ChevronDown, Eye, SquarePen, SquareTerminal, Wrench, type LucideIcon } from "lucide-react";
-import { elapsedSince } from "../tasks";
+import { ChevronDown } from "lucide-react";
 import type { FeedItem, PermissionDecision, RuleChoice, RuleScope } from "../types";
-import { CopyButton } from "./CopyButton";
 import { useShortPaths } from "./projectPaths";
-import { cn, GHOST_BUTTON, INLINE_BUTTON, Kbd, MENU_ITEM, MENU_POPUP, PRIMARY_BUTTON } from "./ui";
+import { cn, INLINE_BUTTON, Kbd, MENU_ITEM, MENU_POPUP, OUTLINE_BUTTON, PRIMARY_BUTTON } from "./ui";
 import { usePopup } from "./usePopup";
 
 type PermissionRequest = Extract<FeedItem, { kind: "permission" }>;
+type Decide = (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) => void;
 
-interface ApprovalRowProps {
+interface ApprovalProps {
   request: PermissionRequest;
   isShortcutTarget: boolean;
-  onDecide: (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) => void;
+  onDecide: Decide;
 }
 
-interface MoreApprovalOptionsProps {
-  suggestions: RuleChoice[];
-  hasShortcutHint: boolean;
-  onAllowRule: (scope: RuleScope) => void;
-}
+const MAIN_AGENT = "main agent";
+const ASK_PADDING = "px-3 pt-3.5";
+const ASK_DOT = "size-1.5 shrink-0 rounded-full bg-call";
+const DECISION_BUTTON = "h-8 gap-2 px-3.5";
 
-const ACTION_ICONS: Record<string, LucideIcon> = {
-  run: SquareTerminal,
-  edit: SquarePen,
-  write: SquarePen,
-  read: Eye,
+const ACTION_PHRASES: Record<string, string> = {
+  run: "to run a command",
+  edit: "to edit a file",
+  write: "to write a file",
+  read: "to read a file",
+  search: "to search the code",
+  list: "to list files",
+  fetch: "to fetch a page",
+  "search the web for": "to search the web",
+  start: "to start a task",
+  update: "to update the plan",
 };
+
+function actionPhraseOf(action: string): string {
+  return ACTION_PHRASES[action] ?? `to ${action}`;
+}
 
 function isTyping(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement;
@@ -38,108 +46,7 @@ function decisionForKey(event: KeyboardEvent): PermissionDecision | null {
   return null;
 }
 
-const TOOL_NAMES: Record<string, string> = {
-  run: "Run command",
-  edit: "Edit file",
-  write: "Write file",
-  read: "Read file",
-  search: "Search code",
-  list: "List files",
-  fetch: "Fetch page",
-  "search the web for": "Search the web",
-};
-
-function capitalized(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function relativeTime(since: number): string {
-  const elapsed = elapsedSince(since, Date.now());
-  return elapsed === "now" ? "just now" : `${elapsed} ago`;
-}
-
-function toolNameOf(action: string): string {
-  return TOOL_NAMES[action] ?? capitalized(action);
-}
-
-function MoreApprovalOptions({ suggestions, hasShortcutHint, onAllowRule }: MoreApprovalOptionsProps) {
-  const popup = usePopup<HTMLSpanElement>();
-  if (suggestions.length === 0) return null;
-
-  return (
-    <span ref={popup.rootRef} className="relative inline-flex">
-      <button
-        type="button"
-        aria-label="More approval options"
-        aria-haspopup="menu"
-        aria-expanded={popup.isOpen}
-        className={cn(GHOST_BUTTON, "h-7 gap-1 px-2 text-xs aria-expanded:bg-accent")}
-        onClick={popup.toggle}
-      >
-        More
-        <ChevronDown aria-hidden className="size-3.5!" />
-      </button>
-      {popup.isOpen && (
-        <div role="menu" className={cn(MENU_POPUP, "absolute right-0 bottom-full mb-1 w-max")}>
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion.value}
-              type="button"
-              role="menuitem"
-              className={MENU_ITEM}
-              onClick={() => onAllowRule(suggestion.value)}
-            >
-              <span className="max-w-80 min-w-0 flex-1 whitespace-normal">{suggestion.label}</span>
-              {hasShortcutHint && suggestion.value === "session" && <Kbd>⌥⌘↵</Kbd>}
-            </button>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
-
-function CommandBlock({ command, isShell }: { command: string; isShell: boolean }) {
-  const codeRef = useRef<HTMLPreElement>(null);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [isOverflowing, setIsOverflowing] = useState(false);
-
-  useLayoutEffect(() => {
-    const code = codeRef.current;
-    if (code && !isExpanded) setIsOverflowing(code.scrollHeight > code.clientHeight);
-  }, [command, isExpanded]);
-
-  return (
-    <div className="group/command relative mx-3 mt-2 rounded-lg border border-border/70 bg-muted">
-      <pre
-        ref={codeRef}
-        className={cn(
-          "overflow-hidden px-3 py-1.5 pe-9 font-mono text-xs leading-5 whitespace-pre-wrap text-foreground/90",
-          "select-text [overflow-wrap:anywhere]",
-          !isExpanded && "max-h-[3.25rem]",
-        )}
-      >
-        {isShell && <span className="text-muted-foreground select-none">$ </span>}
-        {command}
-      </pre>
-      <span className="absolute top-1.5 right-1.5 opacity-0 transition-opacity group-hover/command:opacity-100">
-        <CopyButton text={command} label="Copy command" variant="code" />
-      </span>
-      {(isOverflowing || isExpanded) && (
-        <button
-          type="button"
-          aria-expanded={isExpanded}
-          className={cn(INLINE_BUTTON, "px-3 pb-2 text-xs text-muted-foreground hover:text-foreground")}
-          onClick={() => setIsExpanded(!isExpanded)}
-        >
-          {isExpanded ? "Show less" : "Show full command"}
-        </button>
-      )}
-    </div>
-  );
-}
-
-function useApprovalShortcuts(requestId: string, isShortcutTarget: boolean, onDecide: ApprovalRowProps["onDecide"]) {
+function useApprovalShortcuts(requestId: string, isShortcutTarget: boolean, onDecide: Decide) {
   useEffect(() => {
     if (!isShortcutTarget) return;
     function decideByShortcut(event: KeyboardEvent) {
@@ -154,109 +61,154 @@ function useApprovalShortcuts(requestId: string, isShortcutTarget: boolean, onDe
   }, [isShortcutTarget, onDecide, requestId]);
 }
 
-function NeedsApproval({ label, className }: { label: string; className?: string }) {
+function AskHeading({ request }: { request: PermissionRequest }) {
+  const isSubagent = request.requester !== MAIN_AGENT;
   return (
-    <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-approval", className)}>
-      <span aria-hidden="true" className="size-1.5 animate-status-pulse rounded-full bg-approval-dot" />
-      {label}
-    </span>
-  );
-}
-
-function RequestSource({ request }: { request: PermissionRequest }) {
-  const Icon = ACTION_ICONS[request.action] ?? Wrench;
-  return (
-    <>
-      <Icon aria-hidden strokeWidth={1.5} className="size-3.5 shrink-0" />
-      <span className="shrink-0 font-medium text-foreground/80">{toolNameOf(request.action)}</span>
-      <span aria-hidden="true">·</span>
-      <span className="min-w-0 truncate">{capitalized(request.requester)}</span>
-      <span aria-hidden="true">·</span>
-      <span className="shrink-0">{relativeTime(request.since)}</span>
-    </>
-  );
-}
-
-function DecisionButtons({ request, isShortcutTarget, onDecide }: ApprovalRowProps) {
-  const decide = (decision: PermissionDecision) => () => onDecide(request.requestId, decision);
-  return (
-    <>
-      <MoreApprovalOptions
-        suggestions={request.suggestions}
-        hasShortcutHint={isShortcutTarget}
-        onAllowRule={(scope) => onDecide(request.requestId, "always", scope)}
-      />
-      <button type="button" className={cn(GHOST_BUTTON, "h-7 gap-2 px-2.5 text-xs")} onClick={decide("deny")}>
-        Decline
-        {isShortcutTarget && <Kbd className="h-4 text-3xs">esc</Kbd>}
-      </button>
-      <button type="button" className={cn(PRIMARY_BUTTON, "h-7 gap-2 px-2.5 text-xs")} onClick={decide("once")}>
-        Approve
-        {isShortcutTarget && <Kbd className="h-4 bg-white/20 text-3xs text-primary-foreground">⌘↵</Kbd>}
-      </button>
-    </>
-  );
-}
-
-function SingleApproval(props: ApprovalRowProps) {
-  const { request, isShortcutTarget, onDecide } = props;
-  const shortPaths = useShortPaths();
-  useApprovalShortcuts(request.requestId, isShortcutTarget, onDecide);
-
-  return (
-    <div role="group" aria-label="Permission request" className="pb-4">
-      <div className="rounded-xl border border-border bg-card">
-        <div className="flex min-w-0 items-center gap-1.5 px-3 pt-2.5 text-xs text-muted-foreground">
-          <RequestSource request={request} />
-          <NeedsApproval label="Needs approval" className="ms-auto" />
-        </div>
-        {request.reason && (
-          <p className="px-3 pt-1 text-sm text-foreground select-text [overflow-wrap:anywhere]">
-            {shortPaths(request.reason)}
-          </p>
-        )}
-        <CommandBlock command={shortPaths(request.target)} isShell={request.isShell} />
-        <div className="flex flex-wrap items-center justify-end gap-1.5 px-2.5 pt-2 pb-2.5">
-          <DecisionButtons {...props} />
-        </div>
-      </div>
+    <div className="flex min-w-0 items-center gap-2 px-1.5 text-sm text-soft">
+      <span aria-hidden="true" className={ASK_DOT} />
+      <span className="min-w-0 truncate">
+        <b className="font-semibold text-bright">Needs your OK</b> {actionPhraseOf(request.action)}
+        {isSubagent && <span> · {request.requester}</span>}
+      </span>
     </div>
   );
 }
 
-function CommandStrip({ command, isShell }: { command: string; isShell: boolean }) {
+function CommandBlock({ command, isShell }: { command: string; isShell: boolean }) {
+  const codeRef = useRef<HTMLPreElement>(null);
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isOverflowing, setIsOverflowing] = useState(false);
+
+  useLayoutEffect(() => {
+    const code = codeRef.current;
+    if (code && !isExpanded) setIsOverflowing(code.scrollHeight > code.clientHeight);
+  }, [command, isExpanded]);
+
   return (
-    <button
-      type="button"
-      aria-expanded={isExpanded}
-      title={isExpanded ? undefined : command}
-      onClick={() => setIsExpanded(!isExpanded)}
-      className={cn(
-        "mt-1 block w-full cursor-pointer rounded-md bg-muted px-2 py-1 text-left font-mono text-xs leading-5",
-        "text-foreground/90 [overflow-wrap:anywhere]",
-        isExpanded ? "whitespace-pre-wrap select-text" : "truncate",
+    <div className="mt-[11px] rounded-[13px] bg-well shadow-[inset_0_0_0_1px_var(--line-2)] dark:shadow-none">
+      <pre
+        ref={codeRef}
+        aria-label={isShell ? "Command" : "Target"}
+        className={cn(
+          "overflow-hidden px-3.5 py-[11px] font-mono text-[13px] leading-5 tracking-[0.01em] whitespace-pre-wrap",
+          "text-bright select-text [overflow-wrap:anywhere]",
+          !isExpanded && "max-h-[7.5rem]",
+        )}
+      >
+        {command}
+      </pre>
+      {(isOverflowing || isExpanded) && (
+        <button
+          type="button"
+          aria-expanded={isExpanded}
+          className={cn(INLINE_BUTTON, "px-3.5 pb-2.5 text-xs text-soft hover:text-bright")}
+          onClick={() => setIsExpanded(!isExpanded)}
+        >
+          {isExpanded ? "Show less" : "Show full command"}
+        </button>
       )}
-    >
-      {isShell && <span className="text-muted-foreground select-none">$ </span>}
-      {command}
-    </button>
+    </div>
   );
 }
 
-function GroupedApproval(props: ApprovalRowProps) {
+interface MoreAllowOptionsProps {
+  suggestions: RuleChoice[];
+  hasShortcutHint: boolean;
+  onAllowRule: (scope: RuleScope) => void;
+}
+
+function MoreAllowOptions({ suggestions, hasShortcutHint, onAllowRule }: MoreAllowOptionsProps) {
+  const popup = usePopup<HTMLSpanElement>();
+  return (
+    <span ref={popup.rootRef} className="relative inline-flex">
+      <button
+        type="button"
+        aria-label="More ways to allow"
+        aria-haspopup="menu"
+        aria-expanded={popup.isOpen}
+        className={cn(PRIMARY_BUTTON, "size-8 rounded-l-lg px-0")}
+        onClick={popup.toggle}
+      >
+        <ChevronDown aria-hidden strokeWidth={2.2} />
+      </button>
+      {popup.isOpen && (
+        <div role="menu" className={cn(MENU_POPUP, "absolute right-0 bottom-full mb-1.5 w-max max-w-95")}>
+          {suggestions.map((suggestion) => (
+            <button
+              key={suggestion.value}
+              type="button"
+              role="menuitem"
+              className={MENU_ITEM}
+              onClick={() => onAllowRule(suggestion.value)}
+            >
+              <span className="min-w-0 flex-1 whitespace-normal">{suggestion.label}</span>
+              {hasShortcutHint && suggestion.value === "session" && <Kbd>⌥⌘↵</Kbd>}
+            </button>
+          ))}
+        </div>
+      )}
+    </span>
+  );
+}
+
+function DecisionButtons({ request, isShortcutTarget, onDecide }: ApprovalProps) {
+  const decide = (decision: PermissionDecision) => () => onDecide(request.requestId, decision);
+  const hasMore = request.suggestions.length > 0;
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <button type="button" className={cn(OUTLINE_BUTTON, DECISION_BUTTON)} onClick={decide("deny")}>
+        Decline
+        {isShortcutTarget && <Kbd className="text-inherit opacity-70">Esc</Kbd>}
+      </button>
+      <span className="flex items-center gap-[3px]">
+        <button
+          type="button"
+          className={cn(PRIMARY_BUTTON, DECISION_BUTTON, hasMore && "rounded-r-lg")}
+          onClick={decide("once")}
+        >
+          Allow
+          {isShortcutTarget && <Kbd className="text-inherit opacity-70">⌘↵</Kbd>}
+        </button>
+        {hasMore && (
+          <MoreAllowOptions
+            suggestions={request.suggestions}
+            hasShortcutHint={isShortcutTarget}
+            onAllowRule={(scope) => onDecide(request.requestId, "always", scope)}
+          />
+        )}
+      </span>
+    </div>
+  );
+}
+
+function ApprovalCard(props: ApprovalProps) {
   const { request, isShortcutTarget, onDecide } = props;
   const shortPaths = useShortPaths();
   useApprovalShortcuts(request.requestId, isShortcutTarget, onDecide);
 
   return (
-    <li role="group" aria-label="Permission request" className="border-t border-border px-3 py-2.5">
-      <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-        <RequestSource request={request} />
+    <section aria-label="Permission request" className={ASK_PADDING}>
+      <AskHeading request={request} />
+      <CommandBlock command={shortPaths(request.target)} isShell={request.isShell} />
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 pb-3 pl-1.5">
+        <p className="min-w-0 flex-1 basis-60 text-soft select-text">{shortPaths(request.reason)}</p>
+        <DecisionButtons {...props} />
       </div>
-      {request.reason && <p className="truncate pt-1 text-sm text-foreground">{shortPaths(request.reason)}</p>}
-      <CommandStrip command={shortPaths(request.target)} isShell={request.isShell} />
-      <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2">
+    </section>
+  );
+}
+
+function GroupedApproval(props: ApprovalProps) {
+  const { request, isShortcutTarget, onDecide } = props;
+  const shortPaths = useShortPaths();
+  useApprovalShortcuts(request.requestId, isShortcutTarget, onDecide);
+
+  return (
+    <li aria-label="Permission request" className="border-t border-line-2 py-3 first:border-t-0">
+      <AskHeading request={request} />
+      <CommandBlock command={shortPaths(request.target)} isShell={request.isShell} />
+      <div className="flex flex-wrap items-center justify-end gap-2 pt-2.5 pl-1.5">
+        <p className="min-w-0 flex-1 basis-60 text-soft select-text">{shortPaths(request.reason)}</p>
         <DecisionButtons {...props} />
       </div>
     </li>
@@ -266,41 +218,42 @@ function GroupedApproval(props: ApprovalRowProps) {
 interface ApprovalGroupProps {
   requests: PermissionRequest[];
   shortcutRequestId: string | null;
-  onDecide: ApprovalRowProps["onDecide"];
+  onDecide: Decide;
 }
 
 export function ApprovalGroup({ requests, shortcutRequestId, onDecide }: ApprovalGroupProps) {
   if (requests.length === 1) {
     const [request] = requests;
     const isShortcutTarget = request.requestId === shortcutRequestId;
-    return <SingleApproval request={request} isShortcutTarget={isShortcutTarget} onDecide={onDecide} />;
+    return <ApprovalCard request={request} isShortcutTarget={isShortcutTarget} onDecide={onDecide} />;
   }
   const decideAll = (decision: PermissionDecision) => () =>
     requests.forEach((request) => onDecide(request.requestId, decision));
 
   return (
-    <div className="pb-4">
-      <div className="rounded-xl border border-border bg-card">
-        <div className="flex min-w-0 items-center gap-1.5 px-3 py-2 text-xs">
-          <NeedsApproval label={`${requests.length} approvals waiting`} />
-          <button type="button" className={cn(GHOST_BUTTON, "ms-auto h-7 px-2.5 text-xs")} onClick={decideAll("deny")}>
-            Decline all
-          </button>
-          <button type="button" className={cn(PRIMARY_BUTTON, "h-7 px-2.5 text-xs")} onClick={decideAll("once")}>
-            Approve all
-          </button>
-        </div>
-        <ul>
-          {requests.map((request) => (
-            <GroupedApproval
-              key={request.requestId}
-              request={request}
-              isShortcutTarget={request.requestId === shortcutRequestId}
-              onDecide={onDecide}
-            />
-          ))}
-        </ul>
+    <section aria-label="Permission requests" className={ASK_PADDING}>
+      <div className="flex min-w-0 items-center gap-2 px-1.5 text-sm text-soft">
+        <span aria-hidden="true" className={ASK_DOT} />
+        <span className="min-w-0 flex-1 truncate">
+          <b className="font-semibold text-bright">{requests.length} requests</b> need your OK
+        </span>
+        <button type="button" className={cn(OUTLINE_BUTTON, "h-7 px-3 text-[13px]")} onClick={decideAll("deny")}>
+          Decline all
+        </button>
+        <button type="button" className={cn(PRIMARY_BUTTON, "h-7 px-3 text-[13px]")} onClick={decideAll("once")}>
+          Allow all
+        </button>
       </div>
-    </div>
+      <ul className="mt-1 max-h-[min(22rem,40vh)] overflow-y-auto pb-1">
+        {requests.map((request) => (
+          <GroupedApproval
+            key={request.requestId}
+            request={request}
+            isShortcutTarget={request.requestId === shortcutRequestId}
+            onDecide={onDecide}
+          />
+        ))}
+      </ul>
+    </section>
   );
 }

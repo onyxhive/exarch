@@ -7,13 +7,13 @@ import { CopyButton } from "./CopyButton";
 import { ImageThumbnail } from "./ImageThumbnail";
 import { Markdown } from "./Markdown";
 import { useMentionTargets } from "./MentionText";
-import { QuestionRow } from "./QuestionDrawer";
 import { cn } from "./ui";
 import { WorkGroup } from "./WorkLog";
 
 interface FeedItemViewProps {
   item: FeedItem;
   liveStepId: string | null;
+  workedSeconds: number | null;
   isTurnReply: boolean;
 }
 
@@ -30,9 +30,9 @@ const ACTIONS_REVEAL = cn(
 );
 
 const GHOST_MUTED_XS_BUTTON = cn(
-  "-ml-1 inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-(--control-radius) border",
-  "border-transparent px-[calc(--spacing(2)-1px)] text-xs font-medium text-muted-foreground outline-none",
-  "hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+  "-ml-1 inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-full px-2 text-xs",
+  "font-medium text-soft outline-none hover:bg-press hover:text-bright",
+  "focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
 );
 
 function shouldCollapseUserMessage(text: string): boolean {
@@ -43,7 +43,7 @@ function shouldCollapseUserMessage(text: string): boolean {
 
 function Timestamp({ time }: { time: string }) {
   if (!time) return null;
-  return <p className="text-xs text-muted-foreground tabular-nums">{time}</p>;
+  return <p className="text-xs text-dim tabular-nums">{time}</p>;
 }
 
 function UserMessageBody({ text }: { text: string }) {
@@ -60,7 +60,7 @@ function UserMessageBody({ text }: { text: string }) {
       <div className={cn("relative", isCollapsed && "max-h-44 overflow-hidden")} style={fade}>
         <Markdown
           source={text}
-          className="chat-markdown-line-breaks chat-markdown-flush text-foreground"
+          className="chat-markdown-line-breaks chat-markdown-flush feed-bubble text-bright"
           remarkPlugins={plugins}
         />
       </div>
@@ -88,21 +88,26 @@ interface UserMessageProps {
 
 function UserMessage({ text, time, images }: UserMessageProps) {
   return (
-    <div className="group flex flex-col items-end gap-1 pb-4">
+    <div className="group mt-1 flex flex-col items-end gap-1 pb-2 [&:not(:first-child)]:mt-6.5">
       {images.length > 0 && (
-        <div className="flex max-w-[80%] flex-wrap justify-end gap-2">
+        <div className="flex max-w-[86%] flex-wrap justify-end gap-1.5">
           {images.map((image, index) => (
-            <ImageThumbnail key={index} image={image} className="size-28" />
+            <ImageThumbnail key={index} image={image} className="size-28 rounded-xl" />
           ))}
         </div>
       )}
       {text && (
-        <div className="relative max-w-[80%] min-w-0 rounded-2xl bg-message px-3.5 py-2 text-message-foreground">
+        <div
+          className={cn(
+            "relative max-w-[86%] min-w-0 rounded-[19px_19px_7px_19px] bg-bubble px-[15px] pt-[9px] pb-[10px]",
+            "text-bright dark:shadow-lift-1",
+          )}
+        >
           <h2 className="sr-only">You</h2>
           <UserMessageBody text={text} />
         </div>
       )}
-      <div className={cn("flex w-full max-w-[80%] justify-end pe-1 group-hover:opacity-100", ACTIONS_REVEAL)}>
+      <div className={cn("flex w-full max-w-[86%] justify-end pe-1 group-hover:opacity-100", ACTIONS_REVEAL)}>
         <div className="flex shrink-0 items-center justify-end gap-x-2 gap-y-0.5">
           <Timestamp time={time} />
           <div className="flex items-center gap-0.5">
@@ -126,10 +131,10 @@ function AssistantMessageMeta({ item }: { item: AgentItem }) {
 function AssistantMessage({ item, isTurnReply }: { item: AgentItem; isTurnReply: boolean }) {
   const showsMeta = isTurnReply && item.isFinal;
   return (
-    <div className={cn("group/assistant", showsMeta ? "pb-4" : "pb-2")}>
-      <div className="relative min-w-0 px-1 py-0.5">
+    <div className={cn("group/assistant pt-3.5", showsMeta ? "pb-2" : "pb-1")}>
+      <div className="relative min-w-0">
         <h2 className="sr-only">Agent</h2>
-        <Markdown source={item.markdown} isStreaming={!item.isFinal} />
+        <Markdown source={item.markdown} isStreaming={!item.isFinal} className="feed-prose" />
         {showsMeta && <AssistantMessageMeta item={item} />}
       </div>
     </div>
@@ -138,12 +143,12 @@ function AssistantMessage({ item, isTurnReply }: { item: AgentItem; isTurnReply:
 
 function SystemDivider({ children, title }: { children: ReactNode; title: string }) {
   return (
-    <div role="note" className="flex items-center gap-3 pt-2 pb-4 text-xs text-muted-foreground">
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+    <div role="note" className="flex items-center gap-3 pt-4 pb-2 text-[13px] text-dim">
+      <span aria-hidden="true" className="h-px flex-1 bg-line-2" />
       <span className="flex max-w-[80%] min-w-0 items-center gap-1.5 truncate" title={title}>
         {children}
       </span>
-      <span aria-hidden="true" className="h-px flex-1 bg-border" />
+      <span aria-hidden="true" className="h-px flex-1 bg-line-2" />
     </div>
   );
 }
@@ -152,21 +157,22 @@ function InterruptedDivider() {
   return (
     <SystemDivider title="Run interrupted · Stopped by user">
       <CircleStop aria-hidden strokeWidth={1.5} className="size-3.5 shrink-0" />
-      <span className="text-foreground/70">Run interrupted</span>
+      <span className="text-soft">Run interrupted</span>
       <span aria-hidden="true">·</span>
       <span>Stopped by user</span>
     </SystemDivider>
   );
 }
 
-export const FeedItemView = memo(function FeedItemView({ item, liveStepId, isTurnReply }: FeedItemViewProps) {
+export const FeedItemView = memo(function FeedItemView(props: FeedItemViewProps) {
+  const { item, liveStepId, workedSeconds, isTurnReply } = props;
   switch (item.kind) {
     case "user":
       return <UserMessage text={item.text} time={item.time} images={item.images ?? []} />;
     case "agent":
       return <AssistantMessage item={item} isTurnReply={isTurnReply} />;
     case "steps":
-      return <WorkGroup steps={item.steps} time={item.time} liveStepId={liveStepId} />;
+      return <WorkGroup steps={item.steps} workedSeconds={workedSeconds} liveStepId={liveStepId} />;
     case "note":
       return (
         <SystemDivider title={item.text}>
@@ -176,7 +182,6 @@ export const FeedItemView = memo(function FeedItemView({ item, liveStepId, isTur
     case "interrupted":
       return <InterruptedDivider />;
     case "question":
-      return <QuestionRow request={item} />;
     case "permission":
     case "subagent":
     case "turnEnd":

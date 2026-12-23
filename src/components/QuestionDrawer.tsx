@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Check, MessageCircleQuestion } from "lucide-react";
+import { Check } from "lucide-react";
 import type { FeedItem, Question } from "../types";
 import { Markdown } from "./Markdown";
-import { cn, Kbd } from "./ui";
+import { cn, FOCUS_RING } from "./ui";
 
 export type QuestionRequest = Extract<FeedItem, { kind: "question" }>;
 
@@ -75,19 +75,18 @@ function isTypingText(target: EventTarget | null): boolean {
   return target instanceof HTMLTextAreaElement && target.value.length > 0;
 }
 
-function OptionMark({ isChecked, isMulti }: { isChecked: boolean; isMulti: boolean }) {
+function OptionMark({ position, isChecked, isMulti }: { position: number; isChecked: boolean; isMulti: boolean }) {
+  const hasNumber = position < SHORTCUT_OPTION_LIMIT;
   return (
     <span
       aria-hidden="true"
       className={cn(
-        "relative inline-flex size-4 shrink-0 items-center justify-center border border-input bg-background",
-        "dark:bg-input/32",
-        isMulti ? "rounded-[0.3rem]" : "rounded-full",
-        isChecked && "border-primary bg-primary text-primary-foreground dark:bg-primary",
+        "grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold tabular-nums",
+        "transition-colors duration-150",
+        isChecked ? "bg-bright text-ink" : "bg-control text-bright",
       )}
     >
-      {isChecked && isMulti && <Check className="size-3" strokeWidth={3} />}
-      {isChecked && !isMulti && <span className="size-1.5 rounded-full bg-primary-foreground" />}
+      {isChecked && (isMulti || !hasNumber) ? <Check className="size-3.5" strokeWidth={2.6} /> : hasNumber && position + 1}
     </span>
   );
 }
@@ -111,72 +110,53 @@ export function QuestionDrawer({ answers }: { answers: QuestionAnswers }) {
   if (!question) return null;
 
   return (
-    <section aria-label="Question" className="px-1 pt-1 text-xs">
-      <div className="flex min-h-7 items-center gap-1 px-1">
-        <span className="flex w-6 shrink-0 justify-center text-input-request">
-          <MessageCircleQuestion className="size-3.5" />
-        </span>
-        <span className="min-w-0 flex-1 truncate text-muted-foreground">
-          {question.header || "The agent asked you"}
+    <section aria-label="Question" className="px-3 pt-3.5">
+      <div className="flex min-w-0 items-center gap-2 px-1.5 text-sm text-soft">
+        <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-call" />
+        <span className="min-w-0 flex-1 truncate">
+          Asked you a question
+          {question.header && <span> · {question.header}</span>}
         </span>
         {answers.count > 1 && (
-          <span className="px-1.5 font-medium tabular-nums text-muted-foreground">
-            {answers.index + 1}/{answers.count}
+          <span className="shrink-0 text-[13px] text-soft tabular-nums">
+            {answers.index + 1} of {answers.count}
           </span>
         )}
       </div>
-      <div className="max-h-[min(24rem,40vh)] overflow-y-auto ps-7 pe-3 pb-1">
-        <Markdown source={question.question} className="pt-1 text-foreground/85" />
-        <div className="-ms-1.5 mt-1.5">
+      <div className="max-h-[min(24rem,40vh)] overflow-y-auto">
+        <Markdown
+          source={question.question}
+          className="ask-question chat-markdown-flush px-1.5 pt-1.5"
+        />
+        <div className="grid gap-0.5 pt-[9px] pb-2.5" role={question.multiSelect ? "group" : "radiogroup"}>
           {question.options.map((option, position) => {
             const isChecked = answers.selected.includes(option.label);
             return (
               <button
                 key={option.label}
                 type="button"
-                aria-pressed={isChecked}
+                role={question.multiSelect ? "checkbox" : "radio"}
+                aria-checked={isChecked}
                 onClick={() => toggle(option.label)}
                 className={cn(
-                  "flex w-full cursor-pointer items-start gap-2.5 rounded-md py-1.5 ps-1.5 text-left outline-none",
-                  "transition-colors duration-150 focus-visible:ring-1 focus-visible:ring-primary/25",
-                  "focus-visible:ring-inset",
-                  isChecked ? "text-foreground" : "text-foreground/70 hover:bg-muted",
+                  "flex w-full cursor-pointer items-center gap-3 rounded-[13px] py-[7px] pr-3 pb-2 pl-2 text-left",
+                  "transition-colors duration-150 hover:bg-press",
+                  isChecked && "bg-press",
+                  FOCUS_RING,
                 )}
               >
-                <span className="flex h-5 items-center">
-                  <OptionMark isChecked={isChecked} isMulti={question.multiSelect} />
-                </span>
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-sm font-medium">{option.label}</span>
+                <OptionMark position={position} isChecked={isChecked} isMulti={question.multiSelect} />
+                <span className="grid min-w-0 flex-1">
+                  <span className="font-semibold text-bright">{option.label}</span>
                   {option.description && option.description !== option.label && (
-                    <span className="text-2xs text-secondary-label">{option.description}</span>
+                    <span className="text-[13px] leading-[18px] text-soft">{option.description}</span>
                   )}
                 </span>
-                {position < SHORTCUT_OPTION_LIMIT && (
-                  <span className="flex h-5 w-6 shrink-0 items-center justify-center">
-                    <Kbd>{position + 1}</Kbd>
-                  </span>
-                )}
               </button>
             );
           })}
         </div>
       </div>
     </section>
-  );
-}
-
-export function QuestionRow({ request }: { request: QuestionRequest }) {
-  const first = request.questions[0];
-  return (
-    <div className="flex min-h-6 items-center gap-1.5 px-0.5 pb-2 text-sm leading-relaxed">
-      <span className="flex size-6 shrink-0 items-center justify-center text-input-request">
-        <MessageCircleQuestion className="size-4" strokeWidth={2} />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-secondary-label">
-        {first?.header || first?.question || "The agent asked you"}
-      </span>
-      <span className="shrink-0 text-xs text-input-request">Answer below</span>
-    </div>
   );
 }
