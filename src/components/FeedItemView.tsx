@@ -98,7 +98,7 @@ function UserMessage({ text, time, images }: UserMessageProps) {
       )}
       {text && (
         <div className="relative max-w-[80%] min-w-0 rounded-2xl bg-message px-3.5 py-2 text-message-foreground">
-          <h3 className="sr-only">You</h3>
+          <h2 className="sr-only">You</h2>
           <UserMessageBody text={text} />
         </div>
       )}
@@ -128,7 +128,7 @@ function AssistantMessage({ item, isTurnReply }: { item: AgentItem; isTurnReply:
   return (
     <div className={cn("group/assistant", showsMeta ? "pb-4" : "pb-2")}>
       <div className="relative min-w-0 px-1 py-0.5">
-        <h3 className="sr-only">Agent</h3>
+        <h2 className="sr-only">Agent</h2>
         <Markdown source={item.markdown} isStreaming={!item.isFinal} />
         {showsMeta && <AssistantMessageMeta item={item} />}
       </div>
