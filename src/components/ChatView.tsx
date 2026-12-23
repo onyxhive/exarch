@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, type WheelEvent } from "react";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
-import { CODEX_COMMAND } from "../agentOptions";
 import { needsRespawn, RESPAWN_LOCKED, type OptionLock } from "../liveOptions";
 import { mentionTargetsOf } from "../mentions";
 import type { PermissionMode } from "../permissionModes";
@@ -54,7 +53,6 @@ type FeedBlock =
 const TURN_ACTIVITY_KINDS = new Set<FeedItem["kind"]>(["steps", "subagent", "permission"]);
 const LAUNCH_PASSTHROUGH_KINDS = new Set<FeedItem["kind"]>(["subagent", "permission"]);
 
-const CODEX_COMING = "Codex support coming next";
 const TIMELINE_END_GAP = 16;
 const BOTTOM_TOLERANCE = 2;
 
@@ -306,8 +304,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 canSubmitEmpty={question !== null && answers.canSubmit("")}
                 submitLabel={question ? "Submit answer" : undefined}
                 onStop={isRunning ? actions.onStop : undefined}
-                sendBlockedReason={task.command === CODEX_COMMAND ? CODEX_COMING : undefined}
-                voice={question || task.command === CODEX_COMMAND ? undefined : { kind: "chat", chatId: task.id }}
+                voice={question ? undefined : { kind: "chat", chatId: task.id }}
               />
             </div>
           </div>

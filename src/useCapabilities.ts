@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { Capabilities } from "./agentEvents";
-import { CODEX_COMMAND } from "./agentOptions";
 import { api } from "./api";
 import { CapabilityCache, loginProblemOf } from "./capabilityCache";
 import type { Suggestion } from "./types";
@@ -21,7 +20,7 @@ export function useCapabilities(command: string, projectId: string | undefined):
 
   useEffect(() => {
     setState(EMPTY_STATE);
-    if (!projectId || command === CODEX_COMMAND) return;
+    if (!projectId) return;
     let isCurrent = true;
     cache.discover({ command, projectId }).then(
       (capabilities) => isCurrent && setState({ capabilities, problem: loginProblemOf(command, capabilities) }),
@@ -40,7 +39,7 @@ export function useUltracodeAvailability(command: string, projectId: string | un
 
   useEffect(() => {
     setIsAvailable(false);
-    if (!projectId || command === CODEX_COMMAND) return;
+    if (!projectId) return;
     let isCurrent = true;
     cache.discover({ command, projectId, model }).then(
       (capabilities) => isCurrent && setIsAvailable(capabilities.ultracodeAvailable),

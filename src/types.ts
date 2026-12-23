@@ -3,7 +3,7 @@ import type { PermissionMode } from "./permissionModes";
 
 export type TaskStatus = "permission" | "question" | "review" | "running" | "failed" | "done";
 
-export type Provider = "Claude Code" | "Codex";
+export type Provider = "Claude Code";
 
 export interface Project {
   id: string;
