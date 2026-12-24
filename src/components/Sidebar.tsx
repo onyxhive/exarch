@@ -53,6 +53,11 @@ const SECTION_HEADER = cn(
   FOCUS_RING,
 );
 
+export const SIDEBAR_SURFACE = cn(
+  "rounded-sidebar bg-side text-text shadow-[var(--e-side),0_0_0_40px_var(--main)]",
+  "[--dim:#52525a] [--soft:#4c4c53] dark:[--dim:#aeb0b4] dark:[--soft:#b9bbbf] dark:[--text:#dddedd]",
+);
+
 function matchesQuery(task: Task, projectName: string, query: string): boolean {
   const needle = query.trim().toLowerCase();
   return task.title.toLowerCase().includes(needle) || projectName.toLowerCase().includes(needle);
@@ -526,8 +531,7 @@ export function Sidebar(props: SidebarProps) {
       inert={!isOpen}
       className={cn(
         "absolute top-(--float-gap) bottom-(--float-gap) left-(--float-gap) flex w-(--sidebar-width) flex-col",
-        "rounded-sidebar bg-side text-text shadow-[var(--e-side),0_0_0_40px_var(--main)]",
-        "[--dim:#52525a] [--soft:#4c4c53] dark:[--dim:#aeb0b4] dark:[--soft:#b9bbbf] dark:[--text:#dddedd]",
+        SIDEBAR_SURFACE,
         "motion-reduce:transition-none",
         isOpen
           ? "[transition:translate_var(--spring),visibility_0s]"
