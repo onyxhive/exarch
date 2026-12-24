@@ -43,7 +43,6 @@ export function SettingsBackButton({ onBack }: { onBack: () => void }) {
   return (
     <button
       type="button"
-      aria-label="Back to chats"
       title="Back (Esc)"
       onClick={onBack}
       className={cn(
@@ -54,6 +53,7 @@ export function SettingsBackButton({ onBack }: { onBack: () => void }) {
       )}
     >
       <ChevronLeft aria-hidden />
+      <span className="sr-only">Back to chats from </span>
       Settings
     </button>
   );

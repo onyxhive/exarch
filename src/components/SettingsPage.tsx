@@ -503,7 +503,13 @@ export function SettingsPage(props: SettingsPageProps) {
   };
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-      <section aria-label={settingsPaneTitle(pane)} className="mx-auto flex w-full max-w-190 flex-col gap-7 px-5 pt-6 pb-12">
+      <section
+        aria-labelledby="settings-pane-title"
+        className="mx-auto flex w-full max-w-190 flex-col gap-7 px-5 pt-6 pb-12"
+      >
+        <h2 id="settings-pane-title" className="sr-only">
+          {settingsPaneTitle(pane)}
+        </h2>
         {panes[pane]()}
       </section>
     </div>
