@@ -29,6 +29,11 @@ export interface ChatsInput {
 
 const OFFLINE_SEND = "The machine is reconnecting, so the message was not sent";
 const MAX_RESYNC_FAILURES = 2;
+const TOO_LARGE_ANSWER = "The machine's answer was too large to receive";
+
+function isTooLargeAnswer(error: unknown): boolean {
+  return String(error).includes(TOO_LARGE_ANSWER);
+}
 
 function withLiveAfter(history: LineEvent[], live: LineEvent[]): ChatFeed {
   const loaded = new LoadedHistory();
@@ -150,14 +155,11 @@ export function useChats(input: ChatsInput) {
     }
   }
 
-  async function fetchFeed(chatId: string): Promise<ChatFeed | null> {
+  async function fetchFeed(chatId: string): Promise<ChatFeed> {
     liveDuringLoad.current.set(chatId, []);
     try {
       const history = await api.loadChatHistory(chatId);
       return withLiveAfter(history, liveDuringLoad.current.get(chatId) ?? []);
-    } catch (error) {
-      report(error);
-      return null;
     } finally {
       liveDuringLoad.current.delete(chatId);
     }
@@ -170,22 +172,37 @@ export function useChats(input: ChatsInput) {
     }
     if (requestedHistories.current.has(chatId)) return;
     requestedHistories.current.add(chatId);
-    const feed = await fetchFeed(chatId);
-    if (!feed) {
+    try {
+      const feed = await fetchFeed(chatId);
+      setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
+    } catch (error) {
       requestedHistories.current.delete(chatId);
-      return;
+      report(error);
     }
-    setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
+  }
+
+  function countResyncFailure(chatId: string, error: unknown) {
+    if (!isTooLargeAnswer(error)) return;
+    resyncFailures.current.set(chatId, (resyncFailures.current.get(chatId) ?? 0) + 1);
   }
 
   async function resyncHistory(chatId: string) {
-    const feed = await fetchFeed(chatId);
-    if (!feed) {
-      resyncFailures.current.set(chatId, (resyncFailures.current.get(chatId) ?? 0) + 1);
-      return;
+    try {
+      const feed = await fetchFeed(chatId);
+      resyncFailures.current.delete(chatId);
+      setFeeds((current) => ({ ...current, [chatId]: feed }));
+    } catch (error) {
+      countResyncFailure(chatId, error);
+      report(error);
     }
-    resyncFailures.current.delete(chatId);
-    setFeeds((current) => ({ ...current, [chatId]: feed }));
+  }
+
+  async function resyncAll() {
+    await api.listChats().then(setChats, report);
+    for (const chatId of [...requestedHistories.current].filter(isWorthResyncing)) {
+      if (!isActiveMachineOnline()) return;
+      await resyncHistory(chatId);
+    }
   }
 
   function isWorthResyncing(chatId: string): boolean {
@@ -196,8 +213,7 @@ export function useChats(input: ChatsInput) {
 
   useEffect(() => {
     if (reconnections === 0) return;
-    api.listChats().then(setChats, report);
-    [...requestedHistories.current].filter(isWorthResyncing).forEach((chatId) => void resyncHistory(chatId));
+    void resyncAll();
   }, [reconnections]);
 
   async function changeOptions(chatId: string, update: Partial<ChatOptions>) {
