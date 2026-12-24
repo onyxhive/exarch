@@ -84,16 +84,22 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
   const settingsWorkspace = workspaces.find((workspace) => workspace.id === settingsWorkspaceId) ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
   const popupRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const { onSelect } = actions;
   const drag = useWorkspaceDrag({
     workspaceIds: workspaces.map((workspace) => workspace.id),
     onReorder: actions.onReorder,
   });
 
-  const close = useCallback(() => {
+  const closeWithoutFocus = useCallback(() => {
     setIsOpen(false);
     setEditing(NOT_EDITING);
   }, []);
+
+  const close = useCallback(() => {
+    closeWithoutFocus();
+    triggerRef.current?.focus({ preventScroll: true });
+  }, [closeWithoutFocus]);
 
   useDismiss(rootRef, isOpen, close);
 
@@ -121,7 +127,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
 
   function openSettings(workspaceId: string) {
     setSettingsWorkspaceId(workspaceId);
-    close();
+    closeWithoutFocus();
   }
 
   function moveFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
@@ -197,6 +203,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
   return (
     <div className="relative min-w-0" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup="dialog"
         aria-expanded={isOpen}
