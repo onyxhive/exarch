@@ -12,8 +12,8 @@ const PREVIEW_TONES: Record<ColorScheme, PreviewTone[]> = {
 };
 
 const PREVIEW_WINDOW: Record<PreviewTone, string> = {
-  light: "bg-[#fcfcfc] [--preview-line:#e4e4e7] [--preview-box:#ffffff]",
-  dark: "bg-[#1a1b1e] [--preview-line:#33363b] [--preview-box:#27292d]",
+  light: "bg-[#fcfcfc] [--preview-line:#e4e4e7] [--preview-box:#ffffff] [--preview-side:#f3f3f4]",
+  dark: "bg-[#1a1b1e] [--preview-line:#33363b] [--preview-box:#27292d] [--preview-side:#222326]",
 };
 
 interface ThemePickerProps {
@@ -24,7 +24,7 @@ interface ThemePickerProps {
 function PreviewHalf({ tone }: { tone: PreviewTone }) {
   return (
     <span className={cn("flex flex-1", PREVIEW_WINDOW[tone])}>
-      <span className="w-[30%] border-r border-(--preview-line)" />
+      <span className="w-[30%] border-r border-(--preview-line) bg-(--preview-side)" />
       <span className="m-2.5 h-6.5 flex-1 self-end rounded-menu-item bg-(--preview-box) shadow-[0_0_0_1px_var(--preview-line)]" />
     </span>
   );

@@ -8,6 +8,7 @@ import { NewChat, type ChatStart } from "./components/NewChat";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { UsageCenter } from "./components/UsageCenter";
 import { prAuthorFilterFrom, PullRequestsPage, type PullRequestSelection } from "./components/PullRequestsPage";
+import { SettingsBackButton, SettingsNav, settingsPaneTitle, type SettingsPane } from "./components/SettingsNav";
 import { SettingsPage } from "./components/SettingsPage";
 import { SidePanel } from "./components/SidePanel";
 import { Sidebar, type SidebarActions } from "./components/Sidebar";
@@ -82,6 +83,7 @@ function rememberedChoice(saved: string | undefined): AgentChoice {
 export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [view, setView] = useState<View>("chat");
+  const [settingsPane, setSettingsPane] = useState<SettingsPane>("appearance");
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [usageOpenRequest, setUsageOpenRequest] = useState(0);
@@ -342,11 +344,26 @@ export default function App() {
       setOpenedPullRequest(null);
       setView(view === "prs" ? "chat" : "prs");
     },
-    onToggleSettings: () => setView(view === "settings" ? "chat" : "settings"),
+    onToggleSettings: () => (view === "settings" ? setView("chat") : openSettings()),
     onPeek: (taskId) => void chatState.loadHistory(taskId),
     onDecide: (taskId, requestId, decision) => chatState.decide(taskId, requestId, decision),
     onAnswer: (taskId, requestId, answers) => chatState.answer(taskId, requestId, answers),
   };
+
+  function openSettings() {
+    setIsSidebarOpen(true);
+    setView("settings");
+  }
+
+  useEffect(() => {
+    if (view !== "settings") return;
+    function leaveOnEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setView("chat");
+    }
+    window.addEventListener("keydown", leaveOnEscape);
+    return () => window.removeEventListener("keydown", leaveOnEscape);
+  }, [view]);
 
   function openUsage() {
     setIsSidebarOpen(true);
@@ -363,7 +380,7 @@ export default function App() {
       setView("prs");
     },
     onUsage: openUsage,
-    onSettings: () => setView("settings"),
+    onSettings: openSettings,
     onToggleSidebar: () => setIsSidebarOpen((isOpen) => !isOpen),
   };
 
@@ -373,7 +390,7 @@ export default function App() {
 
   function renderHeading() {
     if (view === "prs") return <TopBarHeading title="Pull requests" meta={workspace?.name ?? ""} />;
-    if (view === "settings") return <TopBarHeading title="Settings" meta="" />;
+    if (view === "settings") return <TopBarHeading title={settingsPaneTitle(settingsPane)} meta="" />;
     if (!selectedTask) return null;
     const project = projects.find((candidate) => candidate.id === selectedTask.projectId);
     return (
@@ -403,6 +420,7 @@ export default function App() {
     if (view === "settings") {
       return (
         <SettingsPage
+          pane={settingsPane}
           settings={settings}
           projects={projects}
           defaultChoice={rememberedChoice(settings[CHOICE_SETTING])}
@@ -458,7 +476,7 @@ export default function App() {
         isOpen={isSidebarOpen}
         isNewChatActive={view === "chat" && !selectedTask}
         isPullRequestsActive={view === "prs"}
-        isSettingsActive={view === "settings"}
+        settingsNav={view === "settings" ? <SettingsNav current={settingsPane} onSelect={setSettingsPane} /> : null}
         actions={sidebarActions}
         usage={<UsageCenter commands={commandsByRecentUse(chats)} openRequest={usageOpenRequest} />}
         notifications={
@@ -475,19 +493,23 @@ export default function App() {
           />
         }
         header={
-          <WorkspaceSwitcher
-            workspaces={workspaces}
-            current={workspace}
-            tags={workspaceState.tags}
-            tasks={tasks}
-            actions={{
-              ...workspaceActions,
-              onSelect: (workspaceId) => {
-                workspaceActions.onSelect(workspaceId);
-                setSelectedTaskId(null);
-              },
-            }}
-          />
+          view === "settings" ? (
+            <SettingsBackButton onBack={() => setView("chat")} />
+          ) : (
+            <WorkspaceSwitcher
+              workspaces={workspaces}
+              current={workspace}
+              tags={workspaceState.tags}
+              tasks={tasks}
+              actions={{
+                ...workspaceActions,
+                onSelect: (workspaceId) => {
+                  workspaceActions.onSelect(workspaceId);
+                  setSelectedTaskId(null);
+                },
+              }}
+            />
+          )
         }
       />
       <main

@@ -32,7 +32,7 @@ interface SidebarProps {
   isOpen: boolean;
   isNewChatActive: boolean;
   isPullRequestsActive: boolean;
-  isSettingsActive: boolean;
+  settingsNav: ReactNode | null;
   header: ReactNode;
   usage: ReactNode;
   notifications: ReactNode;
@@ -546,104 +546,107 @@ export function Sidebar(props: SidebarProps) {
       >
         {header}
       </div>
-      <div className="flex shrink-0 items-center gap-1.5 px-2 pb-2">
-        <SearchField query={query} onChange={setQuery} />
-        <div className="capsule-quiet">
-          <button type="button" className={CAPSULE_BUTTON} aria-label="Add project" title="Add project" onClick={actions.onAddProject}>
-            <FolderPlus />
-          </button>
-          <button
-            type="button"
-            className={CAPSULE_BUTTON}
-            aria-label="New chat"
-            aria-pressed={props.isNewChatActive}
-            title="New chat (⌘N)"
-            onClick={() => actions.onNewChat()}
+      {props.settingsNav ?? (
+        <>
+          <div className="flex shrink-0 items-center gap-1.5 px-2 pb-2">
+            <SearchField query={query} onChange={setQuery} />
+            <div className="capsule-quiet">
+              <button type="button" className={CAPSULE_BUTTON} aria-label="Add project" title="Add project" onClick={actions.onAddProject}>
+                <FolderPlus />
+              </button>
+              <button
+                type="button"
+                className={CAPSULE_BUTTON}
+                aria-label="New chat"
+                aria-pressed={props.isNewChatActive}
+                title="New chat (⌘N)"
+                onClick={() => actions.onNewChat()}
+              >
+                <SquarePen />
+              </button>
+            </div>
+          </div>
+          <nav
+            aria-label="Chats that need you"
+            className={cn(
+              "min-h-[76px] flex-[1_1_0] overflow-y-auto px-1.5 pt-0.5 pb-[18px]",
+              "[mask:linear-gradient(#000_calc(100%-20px),transparent)]",
+            )}
           >
-            <SquarePen />
-          </button>
-        </div>
-      </div>
-      <nav
-        aria-label="Chats that need you"
-        className={cn(
-          "min-h-[76px] flex-[1_1_0] overflow-y-auto px-1.5 pt-0.5 pb-[18px]",
-          "[mask:linear-gradient(#000_calc(100%-20px),transparent)]",
-        )}
-      >
-        {renderList()}
-      </nav>
-      {!isSearching && workspace.projects.length > 0 && (running.length > 0 || done.length > 0) && (
-        <div className={cn("flex max-h-[48%] min-h-0 flex-col px-1.5", isDoneExpanded ? "shrink-0" : "shrink")}>
-          {running.length > 0 && (
-            <Section
-              title="Running"
-              tasks={running}
-              isExpanded={!sections.isCollapsed("running")}
-              isBig={false}
-              onToggle={() => sections.toggle("running")}
-              selectedTaskId={selectedTaskId}
-              row={row}
+            {renderList()}
+          </nav>
+          {!isSearching && workspace.projects.length > 0 && (running.length > 0 || done.length > 0) && (
+            <div className={cn("flex max-h-[48%] min-h-0 flex-col px-1.5", isDoneExpanded ? "shrink-0" : "shrink")}>
+              {running.length > 0 && (
+                <Section
+                  title="Running"
+                  tasks={running}
+                  isExpanded={!sections.isCollapsed("running")}
+                  isBig={false}
+                  onToggle={() => sections.toggle("running")}
+                  selectedTaskId={selectedTaskId}
+                  row={row}
+                />
+              )}
+              {done.length > 0 && (
+                <Section
+                  title="Done"
+                  tasks={done}
+                  isExpanded={isDoneExpanded}
+                  isBig={isDoneExpanded}
+                  onToggle={() => sections.toggle("done")}
+                  selectedTaskId={selectedTaskId}
+                  row={row}
+                />
+              )}
+            </div>
+          )}
+          <div role="status" aria-live="polite" className="contents">
+            {markedDone.length > 0 && <UndoBar onUndo={undoMarkDone} />}
+          </div>
+          <div className="flex shrink-0 px-2 pt-1.5 pb-2">
+            <div className="capsule-quiet grid flex-1 grid-cols-4">
+              <button
+                type="button"
+                className={cn(CAPSULE_BUTTON, "w-full")}
+                aria-label="Settings"
+                title="Settings (⌘,)"
+                onClick={actions.onToggleSettings}
+              >
+                <Settings />
+              </button>
+              <button
+                type="button"
+                className={cn(CAPSULE_BUTTON, "w-full")}
+                aria-label="Pull requests"
+                title="Pull requests"
+                aria-pressed={props.isPullRequestsActive}
+                onClick={actions.onTogglePullRequests}
+              >
+                <GitPullRequest />
+              </button>
+              <div className="flex *:flex-1">{props.usage}</div>
+              <div className="flex *:flex-1">{props.notifications}</div>
+            </div>
+          </div>
+          {peek && peekTask && asideRef.current && (
+            <SidebarPeek
+              key={peek.taskId}
+              task={peekTask}
+              row={peek.row}
+              sidebar={asideRef.current}
+              byKey={peek.byKey}
+              actions={actions}
+              onOpen={() => {
+                closePeek(false);
+                actions.onSelect(peekTask.id);
+              }}
+              onPointerEnter={() => window.clearTimeout(peekTimer.current)}
+              onPointerLeave={() => !peek.byKey && schedulePeek(null, PEEK_LEAVE_MS)}
+              onClose={closePeek}
             />
           )}
-          {done.length > 0 && (
-            <Section
-              title="Done"
-              tasks={done}
-              isExpanded={isDoneExpanded}
-              isBig={isDoneExpanded}
-              onToggle={() => sections.toggle("done")}
-              selectedTaskId={selectedTaskId}
-              row={row}
-            />
-          )}
-        </div>
-      )}
-      <div role="status" aria-live="polite" className="contents">
-        {markedDone.length > 0 && <UndoBar onUndo={undoMarkDone} />}
-      </div>
-      <div className="flex shrink-0 px-2 pt-1.5 pb-2">
-        <div className="capsule-quiet grid flex-1 grid-cols-4">
-          <button
-            type="button"
-            className={cn(CAPSULE_BUTTON, "w-full")}
-            aria-label="Settings"
-            title="Settings (⌘,)"
-            aria-pressed={props.isSettingsActive}
-            onClick={actions.onToggleSettings}
-          >
-            <Settings />
-          </button>
-          <button
-            type="button"
-            className={cn(CAPSULE_BUTTON, "w-full")}
-            aria-label="Pull requests"
-            title="Pull requests"
-            aria-pressed={props.isPullRequestsActive}
-            onClick={actions.onTogglePullRequests}
-          >
-            <GitPullRequest />
-          </button>
-          <div className="flex *:flex-1">{props.usage}</div>
-          <div className="flex *:flex-1">{props.notifications}</div>
-        </div>
-      </div>
-      {peek && peekTask && asideRef.current && (
-        <SidebarPeek
-          key={peek.taskId}
-          task={peekTask}
-          row={peek.row}
-          sidebar={asideRef.current}
-          byKey={peek.byKey}
-          actions={actions}
-          onOpen={() => {
-            closePeek(false);
-            actions.onSelect(peekTask.id);
-          }}
-          onPointerEnter={() => window.clearTimeout(peekTimer.current)}
-          onPointerLeave={() => !peek.byKey && schedulePeek(null, PEEK_LEAVE_MS)}
-          onClose={closePeek}
-        />
+        </>
       )}
     </aside>
   );

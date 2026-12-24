@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { Bell, Bot, Clock, Contrast, GitBranch, Info, Keyboard, Smartphone, type LucideIcon } from "lucide-react";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
 import { CLAUDE_COMMANDS, DEFAULT_EFFORT } from "../agentOptions";
 import { MAIN_AGENT } from "../agentTypes";
@@ -45,11 +44,13 @@ import { EffortPicker, ModelPicker, type AgentChoice } from "./ComposerControls"
 import { ExarchMark } from "./ExarchMark";
 import { RemoteAccessSection } from "./RemoteAccessSection";
 import { SchedulesSection } from "./SchedulesSection";
+import { settingsPaneTitle, type SettingsPane } from "./SettingsNav";
 import { ThemePicker } from "./ThemePicker";
 import { type SelectOption, SettingsRow, SettingsSection, SettingsSelect, Switch } from "./settingsControls";
-import { cn, FOCUS_RING, Kbd, TEXT_INPUT } from "./ui";
+import { cn, Kbd, TEXT_INPUT } from "./ui";
 
 interface SettingsPageProps {
+  pane: SettingsPane;
   settings: Settings;
   projects: Project[];
   defaultChoice: AgentChoice;
@@ -61,25 +62,6 @@ interface SettingsGroupProps {
   settings: Settings;
   onRemember: (key: string, value: string) => void;
 }
-
-type SettingsPane = "appearance" | "notifications" | "providers" | "schedules" | "devices" | "git" | "shortcuts" | "about";
-
-interface PaneInfo {
-  id: SettingsPane;
-  title: string;
-  icon: LucideIcon;
-}
-
-const PANES: PaneInfo[] = [
-  { id: "appearance", title: "Appearance", icon: Contrast },
-  { id: "notifications", title: "Notifications", icon: Bell },
-  { id: "providers", title: "Providers", icon: Bot },
-  { id: "schedules", title: "Schedules", icon: Clock },
-  { id: "devices", title: "Connected devices", icon: Smartphone },
-  { id: "git", title: "Source control", icon: GitBranch },
-  { id: "shortcuts", title: "Shortcuts", icon: Keyboard },
-  { id: "about", title: "About", icon: Info },
-];
 
 const CHAT_WIDTH_OPTIONS: SelectOption<ChatWidth>[] = [
   { value: "comfortable", label: "Comfortable" },
@@ -116,13 +98,6 @@ const SYSTEM_NOTIFICATIONS_BLOCKED = "macOS blocked notifications from Exarch. A
 
 const BRANCH_PREFIX_RULE = "Use up to 32 letters, digits, dashes, underscores, dots or slashes";
 const BRANCH_PREFIX_HINT = "exarch/ makes exarch/add-search. Leave empty for no prefix";
-
-const NAV_ITEM = cn(
-  "flex h-8.5 w-full cursor-pointer items-center gap-2.5 rounded-row px-2.5 text-left text-[13.5px] font-medium",
-  "text-text transition-[background-color,color] duration-150 hover:bg-hover [&_svg]:size-4 [&_svg]:text-soft",
-  "aria-[current=page]:bg-sel aria-[current=page]:text-bright aria-[current=page]:shadow-lift-sel",
-  FOCUS_RING,
-);
 
 const SHORTCUT_KEY = "h-6 min-w-6 rounded-lg bg-control px-1.5 text-[12.5px] text-text";
 
@@ -503,31 +478,8 @@ function defaultOptionsOf(choice: AgentChoice, settings: Settings): ChatOptions 
   return { command, model, effort, permissionMode, fastMode: false, ultracode: false, agent: MAIN_AGENT };
 }
 
-function SettingsNav({ current, onSelect }: { current: SettingsPane; onSelect: (pane: SettingsPane) => void }) {
-  return (
-    <nav aria-label="Settings sections" className="w-56 shrink-0 overflow-y-auto px-2 pt-2 pb-4">
-      <ul className="flex flex-col gap-px">
-        {PANES.map(({ id, title, icon: Icon }) => (
-          <li key={id}>
-            <button
-              type="button"
-              aria-current={id === current ? "page" : undefined}
-              onClick={() => onSelect(id)}
-              className={NAV_ITEM}
-            >
-              <Icon aria-hidden />
-              {title}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
-
 export function SettingsPage(props: SettingsPageProps) {
-  const { settings, projects, defaultChoice, onDefaultChoiceChange, onRemember } = props;
-  const [pane, setPane] = useState<SettingsPane>("appearance");
+  const { pane, settings, projects, defaultChoice, onDefaultChoiceChange, onRemember } = props;
   const firstProjectId = projects[0]?.id;
   const group = { settings, onRemember };
   const panes: Record<SettingsPane, () => ReactNode> = {
@@ -549,18 +501,11 @@ export function SettingsPage(props: SettingsPageProps) {
     shortcuts: () => <ShortcutsPane />,
     about: () => <AboutPane />,
   };
-  const title = PANES.find((candidate) => candidate.id === pane)?.title;
   return (
-    <div className="flex min-h-0 flex-1">
-      <SettingsNav current={pane} onSelect={setPane} />
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-        <section aria-labelledby="settings-pane-title" className="mx-auto flex w-full max-w-190 flex-col gap-7 px-5 pt-2 pb-12">
-          <h2 id="settings-pane-title" className="sr-only">
-            {title}
-          </h2>
-          {panes[pane]()}
-        </section>
-      </div>
+    <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <section aria-label={settingsPaneTitle(pane)} className="mx-auto flex w-full max-w-190 flex-col gap-7 px-5 pt-6 pb-12">
+        {panes[pane]()}
+      </section>
     </div>
   );
 }
