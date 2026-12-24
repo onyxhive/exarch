@@ -169,6 +169,10 @@ export function closeTerminal(terminalId: string) {
   notify();
 }
 
+export function closeTerminalsOutside(keptChatIds: ReadonlySet<string>) {
+  for (const session of sessions.filter((candidate) => !keptChatIds.has(candidate.chatId))) closeTerminal(session.id);
+}
+
 export function selectTerminal(session: TerminalSession) {
   activeByChat.set(session.chatId, session.id);
   notify();
