@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown, Ellipsis, FolderPlus, Pencil, Plus } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { ChevronDown, Ellipsis, Monitor, Plus } from "lucide-react";
+import { imageSourceOf } from "../imageAttachments";
 import type { Tag, Task, Workspace } from "../types";
 import { isWaiting } from "../status";
 import { NameField } from "./NameField";
-import { TagChip } from "./TagChip";
-import { cn, FOCUS_RING, ICON_BUTTON, Kbd, MENU_ITEM, MENU_POPUP, MenuLabel, MenuSeparator } from "./ui";
+import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 import { useDismiss } from "./useDismiss";
 import { useWorkspaceDrag } from "./useWorkspaceDrag";
-import { WorkspaceMark } from "./WorkspaceMark";
-import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 import { WorkspaceSettingsDialog, type WorkspaceSettingsActions } from "./WorkspaceSettingsDialog";
 
 export interface WorkspaceActions extends WorkspaceSettingsActions {
@@ -16,7 +14,6 @@ export interface WorkspaceActions extends WorkspaceSettingsActions {
   onCreate: (name: string) => void;
   onReorder: (workspaceIds: string[]) => void;
   onAddProject: () => void;
-  onRemoveProject: (projectId: string) => void;
 }
 
 interface WorkspaceSwitcherProps {
@@ -31,16 +28,53 @@ type Editing = { kind: "none" } | { kind: "create" } | { kind: "rename"; workspa
 
 const NOT_EDITING: Editing = { kind: "none" };
 
+const NAV_ITEM = "data-workspace-nav";
+
 const DROP_INDICATOR = "pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-call";
 
-function describeWorkspace(workspace: Workspace, tasks: Task[]): string {
+const WORKSPACE_ROW = cn(
+  "flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-row ps-[7px] pe-2.5 text-left",
+  "font-medium text-text outline-none hover:bg-pop-on focus-visible:bg-pop-on",
+  "focus-visible:shadow-[inset_0_0_0_2px_var(--call)] aria-[current=true]:bg-pop-on aria-[current=true]:text-bright",
+  "[&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-soft",
+);
+
+const TREE_BRANCH = cn(
+  "relative before:pointer-events-none before:absolute before:-top-1 before:-left-3.5 before:h-5.5 before:w-3",
+  "before:rounded-bl-[9px] before:border-b-[1.5px] before:border-l-[1.5px] before:border-ghost",
+  "not-last:before:top-[9px] not-last:before:h-[9px] not-last:after:pointer-events-none not-last:after:absolute",
+  "not-last:after:-top-1 not-last:after:bottom-1 not-last:after:-left-3.5 not-last:after:border-l-[1.5px]",
+  "not-last:after:border-ghost",
+);
+
+function waitingIn(workspace: Workspace, tasks: Task[]): number {
   const projectIds = new Set(workspace.projects.map((project) => project.id));
-  const workspaceTasks = tasks.filter((task) => projectIds.has(task.projectId));
-  const running = workspaceTasks.filter((task) => task.status === "running").length;
-  const waiting = workspaceTasks.filter((task) => isWaiting(task.status)).length;
-  const projectCount = `${workspace.projects.length} project${workspace.projects.length === 1 ? "" : "s"}`;
-  const activity = waiting > 0 ? `${waiting} waiting` : running > 0 ? `${running} running` : "idle";
-  return `${projectCount}, ${activity}`;
+  return tasks.filter((task) => projectIds.has(task.projectId) && isWaiting(task.status)).length;
+}
+
+function WorkspaceTile({ workspace }: { workspace: Workspace }) {
+  if (workspace.logo) {
+    return (
+      <img
+        aria-hidden="true"
+        alt=""
+        draggable={false}
+        src={imageSourceOf(workspace.logo)}
+        className="size-5.5 shrink-0 rounded-[7px] object-cover"
+      />
+    );
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "grid size-5.5 shrink-0 place-items-center rounded-[7px] bg-control text-xs leading-none font-bold text-bright",
+        "uppercase group-hover/workspace:bg-control-on group-aria-[current=true]/row:bg-control-on",
+      )}
+    >
+      {workspace.name.charAt(0)}
+    </span>
+  );
 }
 
 export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }: WorkspaceSwitcherProps) {
@@ -49,6 +83,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
   const settingsWorkspace = workspaces.find((workspace) => workspace.id === settingsWorkspaceId) ?? null;
   const rootRef = useRef<HTMLDivElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const { onSelect } = actions;
   const drag = useWorkspaceDrag({
     workspaceIds: workspaces.map((workspace) => workspace.id),
@@ -61,6 +96,11 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
   }, []);
 
   useDismiss(rootRef, isOpen, close);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    popupRef.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   useEffect(() => {
     function selectByShortcut(event: KeyboardEvent) {
@@ -84,17 +124,22 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
     close();
   }
 
-  function addProject() {
-    actions.onAddProject();
-    close();
+  function moveFocus(event: ReactKeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(`[${NAV_ITEM}]`));
+    if (items.length === 0) return;
+    event.preventDefault();
+    const isDown = event.key === "ArrowDown";
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? (isDown ? 0 : items.length - 1) : (at + (isDown ? 1 : items.length - 1)) % items.length;
+    items[next].focus();
   }
 
-  function renderWorkspaceRow(workspace: Workspace, index: number) {
-    const isCurrent = workspace.id === current.id;
+  function renderWorkspaceRow(workspace: Workspace) {
     if (editing.kind === "rename" && editing.workspaceId === workspace.id) {
       return (
-        <div className={MENU_ITEM}>
-          <WorkspaceMark workspace={workspace} />
+        <div className={WORKSPACE_ROW}>
+          <WorkspaceTile workspace={workspace} />
           <NameField
             initialValue={workspace.name}
             label="Workspace name"
@@ -107,6 +152,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
         </div>
       );
     }
+    const waiting = waitingIn(workspace, tasks);
     return (
       <div
         {...drag.sourceProps(workspace.id)}
@@ -114,39 +160,36 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
       >
         <button
           type="button"
-          aria-current={isCurrent || undefined}
-          className={cn(MENU_ITEM, "py-1.5")}
+          {...{ [NAV_ITEM]: "" }}
+          aria-current={workspace.id === current.id}
+          className={cn(WORKSPACE_ROW, "group/row")}
           onClick={() => choose(workspace.id)}
           onDoubleClick={() => setEditing({ kind: "rename", workspaceId: workspace.id })}
         >
-          <WorkspaceMark workspace={workspace} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="flex min-w-0 items-center gap-1">
-              <span className="truncate font-medium">{workspace.name}</span>
-              {workspace.tags.map((tag) => (
-                <TagChip key={tag.id} tag={tag} />
-              ))}
-            </span>
-            <span className="truncate text-xs text-soft">{describeWorkspace(workspace, tasks)}</span>
-          </span>
-          <span className="flex shrink-0 group-hover/workspace:invisible group-focus-within/workspace:invisible">
-            {isCurrent ? <Check className="size-3.5" /> : <Kbd className="text-soft">⌘{index + 1}</Kbd>}
+          <WorkspaceTile workspace={workspace} />
+          <span className="truncate">{workspace.name}</span>
+          <span
+            className={cn(
+              "ms-auto shrink-0 text-[13px] font-normal text-soft",
+              "group-hover/workspace:invisible group-has-[[data-workspace-settings]:focus-visible]/workspace:invisible",
+            )}
+          >
+            {waiting > 0 && `${waiting} waiting`}
           </span>
         </button>
-        <button
-          type="button"
-          className={cn(
-            ICON_BUTTON,
-            "absolute top-1/2 right-1.5 size-6 -translate-y-1/2 opacity-0 group-hover/workspace:opacity-100",
-            "group-focus-within/workspace:opacity-100",
-            "hover:bg-press [&_svg]:size-3.5",
-          )}
-          aria-label={`${workspace.name} settings`}
-          title="Workspace settings"
-          onClick={() => openSettings(workspace.id)}
-        >
-          <Ellipsis />
-        </button>
+        <span className="absolute inset-y-0 end-1 flex items-center">
+          <button
+            type="button"
+            {...{ [NAV_ITEM]: "" }}
+            data-workspace-settings=""
+            className={cn(ICON_BUTTON, "size-7 opacity-0 group-hover/workspace:opacity-100 focus-visible:opacity-100")}
+            aria-label={`${workspace.name} settings`}
+            title="Workspace settings"
+            onClick={() => openSettings(workspace.id)}
+          >
+            <Ellipsis />
+          </button>
+        </span>
       </div>
     );
   }
@@ -170,46 +213,47 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
         <ChevronDown aria-hidden className="size-4 shrink-0 text-soft" />
       </button>
       {isOpen && (
-        <div role="dialog" aria-label="Workspaces" className={cn(
-            MENU_POPUP,
-            "fixed top-[calc(var(--topbar-height)-0.25rem)] left-(--workspace-titlebar-content-left) w-72 origin-top-left",
-            "transition-[opacity,scale] duration-150 ease-fluid starting:scale-[.96] starting:opacity-0",
-          )}>
-          <MenuLabel>Workspaces</MenuLabel>
-          {workspaces.map((workspace, index) => (
-            <div key={workspace.id} className="relative" {...drag.targetProps(index)}>
-              {drag.indicatorAt(index) === "before" && (
-                <span aria-hidden="true" className={cn(DROP_INDICATOR, "-top-px")} />
-              )}
-              {renderWorkspaceRow(workspace, index)}
-              {workspace.id === current.id && workspace.projects.length > 0 && (
-                <ul className="mb-1 ms-4 flex flex-col border-l border-line ps-2">
-                  {workspace.projects.map((project) => (
-                    <WorkspaceProjectRow key={project.id} project={project} onRemove={actions.onRemoveProject} />
-                  ))}
-                </ul>
-              )}
-              {drag.indicatorAt(index) === "after" && (
-                <span aria-hidden="true" className={cn(DROP_INDICATOR, "-bottom-px")} />
-              )}
+        <div
+          ref={popupRef}
+          role="dialog"
+          aria-label="Machines and workspaces"
+          onKeyDown={moveFocus}
+          className={cn(
+            "surface-pop fixed top-[calc(var(--topbar-height)-0.25rem)] left-(--workspace-titlebar-content-left) z-50",
+            "max-h-[calc(100dvh-2.5rem)] w-[318px] origin-top-left overflow-auto overscroll-contain rounded-sidebar p-[7px]",
+            "text-[13.5px] text-text transition-[opacity,scale] duration-150 ease-fluid",
+            "starting:scale-[.96] starting:opacity-0",
+          )}
+        >
+          <section aria-label="This Mac">
+            <div className="flex min-h-11 items-center gap-2.5 py-1.5 ps-[9px] pe-1">
+              <Monitor aria-hidden className="size-[19px] shrink-0 text-soft" strokeWidth={1.7} />
+              <span className="grid min-w-0 flex-1">
+                <b className="font-semibold text-bright">This Mac</b>
+                <small className="flex items-center gap-1.5 text-[12.5px] leading-[17px] text-soft">
+                  <i aria-hidden className="size-1.5 shrink-0 rounded-full bg-good" />
+                  Online
+                </small>
+              </span>
             </div>
-          ))}
-          <MenuSeparator />
-          <button type="button" className={MENU_ITEM} onClick={addProject}>
-            <FolderPlus />
-            Add project…
-          </button>
-          <button
-            type="button"
-            className={MENU_ITEM}
-            onClick={() => setEditing({ kind: "rename", workspaceId: current.id })}
-          >
-            <Pencil />
-            Rename {current.name}
-          </button>
+            <ul className="relative ps-8">
+              {workspaces.map((workspace, index) => (
+                <li key={workspace.id} className={TREE_BRANCH} {...drag.targetProps(index)}>
+                  {drag.indicatorAt(index) === "before" && (
+                    <span aria-hidden="true" className={cn(DROP_INDICATOR, "-top-px")} />
+                  )}
+                  {renderWorkspaceRow(workspace)}
+                  {drag.indicatorAt(index) === "after" && (
+                    <span aria-hidden="true" className={cn(DROP_INDICATOR, "-bottom-px")} />
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <hr className="mx-2 my-1.5 h-px border-0 bg-line-2" />
           {editing.kind === "create" ? (
-            <div className={MENU_ITEM}>
-              <Plus />
+            <div className={WORKSPACE_ROW}>
+              <Plus strokeWidth={1.8} />
               <NameField
                 initialValue=""
                 label="New workspace name"
@@ -221,8 +265,13 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
               />
             </div>
           ) : (
-            <button type="button" className={MENU_ITEM} onClick={() => setEditing({ kind: "create" })}>
-              <Plus />
+            <button
+              type="button"
+              {...{ [NAV_ITEM]: "" }}
+              className={WORKSPACE_ROW}
+              onClick={() => setEditing({ kind: "create" })}
+            >
+              <Plus strokeWidth={1.8} />
               New workspace
             </button>
           )}

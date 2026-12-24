@@ -8,6 +8,7 @@ import { TagChip } from "./TagChip";
 import { TonePicker } from "./TonePicker";
 import { cn, GHOST_BUTTON, OUTLINE_BUTTON, PRIMARY_BUTTON, TEXT_INPUT } from "./ui";
 import { WorkspaceMark } from "./WorkspaceMark";
+import { WorkspaceProjectRow } from "./WorkspaceProjectRow";
 
 const SECTION_LABEL = "text-[13.5px] font-medium text-text";
 const FIELD_LABEL = cn("flex flex-col gap-1.5", SECTION_LABEL);
@@ -22,6 +23,7 @@ export interface WorkspaceSettingsActions {
   onAttachTag: (workspaceId: string, tagId: string) => void;
   onDetachTag: (workspaceId: string, tagId: string) => void;
   onSetTagColor: (tagId: string, color: ColorTone) => void;
+  onRemoveProject: (projectId: string) => void;
 }
 
 interface WorkspaceSettingsDialogProps {
@@ -191,6 +193,18 @@ export function WorkspaceSettingsDialog({ workspace, tags, actions, onClose }: W
       <div className="flex flex-col gap-4.5 px-5 pb-5">
         <WorkspaceNameField workspace={workspace} onRename={(name) => actions.onRename(workspace.id, name)} />
         <WorkspaceLogoField workspace={workspace} onChange={(logo) => actions.onSetLogo(workspace.id, logo)} />
+        {workspace.projects.length > 0 && (
+          <section aria-labelledby="workspace-projects-label" className="flex flex-col gap-2">
+            <span id="workspace-projects-label" className={SECTION_LABEL}>
+              Projects
+            </span>
+            <ul className="flex max-h-48 flex-col gap-px overflow-y-auto rounded-row bg-well p-1">
+              {workspace.projects.map((project) => (
+                <WorkspaceProjectRow key={project.id} project={project} onRemove={actions.onRemoveProject} />
+              ))}
+            </ul>
+          </section>
+        )}
         <section aria-labelledby="workspace-tags-label" className="flex flex-col gap-2">
           <span id="workspace-tags-label" className={SECTION_LABEL}>
             Tags
