@@ -492,8 +492,9 @@ export default function App() {
       />
       <main
         data-tauri-drag-region
+        tabIndex={-1}
         className={cn(
-          "absolute inset-y-0 right-0 flex min-w-0 bg-main motion-reduce:transition-none",
+          "absolute inset-y-0 right-0 flex min-w-0 bg-main outline-none motion-reduce:transition-none",
           "[transition:left_var(--spring)]",
           isSidebarOpen ? "left-[calc(var(--sidebar-width)+var(--float-gap))]" : "left-0",
         )}

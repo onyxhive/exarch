@@ -78,6 +78,15 @@ function Highlighted({ text, query }: { text: string; query: string }) {
   );
 }
 
+function focusAfterPalette(previous: HTMLElement | null) {
+  if (previous?.isConnected && previous !== document.body) {
+    previous.focus();
+    return;
+  }
+  const fallback = document.querySelector<HTMLElement>("main textarea") ?? document.querySelector<HTMLElement>("main");
+  fallback?.focus();
+}
+
 export function CommandPalette(props: CommandPaletteProps) {
   const { tasks, projects, actions, onClose } = props;
   const [query, setQuery] = useState("");
@@ -90,7 +99,7 @@ export function CommandPalette(props: CommandPaletteProps) {
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     inputRef.current?.focus();
-    return () => previous?.focus?.();
+    return () => focusAfterPalette(previous);
   }, []);
 
   const paletteActions: PaletteAction[] = [
