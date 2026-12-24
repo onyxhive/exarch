@@ -118,29 +118,29 @@ fn tag<'a>(text: &'a str, name: &str) -> Option<&'a str> {
     Some(text[start..end].trim())
 }
 
-fn notification_event(notification: &str) -> Option<AgentEvent> {
+fn notification_event(notification: &str, parser: &StreamParser) -> Option<AgentEvent> {
     Some(AgentEvent::SubagentFinished {
-        tool_use_id: tag(notification, "tool-use-id")?.to_string(),
+        tool_use_id: parser.notified_run(tag(notification, "tool-use-id"), tag(notification, "task-id"))?,
         is_error: tag(notification, "status")? != COMPLETED_STATUS,
         summary: clipped(tag(notification, "summary").unwrap_or_default(), SUMMARY_LENGTH),
     })
 }
 
-fn collect_notifications(value: &Value, events: &mut Vec<AgentEvent>) {
+fn collect_notifications(value: &Value, parser: &StreamParser, events: &mut Vec<AgentEvent>) {
     match value {
-        Value::String(text) if text.contains(NOTIFICATION_TAG) => {
-            events.extend(text.split(NOTIFICATION_TAG).skip(1).filter_map(notification_event))
-        }
-        Value::Array(items) => items.iter().for_each(|item| collect_notifications(item, events)),
-        Value::Object(fields) => fields.values().for_each(|field| collect_notifications(field, events)),
+        Value::String(text) if text.contains(NOTIFICATION_TAG) => events.extend(
+            text.split(NOTIFICATION_TAG).skip(1).filter_map(|notification| notification_event(notification, parser)),
+        ),
+        Value::Array(items) => items.iter().for_each(|item| collect_notifications(item, parser, events)),
+        Value::Object(fields) => fields.values().for_each(|field| collect_notifications(field, parser, events)),
         _ => {}
     }
 }
 
-fn notification_events(line: &str) -> Vec<AgentEvent> {
+fn notification_events(line: &str, parser: &StreamParser) -> Vec<AgentEvent> {
     let mut events = Vec::new();
     if let Ok(value) = serde_json::from_str::<Value>(line) {
-        collect_notifications(&value, &mut events);
+        collect_notifications(&value, parser, &mut events);
     }
     events
 }
@@ -224,7 +224,7 @@ pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
             roster.apply(&event);
         }
         if line.contains(NOTIFICATION_TAG) {
-            notification_events(line).iter().for_each(|event| roster.apply(event));
+            notification_events(line, &parser).iter().for_each(|event| roster.apply(event));
         }
     })?;
     for Sidechain { agent_id, meta, transcript } in sidechains(&sidechain_folder(transcript)) {
@@ -390,12 +390,29 @@ mod tests {
     }
 
     #[test]
+    fn finishes_a_run_cut_off_by_a_restart_and_its_resume_after_the_hand_back() {
+        let transcript = scratch_session();
+        std::fs::write(&transcript, include_str!("fixtures/restarted_subagent.jsonl")).unwrap();
+        let listed = subagents_of(&transcript).unwrap();
+        let summary: Vec<_> = listed.iter().map(|agent| (agent.tool_use_id.as_str(), agent.status)).collect();
+        assert_eq!(
+            summary,
+            [
+                ("toolu_0188jshWTC16bS8xMqdfCdKt", SubagentStatus::Failed),
+                ("toolu_01D2kA7wS54BQYAmx588eMCg", SubagentStatus::Completed),
+            ]
+        );
+    }
+
+    #[test]
     fn reads_tags_out_of_a_notification() {
-        let event = notification_event("<tool-use-id>t1</tool-use-id><status>killed</status>").unwrap();
+        let parser = StreamParser::new(Source::Transcript);
+        let event = notification_event("<tool-use-id>t1</tool-use-id><status>killed</status>", &parser).unwrap();
         assert_eq!(
             event,
             AgentEvent::SubagentFinished { tool_use_id: "t1".into(), is_error: true, summary: "".into() }
         );
-        assert!(notification_event("<status>completed</status>").is_none());
+        assert!(notification_event("<status>completed</status>", &parser).is_none());
+        assert!(notification_event("<task-id>unknown</task-id><status>stopped</status>", &parser).is_none());
     }
 }

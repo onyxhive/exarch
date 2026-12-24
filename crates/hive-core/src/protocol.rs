@@ -297,6 +297,7 @@ struct SystemLine {
     session_id: Option<String>,
     title: Option<String>,
     tool_use_id: Option<String>,
+    task_id: Option<String>,
     #[serde(default)]
     description: String,
     subagent_type: Option<String>,
@@ -529,6 +530,7 @@ pub struct StreamParser {
     subagent_launches: HashMap<String, String>,
     messages_to_subagents: HashMap<String, String>,
     subagent_resumes: HashMap<String, Vec<(String, i64)>>,
+    latest_runs: HashMap<String, String>,
     background_shells: HashSet<String>,
 }
 
@@ -690,12 +692,17 @@ impl StreamParser {
             subagent_launches: HashMap::new(),
             messages_to_subagents: HashMap::new(),
             subagent_resumes: HashMap::new(),
+            latest_runs: HashMap::new(),
             background_shells: HashSet::new(),
         }
     }
 
     pub(crate) fn resumes_of(&self, agent_id: &str) -> &[(String, i64)] {
         self.subagent_resumes.get(agent_id).map_or(&[], Vec::as_slice)
+    }
+
+    pub(crate) fn notified_run(&self, tool_use_id: Option<&str>, task_id: Option<&str>) -> Option<String> {
+        tool_use_id.or_else(|| self.latest_runs.get(task_id?).map(String::as_str)).map(String::from)
     }
 
     pub fn take_control_notices(&mut self) -> Vec<ControlNotice> {
@@ -791,12 +798,14 @@ impl StreamParser {
         }
         if let Some(agent_id) = launched_agent_id(text) {
             self.subagent_launches.entry(agent_id.to_string()).or_insert_with(|| tool_use_id.to_string());
+            self.latest_runs.entry(agent_id.to_string()).or_insert_with(|| tool_use_id.to_string());
         }
     }
 
     fn resumed_subagent(&mut self, tool_use_id: &str, content: &Value) -> Option<AgentEvent> {
         let summary = self.messages_to_subagents.remove(tool_use_id)?;
         let agent_id = resumed_agent_id(&result_text(content))?;
+        self.latest_runs.insert(agent_id.clone(), tool_use_id.to_string());
         if let Some(started_at) = self.happened_at {
             self.subagent_resumes.entry(agent_id.clone()).or_default().push((tool_use_id.to_string(), started_at));
         }
@@ -829,7 +838,7 @@ impl StreamParser {
     }
 
     fn task_notification(&mut self, system: SystemLine) -> Option<AgentEvent> {
-        let tool_use_id = system.tool_use_id?;
+        let tool_use_id = self.notified_run(system.tool_use_id.as_deref(), system.task_id.as_deref())?;
         if self.background_shells.remove(&tool_use_id) {
             return Some(AgentEvent::ShellFinished { tool_use_id });
         }
@@ -1985,6 +1994,25 @@ mod tests {
     fn resumed_finishes(events: &[AgentEvent]) -> usize {
         let is_resume_finish = |event: &&AgentEvent| matches!(event, AgentEvent::SubagentFinished { tool_use_id, .. } if tool_use_id == "toolu_resume");
         events.iter().filter(is_resume_finish).count()
+    }
+
+    #[test]
+    fn finishes_the_latest_run_from_a_notification_that_names_only_the_task() {
+        let stopped = r#"{"type":"system","subtype":"task_notification","task_id":"a894c7004f2de9307","status":"stopped","summary":"Agent stopped"}"#;
+        let capture_before = |uuid: &str| {
+            let marker = format!(r#"{{"type":"{uuid}""#);
+            let cut = RESUMED_SUBAGENT.find(&marker).unwrap();
+            format!("{}{stopped}\n", &RESUMED_SUBAGENT[..cut])
+        };
+        let finished_run = |capture: String| {
+            let (events, _) = parse_all(Source::Live, &capture);
+            events.into_iter().find_map(|event| match event {
+                AgentEvent::SubagentFinished { tool_use_id, is_error, .. } => Some((tool_use_id, is_error)),
+                _ => None,
+            })
+        };
+        assert_eq!(finished_run(capture_before(r#"user","uuid":"u3"#)), Some(("toolu_agent".into(), true)));
+        assert_eq!(finished_run(capture_before(r#"assistant","uuid":"u6"#)), Some(("toolu_resume".into(), true)));
     }
 
     #[test]
