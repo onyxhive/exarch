@@ -8,7 +8,7 @@ export const LINE_SURFACE: Record<DiffLineKind, string> = {
 };
 
 const GUTTER_SURFACE: Record<DiffLineKind, string> = {
-  context: "text-muted-foreground/60",
+  context: "text-soft/60",
   addition: "bg-diff-addition-surface/14 text-diff-addition",
   deletion: "bg-diff-deletion-surface/14 text-diff-deletion",
 };
@@ -20,7 +20,7 @@ export const SIGN: Record<DiffLineKind, string> = {
 };
 
 export const SIGN_TONE: Record<DiffLineKind, string> = {
-  context: "text-muted-foreground/50",
+  context: "text-soft/50",
   addition: "text-diff-addition",
   deletion: "text-diff-deletion",
 };
@@ -42,7 +42,7 @@ function LineRow({ line }: { line: DiffLine }) {
       >
         {SIGN[line.kind]}
       </span>
-      <span className="pe-4 whitespace-pre text-foreground/90">{line.text || " "}</span>
+      <span className="pe-4 whitespace-pre text-text/90">{line.text || " "}</span>
     </div>
   );
 }
@@ -50,7 +50,7 @@ function LineRow({ line }: { line: DiffLine }) {
 function HunkRows({ hunk }: { hunk: DiffHunk }) {
   return (
     <>
-      <div className="flex min-w-full bg-info/8 text-muted-foreground">
+      <div className="flex min-w-full bg-info/8 text-soft">
         <span className="w-22 shrink-0" />
         <span className="truncate px-2 whitespace-pre">{hunk.header}</span>
       </div>
@@ -62,7 +62,7 @@ function HunkRows({ hunk }: { hunk: DiffHunk }) {
 }
 
 export function UnifiedDiff({ diff }: { diff: ParsedFileDiff }) {
-  if (diff.isBinary) return <p className="p-4 text-xs text-muted-foreground">Binary file, no text diff to show</p>;
+  if (diff.isBinary) return <p className="p-4 text-xs text-soft">Binary file, no text diff to show</p>;
   return (
     <div className="overflow-x-auto bg-code font-mono text-xs leading-5">
       <div className="inline-flex min-w-full flex-col">

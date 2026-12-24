@@ -34,7 +34,7 @@ export function ImageThumbnail({ image, className, onRemove }: ImageThumbnailPro
           aria-label={`Remove ${label}`}
           className={cn(
             "absolute -top-1.5 -right-1.5 flex size-4.5 cursor-pointer items-center justify-center rounded-full",
-            "border border-border bg-card text-muted-foreground shadow-xs hover:text-foreground",
+            "border border-border bg-card text-soft shadow-xs hover:text-text",
           )}
           onClick={onRemove}
         >

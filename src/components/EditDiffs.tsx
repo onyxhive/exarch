@@ -14,7 +14,7 @@ function EditLineRow({ line }: { line: EditLine }) {
       <span aria-hidden className={cn("w-5 shrink-0 select-none text-center", SIGN_TONE[line.kind])}>
         {SIGN[line.kind]}
       </span>
-      <span className="pe-4 whitespace-pre text-foreground/90">{line.text || " "}</span>
+      <span className="pe-4 whitespace-pre text-text/90">{line.text || " "}</span>
     </div>
   );
 }
@@ -34,7 +34,7 @@ function EditHunks({ hunks, isClipped }: { hunks: readonly EditHunk[]; isClipped
         <div className="inline-flex min-w-full flex-col">
           {shown.hunks.map((hunk, at) => (
             <div key={at} className="flex min-w-full flex-col">
-              {at > 0 && <span className="px-2 text-muted-foreground/60 select-none">{HUNK_GAP}</span>}
+              {at > 0 && <span className="px-2 text-soft/60 select-none">{HUNK_GAP}</span>}
               {hunk.map((line, index) => (
                 <EditLineRow key={index} line={line} />
               ))}
@@ -43,7 +43,7 @@ function EditHunks({ hunks, isClipped }: { hunks: readonly EditHunk[]; isClipped
         </div>
       </div>
       {hiddenNotesOf(shown.hiddenCount, isClipped).map((note) => (
-        <p key={note} className="px-2 pb-1 font-sans text-muted-foreground">
+        <p key={note} className="px-2 pb-1 font-sans text-soft">
           {note}
         </p>
       ))}
@@ -63,14 +63,14 @@ function FileEditRow({ file }: { file: FileEdits }) {
         onClick={() => setIsOpen(!isOpen)}
         className={cn(
           "flex h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 text-left text-xs",
-          "text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none",
+          "text-soft transition-colors hover:text-text focus-visible:outline-none",
           "focus-visible:ring-2 focus-visible:ring-ring/70 focus-visible:ring-inset",
         )}
       >
         <SquarePen aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
         <span className="min-w-0 truncate">
-          <span className="text-foreground/90">{file.name}</span>
-          {file.folder && <span className="ms-2 text-muted-foreground/80">{file.folder}</span>}
+          <span className="text-text/90">{file.name}</span>
+          {file.folder && <span className="ms-2 text-soft/80">{file.folder}</span>}
         </span>
         <DiffStat added={file.added} removed={file.removed} className="shrink-0" />
         <Chevron aria-hidden className="size-3.5 shrink-0 opacity-70" />

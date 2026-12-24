@@ -27,7 +27,7 @@ export function Markdown({ source, isStreaming = false, className, remarkPlugins
     <div
       data-streaming={isStreaming ? "" : undefined}
       className={cn(
-        "chat-markdown w-full min-w-0 text-sm leading-relaxed text-foreground/90 [overflow-wrap:anywhere]",
+        "chat-markdown w-full min-w-0 text-sm leading-relaxed text-text/90 [overflow-wrap:anywhere]",
         className,
       )}
     >

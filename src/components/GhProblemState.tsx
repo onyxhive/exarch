@@ -18,14 +18,14 @@ export function GhProblemState({ problem, onRetry, className }: GhProblemStatePr
   const Icon = isMissing ? Download : KeyRound;
   return (
     <div role="status" className={cn("flex flex-col items-center gap-3 px-6 py-12 text-center", className)}>
-      <span className="flex size-10 items-center justify-center rounded-xl bg-foreground/[0.06] text-muted-foreground">
+      <span className="flex size-10 items-center justify-center rounded-xl bg-foreground/[0.06] text-soft">
         <Icon className="size-5" />
       </span>
       <div className="flex max-w-sm flex-col gap-1">
-        <h2 className="text-sm font-medium text-foreground">
+        <h2 className="text-sm font-medium text-text">
           {isMissing ? "Install GitHub CLI" : "Sign in to GitHub CLI"}
         </h2>
-        <p className="text-sm text-pretty text-muted-foreground">
+        <p className="text-sm text-pretty text-soft">
           {isMissing
             ? "Pull requests come from the gh command line tool. Install it, then come back."
             : "Run this in a terminal to connect gh to your GitHub account, then retry."}

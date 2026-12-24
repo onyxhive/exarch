@@ -30,12 +30,12 @@ export function Dialog({ title, description, onClose, children, className }: Dia
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={cn("dropdown-glass w-full max-w-lg rounded-2xl text-foreground", className)}
+        className={cn("dropdown-glass w-full max-w-lg rounded-2xl text-text", className)}
       >
         <header className="flex items-start gap-3 px-5 pt-4 pb-3">
           <div className="min-w-0 flex-1">
             <h2 className="text-base font-semibold">{title}</h2>
-            {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+            {description && <p className="mt-0.5 text-sm text-soft">{description}</p>}
           </div>
           <button type="button" className={cn(ICON_BUTTON, "-me-2")} aria-label="Close" onClick={onClose}>
             <X />

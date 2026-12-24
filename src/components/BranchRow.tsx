@@ -45,7 +45,7 @@ function BranchOption({ branch, onPick }: BranchOptionProps) {
     >
       <GitBranch />
       <span className="min-w-0 flex-1 truncate">{branch.name}</span>
-      <span className="shrink-0 text-2xs text-muted-foreground tabular-nums">
+      <span className="shrink-0 text-2xs text-soft tabular-nums">
         {elapsedSince(branch.lastCommitAt, Date.now())}
       </span>
       <Check className={cn("size-3.5", !branch.isCurrent && "invisible")} />
@@ -120,7 +120,7 @@ function BranchPicker({ target, onChanged, close }: Omit<BranchRowProps, "branch
     <div role="dialog" aria-label="Switch branch" className={cn(MENU_POPUP, DETAILS_ANCHORED_POPUP, "p-0")}>
       <div className="px-3 pt-2.5">
         <div className="relative border-b border-border/70 pb-1.5 transition-colors focus-within:border-ring">
-          <Search aria-hidden className="pointer-events-none absolute top-1.5 left-0 size-4 text-muted-foreground/55" />
+          <Search aria-hidden className="pointer-events-none absolute top-1.5 left-0 size-4 text-soft/55" />
           <input
             autoCapitalize="none"
             autoCorrect="off"
@@ -162,7 +162,7 @@ function BranchPicker({ target, onChanged, close }: Omit<BranchRowProps, "branch
           <BranchOption key={branch.name} branch={branch} onPick={checkout} />
         ))}
         {found.length === 0 && !canCreateTyped && (
-          <p className="px-2 py-3 text-center text-xs text-muted-foreground">
+          <p className="px-2 py-3 text-center text-xs text-soft">
             {branches.isLoading ? "Loading branches…" : "No branches match"}
           </p>
         )}

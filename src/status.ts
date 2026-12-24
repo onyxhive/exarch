@@ -92,5 +92,5 @@ export const STATUS_TONE: Record<TaskStatus, StatusTone> = {
   review: { textClass: "text-primary", dotClass: "bg-primary", isPulsing: false },
   running: { textClass: "text-working", dotClass: "bg-working-dot", isPulsing: true },
   failed: { textClass: "text-failed", dotClass: "bg-failed-dot", isPulsing: false },
-  done: { textClass: "text-muted-foreground", dotClass: "bg-muted-foreground/50", isPulsing: false },
+  done: { textClass: "text-soft", dotClass: "bg-muted-foreground/50", isPulsing: false },
 };

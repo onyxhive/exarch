@@ -16,7 +16,7 @@ function RecordingLine({ startedAt, preparation, releaseAction, hint }: Recordin
   return (
     <p className="flex items-center gap-2 text-xs text-secondary-label">
       <span aria-hidden="true" className="size-2 animate-status-pulse rounded-full bg-destructive" />
-      <span className="font-medium text-foreground tabular-nums">{elapsedLabel(now - startedAt)}</span>
+      <span className="font-medium text-text tabular-nums">{elapsedLabel(now - startedAt)}</span>
       <span>{preparation ?? hint ?? `Release Space to ${releaseAction}, Esc to cancel`}</span>
     </p>
   );

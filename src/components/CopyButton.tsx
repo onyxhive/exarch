@@ -12,8 +12,8 @@ const COPY_BUTTON = cn(
 );
 
 const COPY_BUTTON_VARIANTS = {
-  message: "h-6 px-[calc(--spacing(2)-1px)] text-xs text-foreground hover:bg-accent",
-  code: "size-6 text-muted-foreground hover:bg-accent hover:text-foreground",
+  message: "h-6 px-[calc(--spacing(2)-1px)] text-xs text-text hover:bg-accent",
+  code: "size-6 text-soft hover:bg-accent hover:text-text",
 };
 
 interface CopyButtonProps {
@@ -44,7 +44,7 @@ export function CopyButton({ text, label, variant }: CopyButtonProps) {
       onClick={() => void navigator.clipboard.writeText(text).then(showCopied)}
       className={cn(COPY_BUTTON, COPY_BUTTON_VARIANTS[variant])}
     >
-      <Icon className={cn("size-3", isCopied ? "text-primary" : "text-muted-foreground")} />
+      <Icon className={cn("size-3", isCopied ? "text-primary" : "text-soft")} />
     </button>
   );
 }
