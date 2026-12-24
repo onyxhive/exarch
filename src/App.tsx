@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
-import { CHAT_CHOICE_SETTING as CHOICE_SETTING, DEFAULT_EFFORT, DEFAULT_MODEL } from "./agentOptions";
+import { CHAT_CHOICE_SETTING } from "./agentOptions";
 import { ChatHeader, type ChatHeaderActions } from "./components/ChatHeader";
 import { ChatView, type ChatActions } from "./components/ChatView";
 import { CommandPalette, type PaletteActions } from "./components/CommandPalette";
-import type { AgentChoice } from "./components/ComposerControls";
 import { NewChat, type ChatStart } from "./components/NewChat";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { UsageCenter } from "./components/UsageCenter";
@@ -23,11 +22,12 @@ import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
 import { EMPTY_FEED } from "./feed";
 import { PR_AUTHOR_FILTER_SETTING, PREFERRED_EDITOR_SETTING } from "./gitApi";
 import { displayTitle, toTask } from "./tasks";
-import type { Chat, Provider, TaskStatus, Toast } from "./types";
+import type { Chat, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
 import { commandsByRecentUse } from "./planUsage";
-import { activeMachine, isOnThisMac } from "./machines";
+import { activeMachine, isOnThisMac, machineScopedKey } from "./machines";
 import { useChats } from "./useChats";
+import { useDefaultChoice } from "./useDefaultChoice";
 import { useDesktopChatView } from "./useDesktopChatView";
 import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
@@ -38,13 +38,6 @@ import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotific
 import { useSettings } from "./useSettings";
 import { useWorkbench } from "./useWorkbench";
 import { useWorkspaces } from "./useWorkspaces";
-
-const DEFAULT_CHOICE: AgentChoice = {
-  provider: "Claude Code" as Provider,
-  command: "claude-lyxa-team",
-  model: DEFAULT_MODEL,
-  effort: DEFAULT_EFFORT,
-};
 
 const IS_MAC = navigator.platform.startsWith("Mac");
 const MAC_WINDOW_CONTROLS_INSET = { "--workspace-controls-left": "80px" } as CSSProperties;
@@ -70,15 +63,6 @@ function lastProjectSettingOf(workspaceId: string): string {
 
 interface OpenedPullRequest extends PullRequestSelection {
   openedAt: number;
-}
-
-function rememberedChoice(saved: string | undefined): AgentChoice {
-  if (!saved) return DEFAULT_CHOICE;
-  try {
-    return { ...DEFAULT_CHOICE, ...(JSON.parse(saved) as Partial<AgentChoice>) };
-  } catch {
-    return DEFAULT_CHOICE;
-  }
 }
 
 function isTypingIn(target: EventTarget | null): boolean {
@@ -138,6 +122,8 @@ export default function App() {
   const hasLocalTools = isOnThisMac();
   const lastProjectSetting = workspace ? lastProjectSettingOf(workspace.id) : null;
   const lastProjectId = lastProjectSetting ? settings?.[lastProjectSetting] : undefined;
+  const choiceSetting = machineScopedKey(CHAT_CHOICE_SETTING);
+  const defaultChoice = useDefaultChoice(settings?.[choiceSetting], lastProjectId ?? workspace?.projects[0]?.id);
   useEffect(() => {
     if (settings) applyPreferences(settings);
   }, [settings]);
@@ -294,7 +280,7 @@ export default function App() {
 
   async function start(chatStart: ChatStart) {
     const { provider, command, model, effort, projectId } = chatStart;
-    remember(CHOICE_SETTING, JSON.stringify({ provider, command, model, effort }));
+    remember(choiceSetting, JSON.stringify({ provider, command, model, effort }));
     rememberProject(projectId);
     const chat = await startChat(chatStart);
     if (chat) setSelectedTaskId(chat.id);
@@ -448,8 +434,8 @@ export default function App() {
           pane={settingsPane}
           settings={settings}
           projects={projects}
-          defaultChoice={rememberedChoice(settings[CHOICE_SETTING])}
-          onDefaultChoiceChange={(choice) => remember(CHOICE_SETTING, JSON.stringify(choice))}
+          defaultChoice={defaultChoice}
+          onDefaultChoiceChange={(choice) => remember(choiceSetting, JSON.stringify(choice))}
           onRemember={remember}
         />
       );
@@ -457,9 +443,9 @@ export default function App() {
     if (!selectedTask) {
       return (
         <NewChat
-          key={workspace.id}
+          key={`${workspace.id}:${defaultChoice.command}`}
           workspace={workspace}
-          initialChoice={rememberedChoice(settings[CHOICE_SETTING])}
+          initialChoice={defaultChoice}
           initialPermissionMode={defaultPermissionModeOf(settings)}
           projectId={lastProjectId ?? null}
           onStart={start}

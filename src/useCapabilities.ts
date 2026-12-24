@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Capabilities } from "./agentEvents";
 import { api } from "./api";
-import { CapabilityCache, loginProblemOf } from "./capabilityCache";
+import { CapabilityCache, loginProblemOf, type CapabilityRequest } from "./capabilityCache";
 import type { Suggestion } from "./types";
 import { FOLDER_SUFFIX, type SuggestionSources } from "./components/composerTrigger";
 
@@ -14,6 +14,10 @@ const EMPTY_STATE: CapabilityState = { capabilities: null, problem: null };
 const cache = new CapabilityCache(({ command, projectId, model }) =>
   api.discoverCapabilities(command, projectId, model),
 );
+
+export function discoverCapabilities(request: CapabilityRequest): Promise<Capabilities> {
+  return cache.discover(request);
+}
 
 export function useCapabilities(command: string, projectId: string | undefined): CapabilityState {
   const [state, setState] = useState<CapabilityState>(EMPTY_STATE);
