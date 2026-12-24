@@ -4,7 +4,7 @@ import type { CollapsedSections } from "../collapsedSections";
 import { isBlocked, STATUS_WORD, statusSectionsOf, waitingTasksOf } from "../status";
 import type { Task, TaskStatus, Workspace } from "../types";
 import { useMessageMatches } from "../useMessageMatches";
-import { LiveMark, ProjectMark } from "./SidebarMarks";
+import { LiveMark } from "./SidebarMarks";
 import { SidebarPeek, type PeekActions } from "./SidebarPeek";
 import { isRowShortcut } from "./sidebarKeys";
 import { CAPSULE_BUTTON, cn, FOCUS_RING, ICON_BUTTON, Kbd, OUTLINE_BUTTON } from "./ui";
@@ -151,16 +151,13 @@ function ThreadRow(props: ThreadRowProps) {
         onKeyDown={(event) => props.onRowKey(event, task)}
         className={cn("block w-full cursor-pointer select-none rounded-row px-2.5 pt-2 pb-[9px] text-left", FOCUS_RING)}
       >
-        <span className={cn(META_LINE, isActive && "text-soft")}>
-          <ProjectMark name={projectName} />
-          <span className={cn("min-w-0 truncate", (isBlocked(task.status) || isActive) && "text-text")}>
-            {projectName}
-          </span>
-          <span className={cn("ms-auto flex shrink-0", "group-hover/row:invisible")}>
+        <span className="mb-px flex min-w-0 items-center gap-2">
+          <span className={cn("min-w-0 flex-1 truncate text-[13.5px] leading-5", tone.title)}>{task.title}</span>
+          <span className="sr-only">, {projectName}</span>
+          <span className="flex shrink-0 text-[12.5px] leading-[17px] text-dim group-hover/row:invisible">
             <RowStatus task={task} tone={tone.status} now={now} />
           </span>
         </span>
-        <span className={cn("mt-0.5 mb-px block truncate text-[13.5px] leading-5", tone.title)}>{task.title}</span>
         <span className={cn(META_LINE, isActive && "text-soft")}>
           <span className="min-w-0 truncate">{task.branch ?? "main"}</span>
           {task.pr && (
