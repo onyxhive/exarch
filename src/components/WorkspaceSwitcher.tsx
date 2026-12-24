@@ -4,7 +4,7 @@ import { imageSourceOf } from "../imageAttachments";
 import type { Tag, Task, Workspace } from "../types";
 import { activeMachine } from "../machines";
 import { isWaiting } from "../status";
-import { ActiveMachineHeader, OtherMachines } from "./MachinePicker";
+import { MachinesAndWorkspaces } from "./MachinePicker";
 import { NameField } from "./NameField";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 import { useDismiss } from "./useDismiss";
@@ -203,7 +203,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         onClick={() => (isOpen ? close() : setIsOpen(true))}
-        aria-label={remoteMachine ? `${remoteMachine.name} workspace: ${current.name}` : `Workspace: ${current.name}`}
+        aria-label={remoteMachine ? `Workspace: ${remoteMachine.name} / ${current.name}` : `Workspace: ${current.name}`}
         className={cn(
           "ms-0.5 flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-full ps-2 pe-1.5",
           "text-[15.5px] font-bold tracking-[-0.022em] text-bright transition-colors duration-150",
@@ -228,49 +228,50 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
             "starting:scale-[.96] starting:opacity-0",
           )}
         >
-          <section aria-label={remoteMachine?.name ?? "This Mac"}>
-            <ActiveMachineHeader />
-            <ul className="relative ps-8">
-              {workspaces.map((workspace, index) => (
-                <li key={workspace.id} className={TREE_BRANCH} {...drag.targetProps(index)}>
-                  {drag.indicatorAt(index) === "before" && (
-                    <span aria-hidden="true" className={cn(DROP_INDICATOR, "-top-px")} />
-                  )}
-                  {renderWorkspaceRow(workspace)}
-                  {drag.indicatorAt(index) === "after" && (
-                    <span aria-hidden="true" className={cn(DROP_INDICATOR, "-bottom-px")} />
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-          <hr className="mx-2 my-1.5 h-px border-0 bg-line-2" />
-          {editing.kind === "create" ? (
-            <div className={WORKSPACE_ROW}>
-              <Plus strokeWidth={1.8} />
-              <NameField
-                initialValue=""
-                label="New workspace name"
-                onCommit={(name) => {
-                  actions.onCreate(name);
-                  setEditing(NOT_EDITING);
-                }}
-                onCancel={() => setEditing(NOT_EDITING)}
-              />
-            </div>
-          ) : (
-            <button
-              type="button"
-              {...{ [NAV_ITEM]: "" }}
-              className={WORKSPACE_ROW}
-              onClick={() => setEditing({ kind: "create" })}
-            >
-              <Plus strokeWidth={1.8} />
-              New workspace
-            </button>
-          )}
-          <hr className="mx-2 my-1.5 h-px border-0 bg-line-2" />
-          <OtherMachines onSwitched={closeWithoutFocus} />
+          <MachinesAndWorkspaces
+            onSwitched={closeWithoutFocus}
+            workspaceTree={
+              <ul className="relative ps-8">
+                {workspaces.map((workspace, index) => (
+                  <li key={workspace.id} className={TREE_BRANCH} {...drag.targetProps(index)}>
+                    {drag.indicatorAt(index) === "before" && (
+                      <span aria-hidden="true" className={cn(DROP_INDICATOR, "-top-px")} />
+                    )}
+                    {renderWorkspaceRow(workspace)}
+                    {drag.indicatorAt(index) === "after" && (
+                      <span aria-hidden="true" className={cn(DROP_INDICATOR, "-bottom-px")} />
+                    )}
+                  </li>
+                ))}
+              </ul>
+            }
+            newWorkspace={
+              editing.kind === "create" ? (
+                <div className={WORKSPACE_ROW}>
+                  <Plus strokeWidth={1.8} />
+                  <NameField
+                    initialValue=""
+                    label="New workspace name"
+                    onCommit={(name) => {
+                      actions.onCreate(name);
+                      setEditing(NOT_EDITING);
+                    }}
+                    onCancel={() => setEditing(NOT_EDITING)}
+                  />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  {...{ [NAV_ITEM]: "" }}
+                  className={WORKSPACE_ROW}
+                  onClick={() => setEditing({ kind: "create" })}
+                >
+                  <Plus strokeWidth={1.8} />
+                  New workspace
+                </button>
+              )
+            }
+          />
         </div>
       )}
       {settingsWorkspace && (

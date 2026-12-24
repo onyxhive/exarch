@@ -52,6 +52,8 @@ export const GHOST_BUTTON = cn(PILL, "font-medium text-soft hover:bg-press hover
 
 export const DANGER_BUTTON = cn(PILL, "bg-control text-bad hover:bg-control-on");
 
+export const DANGER_GHOST_BUTTON = cn(PILL, "text-bad hover:bg-bad-bg");
+
 export const MENU_POPUP = "surface-pop z-50 p-[5px] text-[13px] text-text";
 
 export const MENU_ITEM = cn(
