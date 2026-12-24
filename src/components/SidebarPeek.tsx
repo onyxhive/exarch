@@ -23,6 +23,7 @@ interface SidebarPeekProps {
   onClose: (returnFocus: boolean) => void;
 }
 
+const PEEK_FOCUSABLE = "button:not(:disabled), a[href], input, textarea, [tabindex]:not([tabindex=\"-1\"])";
 const ARM_MS = 350;
 const SIDEBAR_OFFSET = 6;
 const EDGE_MARGIN = 8;
@@ -119,6 +120,13 @@ export function SidebarPeek(props: SidebarPeekProps) {
     props.onClose(byKey);
   }
 
+  function isTabOffEnd(event: KeyboardEvent<HTMLDivElement>): boolean {
+    if (event.key !== "Tab") return false;
+    const focusables = [...(peekRef.current?.querySelectorAll<HTMLElement>(PEEK_FOCUSABLE) ?? [])];
+    const edge = event.shiftKey ? focusables[0] : focusables.at(-1);
+    return edge === undefined || edge === document.activeElement;
+  }
+
   function handleKey(event: KeyboardEvent<HTMLDivElement>) {
     event.stopPropagation();
     if (event.key === "Escape") {
@@ -140,7 +148,7 @@ export function SidebarPeek(props: SidebarPeekProps) {
       }
       return;
     }
-    if (event.key === "ArrowLeft") {
+    if (event.key === "ArrowLeft" || isTabOffEnd(event)) {
       event.preventDefault();
       props.onClose(true);
       return;
