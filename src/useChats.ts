@@ -18,6 +18,7 @@ import {
   type ChatFeed,
 } from "./feed";
 import { LoadedHistory, type LineEvent } from "./loadedHistory";
+import { useReconnections } from "./machines";
 import { titleFrom } from "./tasks";
 import type { Chat, ImageAttachment, PermissionDecision, RuleScope, TaskStatus } from "./types";
 
@@ -130,21 +131,42 @@ export function useChats(input: ChatsInput) {
     }
   }
 
-  async function loadHistory(chatId: string) {
-    if (requestedHistories.current.has(chatId)) return;
-    requestedHistories.current.add(chatId);
+  async function fetchFeed(chatId: string): Promise<ChatFeed | null> {
     liveDuringLoad.current.set(chatId, []);
     try {
       const history = await api.loadChatHistory(chatId);
-      const feed = withLiveAfter(history, liveDuringLoad.current.get(chatId) ?? []);
-      setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
+      return withLiveAfter(history, liveDuringLoad.current.get(chatId) ?? []);
     } catch (error) {
-      requestedHistories.current.delete(chatId);
       report(error);
+      return null;
     } finally {
       liveDuringLoad.current.delete(chatId);
     }
   }
+
+  async function loadHistory(chatId: string) {
+    if (requestedHistories.current.has(chatId)) return;
+    requestedHistories.current.add(chatId);
+    const feed = await fetchFeed(chatId);
+    if (!feed) {
+      requestedHistories.current.delete(chatId);
+      return;
+    }
+    setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
+  }
+
+  async function refreshHistory(chatId: string) {
+    const feed = await fetchFeed(chatId);
+    if (feed) setFeeds((current) => ({ ...current, [chatId]: feed }));
+  }
+
+  const reconnections = useReconnections();
+
+  useEffect(() => {
+    if (reconnections === 0) return;
+    api.listChats().then(setChats, report);
+    requestedHistories.current.forEach((chatId) => void refreshHistory(chatId));
+  }, [reconnections]);
 
   async function changeOptions(chatId: string, update: Partial<ChatOptions>) {
     const chat = chatsRef.current.find((candidate) => candidate.id === chatId);

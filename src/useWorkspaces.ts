@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "./backend";
 import { api, type Settings } from "./api";
-import { isOnThisMac, machineScopedKey } from "./machines";
+import { isOnThisMac, machineScopedKey, useReconnections } from "./machines";
 import type { ColorTone } from "./colorTones";
 import type { Tag, Workspace, WorkspaceLogo } from "./types";
 import { WORKSPACES_UPDATED } from "./workspaceEvents";
@@ -40,6 +40,12 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
     const subscription = listen(WORKSPACES_UPDATED, () => void reload().catch((error) => onError(String(error))));
     return () => void subscription.then((unlisten) => unlisten());
   }, [reload]);
+
+  const reconnections = useReconnections();
+
+  useEffect(() => {
+    if (reconnections > 0) void reload().catch((error) => onError(String(error)));
+  }, [reconnections, reload]);
 
   const isSettingsLoaded = settings !== null;
 

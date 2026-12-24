@@ -145,6 +145,14 @@ export function watchMachines() {
   machineApi.saved().then(adopt, () => adopt([]));
 }
 
+function reconnectionsOf(state: Machines): number {
+  return state.activeId === THIS_MAC ? 0 : Math.max(state.sessions - 1, 0);
+}
+
+export function useReconnections(): number {
+  return useSyncExternalStore(subscribe, () => reconnectionsOf(machines));
+}
+
 export function useMachines(): Machines {
   return useSyncExternalStore(subscribe, () => machines);
 }
