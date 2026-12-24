@@ -145,7 +145,7 @@ export default function App() {
     if (isWindowFocused() || !areSystemNotificationsOn()) return;
     const workspaceName = workspaces.find((candidate) => candidate.id === chat.workspaceId)?.name;
     const title = displayTitle(chat.title);
-    notifySystem(chat.id, workspaceName ? `${workspaceName} · ${title}` : title, chat.state);
+    notifySystem(workspaceName ? `${workspaceName} · ${title}` : title, chat.state);
   }
 
   function announce(chat: Chat, previous: TaskStatus | undefined) {
@@ -304,10 +304,7 @@ export default function App() {
     openTask(chat.id);
   }
 
-  const openChatRef = useRef(openChat);
-  openChatRef.current = openChat;
-
-  useEffect(() => watchWindowFocus((chatId) => openChatRef.current(chatId)), []);
+  useEffect(() => watchWindowFocus(), []);
   useDesktopChatView(view === "chat" ? (selectedTask?.id ?? null) : null);
 
   function openNotification(toast: Toast) {

@@ -12,7 +12,6 @@ const SYSTEM_NOTIFICATION_BODIES: Partial<Record<TaskStatus, string>> = {
 };
 
 let isFocused = document.hasFocus();
-let notifiedChatId: string | null = null;
 
 export function isWindowFocused(): boolean {
   return isFocused;
@@ -23,19 +22,15 @@ export async function canSendSystemNotifications(): Promise<boolean> {
   return (await requestPermission()) === GRANTED;
 }
 
-export function notifySystem(chatId: string, title: string, state: TaskStatus) {
+export function notifySystem(title: string, state: TaskStatus) {
   const body = SYSTEM_NOTIFICATION_BODIES[state];
   if (!body) return;
-  notifiedChatId = chatId;
   sendNotification({ title, body });
 }
 
-export function watchWindowFocus(onReturnToNotifiedChat: (chatId: string) => void): () => void {
+export function watchWindowFocus(): () => void {
   const unlisten = getCurrentWindow().onFocusChanged(({ payload }) => {
     isFocused = payload;
-    if (!payload || !notifiedChatId) return;
-    onReturnToNotifiedChat(notifiedChatId);
-    notifiedChatId = null;
   });
   return () => void unlisten.then((stop) => stop());
 }
