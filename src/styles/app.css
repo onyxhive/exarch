@@ -81,6 +81,8 @@
   --select: rgb(24 24 27 / 13%);
   --thumb: rgb(24 24 27 / 7.5%);
   --fill: rgb(24 24 27 / 4.5%);
+  --scrollbar-thumb: rgb(24 24 27 / 22%);
+  --scrollbar-thumb-on: rgb(24 24 27 / 38%);
 
   --lift-sel: 0 0 0 1px rgb(24 24 27 / 7%), 0 1px 2px rgb(24 24 27 / 5%), 0 3px 8px -3px rgb(24 24 27 / 7%);
   --lift-1: 0 0 0 1px rgb(24 24 27 / 7.5%), 0 1px 2px rgb(24 24 27 / 5%), 0 8px 20px -8px rgb(24 24 27 / 10%);
@@ -223,6 +225,8 @@
     --select: rgb(247 247 245 / 24%);
     --thumb: rgb(255 255 255 / 12%);
     --fill: rgb(255 255 255 / 6%);
+    --scrollbar-thumb: rgb(255 255 255 / 22%);
+    --scrollbar-thumb-on: rgb(255 255 255 / 38%);
 
     --lift-sel: inset 0 1px 0 rgb(255 255 255 / 7%), 0 1px 2px rgb(0 0 0 / 22%), 0 4px 12px rgb(0 0 0 / 14%);
     --lift-1: inset 0 1px 0 rgb(255 255 255 / 7%), 0 1px 2px rgb(0 0 0 / 22%), 0 6px 18px rgb(0 0 0 / 20%);
@@ -568,6 +572,29 @@
   :root[data-vibrancy],
   :root[data-vibrancy] body {
     background: transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    min-height: 40px;
+    border: 3px solid transparent;
+    border-radius: 9999px;
+    background-color: var(--scrollbar-thumb);
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--scrollbar-thumb-on);
   }
 
   input,
