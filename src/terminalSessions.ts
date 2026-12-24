@@ -4,11 +4,13 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { useSyncExternalStore } from "react";
 import { openLink } from "./links";
+import { activeMachineId, onActiveMachineReconnected, onLeavingMachine } from "./machines";
 import { onSchemeChange, terminalTheme } from "./terminalTheme";
 import {
   TERMINAL_EXITED,
   TERMINAL_OUTPUT,
   terminalApi,
+  type OpenedTerminal,
   type TerminalExited,
   type TerminalOutput,
 } from "./workbenchApi";
@@ -20,9 +22,16 @@ const LINE_HEIGHT = 1.6;
 const TERMINAL_FONT = 'ui-monospace, "SF Mono", Menlo, monospace';
 const SCROLLBACK_LINES = 5000;
 const EXITED_NOTICE = "\r\n\x1b[2m[process exited]\x1b[0m\r\n";
+const LOST_NOTICE = "\r\n\x1b[2m[terminal lost while the machine was away]\x1b[0m\r\n";
+const MAX_EARLY_TERMINALS = 8;
+const MAX_EARLY_CHUNKS = 256;
+const INITIAL_SIZE = { cols: INITIAL_COLUMNS, rows: INITIAL_ROWS };
 
 export interface TerminalSession {
   id: string;
+  machineId: string;
+  reattachKey: string | null;
+  hasInputFailed: boolean;
   chatId: string;
   label: string;
   terminal: Terminal;
@@ -63,8 +72,60 @@ function receiveOutput({ terminalId, data }: TerminalOutput) {
     session.terminal.write(data);
     return;
   }
-  earlyOutput.set(terminalId, [...(earlyOutput.get(terminalId) ?? []), data]);
+  holdEarlyOutput(terminalId, data);
 }
+
+function holdEarlyOutput(terminalId: string, data: string) {
+  const oldestId = earlyOutput.keys().next().value;
+  if (!earlyOutput.has(terminalId) && earlyOutput.size >= MAX_EARLY_TERMINALS && oldestId !== undefined) {
+    earlyOutput.delete(oldestId);
+  }
+  earlyOutput.set(terminalId, [...(earlyOutput.get(terminalId) ?? []), data].slice(-MAX_EARLY_CHUNKS));
+}
+
+function markLost(session: TerminalSession) {
+  if (session.hasExited) return;
+  session.hasExited = true;
+  session.terminal.write(LOST_NOTICE);
+  notify();
+}
+
+function reportInputFailure(session: TerminalSession, error: unknown) {
+  if (session.hasInputFailed) return;
+  session.hasInputFailed = true;
+  session.terminal.write(`\r\n\x1b[2m[input not sent: ${String(error)}]\x1b[0m\r\n`);
+}
+
+function sendInput(session: TerminalSession, data: string) {
+  terminalApi.write(session.machineId, session.id, data).then(
+    () => (session.hasInputFailed = false),
+    (error: unknown) => reportInputFailure(session, error),
+  );
+}
+
+async function reattach(session: TerminalSession, reattachKey: string) {
+  try {
+    const { scrollback } = await terminalApi.attach(session.machineId, session.id, reattachKey);
+    session.terminal.reset();
+    session.terminal.write(scrollback);
+    session.hasInputFailed = false;
+    const size = { cols: session.terminal.cols, rows: session.terminal.rows };
+    void terminalApi.resize(session.machineId, session.id, size).catch(() => undefined);
+  } catch {
+    markLost(session);
+  }
+}
+
+function reattachActiveMachineTerminals() {
+  const machineId = activeMachineId();
+  for (const session of sessions) {
+    if (session.machineId !== machineId || session.hasExited || !session.reattachKey) continue;
+    void reattach(session, session.reattachKey);
+  }
+}
+
+onActiveMachineReconnected(reattachActiveMachineTerminals);
+onLeavingMachine(closeAllTerminals);
 
 function receiveExit({ terminalId }: TerminalExited) {
   const session = sessionWith(terminalId);
@@ -111,9 +172,9 @@ function register(session: TerminalSession) {
   activeByChat.set(session.chatId, session.id);
   earlyOutput.get(session.id)?.forEach((data) => session.terminal.write(data));
   earlyOutput.delete(session.id);
-  session.terminal.onData((data) => void terminalApi.write(session.id, data).catch(() => undefined));
-  session.terminal.onResize(({ cols, rows }) => {
-    if (!session.hasExited) void terminalApi.resize(session.id, cols, rows).catch(() => undefined);
+  session.terminal.onData((data) => sendInput(session, data));
+  session.terminal.onResize((size) => {
+    if (!session.hasExited) void terminalApi.resize(session.machineId, session.id, size).catch(() => undefined);
   });
   notify();
 }
@@ -122,10 +183,10 @@ function countOpening(chatId: string, change: number) {
   openingCounts.set(chatId, (openingCounts.get(chatId) ?? 0) + change);
 }
 
-async function spawnShell(chatId: string): Promise<string> {
+async function spawnShell(machineId: string, chatId: string): Promise<OpenedTerminal> {
   countOpening(chatId, 1);
   try {
-    return await terminalApi.open({ chat: chatId }, INITIAL_COLUMNS, INITIAL_ROWS);
+    return await terminalApi.open(machineId, { chat: chatId }, INITIAL_SIZE);
   } finally {
     countOpening(chatId, -1);
   }
@@ -134,18 +195,38 @@ async function spawnShell(chatId: string): Promise<string> {
 export async function openTerminal(chatId: string, initialInput?: string): Promise<void> {
   startListening();
   const { terminal, fit } = createTerminal();
-  let terminalId: string;
+  const machineId = activeMachineId();
+  let opened: OpenedTerminal;
   try {
-    terminalId = await spawnShell(chatId);
+    opened = await spawnShell(machineId, chatId);
   } catch (error) {
     terminal.dispose();
     throw error;
   }
+  if (machineId !== activeMachineId()) {
+    terminal.dispose();
+    void terminalApi.close(machineId, opened.terminalId).catch(() => undefined);
+    return;
+  }
   const host = document.createElement("div");
   host.className = "h-full w-full";
   const label = nextLabel(chatId);
-  register({ id: terminalId, chatId, label, terminal, fit, host, isAttached: false, hasExited: false });
-  if (initialInput) await terminalApi.write(terminalId, `${initialInput}\r`);
+  const { terminalId, reattachKey } = opened;
+  const session: TerminalSession = {
+    id: terminalId,
+    machineId,
+    reattachKey,
+    hasInputFailed: false,
+    chatId,
+    label,
+    terminal,
+    fit,
+    host,
+    isAttached: false,
+    hasExited: false,
+  };
+  register(session);
+  if (initialInput) await terminalApi.write(machineId, terminalId, `${initialInput}\r`);
 }
 
 export async function openFirstTerminal(chatId: string): Promise<void> {
@@ -157,7 +238,7 @@ export async function openFirstTerminal(chatId: string): Promise<void> {
 export function closeTerminal(terminalId: string) {
   const session = sessionWith(terminalId);
   if (!session) return;
-  if (!session.hasExited) void terminalApi.close(terminalId).catch(() => undefined);
+  if (!session.hasExited) void terminalApi.close(session.machineId, terminalId).catch(() => undefined);
   session.terminal.dispose();
   session.host.remove();
   sessions = sessions.filter((candidate) => candidate.id !== terminalId);

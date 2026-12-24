@@ -1,4 +1,4 @@
-import { call } from "./backend";
+import { call, callOn } from "./backend";
 import type { GitTarget } from "./gitApi";
 
 export const TERMINAL_OUTPUT = "terminal-output";
@@ -30,19 +30,36 @@ export interface FileContent {
   size: number;
 }
 
-type OpenedTerminal = string | { terminalId: string };
+export interface TerminalSize {
+  cols: number;
+  rows: number;
+}
 
-function terminalIdOf(opened: OpenedTerminal): string {
-  return typeof opened === "string" ? opened : opened.terminalId;
+export interface OpenedTerminal {
+  terminalId: string;
+  reattachKey: string | null;
+}
+
+export interface AttachedTerminal {
+  scrollback: string;
+}
+
+type OpenAnswer = string | { terminalId: string; reattachKey: string };
+
+function openedTerminalOf(answer: OpenAnswer): OpenedTerminal {
+  return typeof answer === "string" ? { terminalId: answer, reattachKey: null } : answer;
 }
 
 export const terminalApi = {
-  open: async (target: GitTarget, cols: number, rows: number) =>
-    terminalIdOf(await call<OpenedTerminal>("terminal_open", { target, cols, rows })),
-  write: (terminalId: string, data: string) => call<void>("terminal_write", { terminalId, data }),
-  resize: (terminalId: string, cols: number, rows: number) =>
-    call<void>("terminal_resize", { terminalId, cols, rows }),
-  close: (terminalId: string) => call<void>("terminal_close", { terminalId }),
+  open: async (machineId: string, target: GitTarget, size: TerminalSize) =>
+    openedTerminalOf(await callOn<OpenAnswer>(machineId, "terminal_open", { target, ...size })),
+  attach: (machineId: string, terminalId: string, reattachKey: string) =>
+    callOn<AttachedTerminal>(machineId, "terminal_attach", { terminalId, reattachKey }),
+  write: (machineId: string, terminalId: string, data: string) =>
+    callOn<void>(machineId, "terminal_write", { terminalId, data }),
+  resize: (machineId: string, terminalId: string, size: TerminalSize) =>
+    callOn<void>(machineId, "terminal_resize", { terminalId, ...size }),
+  close: (machineId: string, terminalId: string) => callOn<void>(machineId, "terminal_close", { terminalId }),
 };
 
 export const explorerApi = {
