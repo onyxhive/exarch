@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { ChevronDown, Ellipsis, Monitor, Plus } from "lucide-react";
+import { ChevronDown, Ellipsis, Plus } from "lucide-react";
 import { imageSourceOf } from "../imageAttachments";
 import type { Tag, Task, Workspace } from "../types";
+import { activeMachine } from "../machines";
 import { isWaiting } from "../status";
+import { ActiveMachineHeader, OtherMachines } from "./MachinePicker";
 import { NameField } from "./NameField";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 import { useDismiss } from "./useDismiss";
 import { useWorkspaceDrag } from "./useWorkspaceDrag";
+import { NAV_ITEM, WORKSPACE_ROW } from "./workspaceMenu";
 import { WorkspaceSettingsDialog, type WorkspaceSettingsActions } from "./WorkspaceSettingsDialog";
 
 export interface WorkspaceActions extends WorkspaceSettingsActions {
@@ -28,16 +31,7 @@ type Editing = { kind: "none" } | { kind: "create" } | { kind: "rename"; workspa
 
 const NOT_EDITING: Editing = { kind: "none" };
 
-const NAV_ITEM = "data-workspace-nav";
-
 const DROP_INDICATOR = "pointer-events-none absolute inset-x-2 h-0.5 rounded-full bg-call";
-
-const WORKSPACE_ROW = cn(
-  "flex h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-row ps-[7px] pe-2.5 text-left",
-  "font-medium text-text outline-none hover:bg-pop-on focus-visible:bg-pop-on",
-  "focus-visible:shadow-[inset_0_0_0_2px_var(--call)] aria-[current=true]:bg-pop-on aria-[current=true]:text-bright",
-  "[&>svg]:size-4.5 [&>svg]:shrink-0 [&>svg]:text-soft",
-);
 
 const TREE_BRANCH = cn(
   "relative before:pointer-events-none before:absolute before:-top-1 before:-left-3.5 before:h-5.5 before:w-3",
@@ -86,6 +80,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
   const popupRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { onSelect } = actions;
+  const remoteMachine = activeMachine();
   const drag = useWorkspaceDrag({
     workspaceIds: workspaces.map((workspace) => workspace.id),
     onReorder: actions.onReorder,
@@ -208,7 +203,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
         aria-haspopup="dialog"
         aria-expanded={isOpen}
         onClick={() => (isOpen ? close() : setIsOpen(true))}
-        aria-label={`Workspace: ${current.name}`}
+        aria-label={remoteMachine ? `${remoteMachine.name} workspace: ${current.name}` : `Workspace: ${current.name}`}
         className={cn(
           "ms-0.5 flex h-8 max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-full ps-2 pe-1.5",
           "text-[15.5px] font-bold tracking-[-0.022em] text-bright transition-colors duration-150",
@@ -216,6 +211,7 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
           FOCUS_RING,
         )}
       >
+        {remoteMachine && <span className="shrink-0 font-medium text-soft">{remoteMachine.name} /</span>}
         <span className="truncate">{current.name}</span>
         <ChevronDown aria-hidden className="size-4 shrink-0 text-soft" />
       </button>
@@ -232,17 +228,8 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
             "starting:scale-[.96] starting:opacity-0",
           )}
         >
-          <section aria-label="This Mac">
-            <div className="flex min-h-11 items-center gap-2.5 py-1.5 ps-[9px] pe-1">
-              <Monitor aria-hidden className="size-[19px] shrink-0 text-soft" strokeWidth={1.7} />
-              <span className="grid min-w-0 flex-1">
-                <b className="font-semibold text-bright">This Mac</b>
-                <small className="flex items-center gap-1.5 text-[12.5px] leading-[17px] text-soft">
-                  <i aria-hidden className="size-1.5 shrink-0 rounded-full bg-good" />
-                  Online
-                </small>
-              </span>
-            </div>
+          <section aria-label={remoteMachine?.name ?? "This Mac"}>
+            <ActiveMachineHeader />
             <ul className="relative ps-8">
               {workspaces.map((workspace, index) => (
                 <li key={workspace.id} className={TREE_BRANCH} {...drag.targetProps(index)}>
@@ -282,6 +269,8 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
               New workspace
             </button>
           )}
+          <hr className="mx-2 my-1.5 h-px border-0 bg-line-2" />
+          <OtherMachines onSwitched={closeWithoutFocus} />
         </div>
       )}
       {settingsWorkspace && (
