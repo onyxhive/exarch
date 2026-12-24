@@ -83,6 +83,7 @@ export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [view, setView] = useState<View>("chat");
   const [settingsPane, setSettingsPane] = useState<SettingsPane>("appearance");
+  const [viewBeforeSettings, setViewBeforeSettings] = useState<View>("chat");
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [usageOpenRequest, setUsageOpenRequest] = useState(0);
@@ -347,7 +348,7 @@ export default function App() {
       setOpenedPullRequest(null);
       setView(view === "prs" ? "chat" : "prs");
     },
-    onToggleSettings: () => (view === "settings" ? setView("chat") : openSettings()),
+    onToggleSettings: () => (view === "settings" ? leaveSettings() : openSettings()),
     onPeek: (taskId) => void chatState.loadHistory(taskId),
     onDecide: (taskId, requestId, decision) => chatState.decide(taskId, requestId, decision),
     onAnswer: (taskId, requestId, answers) => chatState.answer(taskId, requestId, answers),
@@ -355,18 +356,23 @@ export default function App() {
 
   function openSettings() {
     setIsSidebarOpen(true);
+    if (view !== "settings") setViewBeforeSettings(view);
     setView("settings");
+  }
+
+  function leaveSettings() {
+    setView(viewBeforeSettings);
   }
 
   useEffect(() => {
     if (view !== "settings") return;
     function leaveOnEscape(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.defaultPrevented) return;
-      setView("chat");
+      setView(viewBeforeSettings);
     }
     window.addEventListener("keydown", leaveOnEscape);
     return () => window.removeEventListener("keydown", leaveOnEscape);
-  }, [view]);
+  }, [view, viewBeforeSettings]);
 
   function openUsage() {
     setIsSidebarOpen(true);
@@ -497,7 +503,7 @@ export default function App() {
         }
         header={
           view === "settings" ? (
-            <SettingsBackButton onBack={() => setView("chat")} />
+            <SettingsBackButton onBack={leaveSettings} />
           ) : (
             <WorkspaceSwitcher
               workspaces={workspaces}
