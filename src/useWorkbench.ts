@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import { clampedDrawerHeight } from "./components/TerminalDrawer";
-import { closeTerminalsOutside } from "./terminalSessions";
 
 const DEFAULT_TERMINAL_HEIGHT = 232;
 
@@ -15,7 +14,6 @@ export interface Workbench {
   showTerminal: () => void;
   hideTerminal: () => void;
   resizeTerminal: (height: number) => void;
-  keepTerminalsFor: (chatIds: ReadonlySet<string>) => void;
   selectSidePanelView: (view: SidePanelView) => void;
   openSidePanel: (view: SidePanelView) => void;
   toggleSidePanelFull: () => void;
@@ -57,12 +55,6 @@ export function useWorkbench({ chatId, onOpenSidePanel }: WorkbenchOptions): Wor
     showTerminal: useCallback(() => setTerminalChatIds((chatIds) => withChat(chatIds, chatIdRef.current, true)), []),
     hideTerminal: useCallback(() => setTerminalChatIds((chatIds) => withChat(chatIds, chatIdRef.current, false)), []),
     resizeTerminal: setTerminalHeight,
-    keepTerminalsFor: useCallback((chatIds: ReadonlySet<string>) => {
-      closeTerminalsOutside(chatIds);
-      setTerminalChatIds((openIds) =>
-        [...openIds].every((id) => chatIds.has(id)) ? openIds : new Set([...openIds].filter((id) => chatIds.has(id))),
-      );
-    }, []),
     selectSidePanelView: setSidePanelView,
     openSidePanel: useCallback((view: SidePanelView) => {
       setSidePanelView(view);

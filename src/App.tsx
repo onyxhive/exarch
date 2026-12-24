@@ -167,14 +167,6 @@ export default function App() {
 
   const chatState = useChats({ onError: showError, onStateChange: announce });
   const { chats, feeds, startChat } = chatState;
-  const { keepTerminalsFor } = workbench;
-  const liveChatKey = chats
-    .filter((chat) => chat.state !== "done" || chat.id === selectedTaskId)
-    .map((chat) => chat.id)
-    .join("\n");
-  useEffect(() => {
-    keepTerminalsFor(new Set(liveChatKey.split("\n")));
-  }, [liveChatKey, keepTerminalsFor]);
 
   const now = Date.now();
   const tasks = chats.map((chat) => toTask(chat, feeds[chat.id] ?? EMPTY_FEED, now));
