@@ -14,13 +14,14 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
-use tokio_tungstenite::tungstenite::{Bytes, Message};
+use tokio_tungstenite::tungstenite::{Bytes, Error as SocketError, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::frames::{HIVE_RESTARTING, HiveIdentity, ServerFrame, call_frame, parse_frame};
 
 pub const OFFLINE: &str = "The machine is not connected";
 const DISCONNECTED: &str = "The machine connection closed before it answered";
+const TOO_LARGE: &str = "The machine's answer was too large to receive";
 const TIMED_OUT: &str = "The machine took too long to answer";
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -211,6 +212,15 @@ impl Conversation {
         is_hello_late || self.last_heard.elapsed() >= SILENCE_LIMIT
     }
 
+    fn blame_lone_call(&mut self) {
+        if self.pending.len() != 1 {
+            return;
+        }
+        if let Some(reply) = self.pending.drain().map(|(_, reply)| reply).next() {
+            let _ = reply.send(Err(TOO_LARGE.to_string()));
+        }
+    }
+
     fn settle(&mut self, id: u64, outcome: Result<Value, String>) {
         if let Some(reply) = self.pending.remove(&id) {
             let _ = reply.send(outcome);
@@ -354,6 +364,10 @@ impl Actor {
                         Some(Ok(Message::Text(text))) => self.receive_text(&mut conversation, text.as_str()),
                         Some(Ok(Message::Close(frame))) => return ending_of_close(frame.as_ref()),
                         Some(Ok(_)) => {}
+                        Some(Err(SocketError::Capacity(_))) => {
+                            conversation.blame_lone_call();
+                            return Ending::Dropped;
+                        }
                         Some(Err(_)) | None => return Ending::Dropped,
                     }
                 }
@@ -455,7 +469,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_oversized_answer_drops_the_link_like_any_disconnect_and_blocks_nothing() {
+    async fn an_oversized_answer_drops_the_link_and_names_only_a_lone_call_without_blocking_it() {
         let url = fake_hive(answer_by_size).await;
         let (reporter, mut signals) = recording_reporter();
         let link = Link::spawn(Target { url, token: None }, reporter, 1024);
@@ -473,7 +487,7 @@ mod tests {
         next_status(&mut signals, LinkStatus::Online).await;
 
         assert_eq!(link.caller().call("list_chats".into(), json!({})).await, Ok(json!("x".repeat(8))));
-        assert_eq!(link.caller().call("load_chat_history".into(), history).await, Err(DISCONNECTED.to_string()));
+        assert_eq!(link.caller().call("load_chat_history".into(), history).await, Err(TOO_LARGE.to_string()));
         next_status(&mut signals, LinkStatus::Online).await;
         assert_eq!(link.caller().call("list_chats".into(), json!({})).await, Ok(json!("x".repeat(8))));
     }
