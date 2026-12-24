@@ -1,7 +1,8 @@
+import { useId } from "react";
 import { ChevronsUpDown, Shield, ShieldOff } from "lucide-react";
 import type { OptionLock } from "../liveOptions";
 import { isFullAccess, PERMISSION_MODE_INFO, PERMISSION_MODES, type PermissionMode } from "../permissionModes";
-import { FOOTER_MENU_BUTTON, FOOTER_MENU_POPUP, FOOTER_MENU_ROW } from "./AgentTypeMenu";
+import { FOOTER_MENU_BUTTON, FOOTER_MENU_LIST, FOOTER_MENU_POPUP, FOOTER_MENU_ROW, LockNote } from "./AgentTypeMenu";
 import { OptionCheck } from "./ComposerControls";
 import { MenuLabel } from "./ui";
 import { usePopup } from "./usePopup";
@@ -14,6 +15,12 @@ interface PermissionModeMenuProps {
 
 export function PermissionModeMenu({ mode, onPick, lockReasonFor }: PermissionModeMenuProps) {
   const popup = usePopup();
+  const lockNoteId = useId();
+  const rows = PERMISSION_MODES.map((candidate) => ({
+    candidate,
+    lockReason: lockReasonFor?.({ permissionMode: candidate }),
+  }));
+  const lockReason = rows.find((row) => row.lockReason !== undefined)?.lockReason;
   const ModeIcon = isFullAccess(mode) ? ShieldOff : Shield;
 
   function pick(candidate: PermissionMode) {
@@ -36,30 +43,36 @@ export function PermissionModeMenu({ mode, onPick, lockReasonFor }: PermissionMo
         <ChevronsUpDown className="size-3.25" strokeWidth={2} />
       </button>
       {popup.isOpen && (
-        <div role="menu" aria-label="Permissions" className={FOOTER_MENU_POPUP}>
+        <div
+          role="menu"
+          aria-label="Permissions"
+          aria-describedby={lockReason ? lockNoteId : undefined}
+          className={FOOTER_MENU_POPUP}
+        >
           <MenuLabel>Permissions</MenuLabel>
-          {PERMISSION_MODES.map((candidate) => {
-            const info = PERMISSION_MODE_INFO[candidate];
-            const lockReason = lockReasonFor?.({ permissionMode: candidate });
-            return (
-              <button
-                key={candidate}
-                type="button"
-                role="menuitemradio"
-                aria-checked={candidate === mode}
-                title={lockReason}
-                disabled={lockReason !== undefined}
-                className={FOOTER_MENU_ROW}
-                onClick={() => pick(candidate)}
-              >
-                <span className="grid min-w-0 flex-1">
-                  <span className="truncate">{info.shortLabel}</span>
-                  <span className="text-[12.5px] leading-4 font-normal text-soft">{info.description}</span>
-                </span>
-                <OptionCheck isSelected={candidate === mode} />
-              </button>
-            );
-          })}
+          {lockReason && <LockNote id={lockNoteId} reason={lockReason} />}
+          <div className={FOOTER_MENU_LIST}>
+            {rows.map(({ candidate, lockReason: rowLockReason }) => {
+              const info = PERMISSION_MODE_INFO[candidate];
+              return (
+                <button
+                  key={candidate}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={candidate === mode}
+                  disabled={rowLockReason !== undefined}
+                  className={FOOTER_MENU_ROW}
+                  onClick={() => pick(candidate)}
+                >
+                  <span className="grid min-w-0 flex-1">
+                    <span className="truncate">{info.shortLabel}</span>
+                    <span className="text-[12.5px] leading-4 font-normal text-soft">{info.description}</span>
+                  </span>
+                  <OptionCheck isSelected={candidate === mode} />
+                </button>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

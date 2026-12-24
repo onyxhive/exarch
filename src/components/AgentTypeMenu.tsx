@@ -33,9 +33,11 @@ export const FOOTER_MENU_POPUP = cn(
   "absolute right-0 bottom-full mb-2 flex max-h-80 w-72 origin-bottom-right flex-col",
 );
 
-export const FOOTER_MENU_ROW = cn(MENU_ITEM, "py-[5px]");
+export const FOOTER_MENU_LIST = "flex min-h-0 flex-col gap-px overflow-y-auto overscroll-contain";
 
-const AGENT_ROW = cn(FOOTER_MENU_ROW, "shrink-0 items-start");
+export const FOOTER_MENU_ROW = cn(MENU_ITEM, "shrink-0 py-[5px]");
+
+const AGENT_ROW = cn(FOOTER_MENU_ROW, "items-start");
 
 interface AgentRowProps {
   profile: AgentProfile;
@@ -67,7 +69,7 @@ function AgentRow({ profile, isSelected, isLocked, onPick }: AgentRowProps) {
   );
 }
 
-function LockNote({ id, reason }: { id: string; reason: string }) {
+export function LockNote({ id, reason }: { id: string; reason: string }) {
   return (
     <p id={id} className="mx-[5px] mb-1 flex gap-2 rounded-menu-item bg-pop-on px-2 py-1.5 text-[12.5px] leading-4 text-soft">
       <Lock aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={1.8} />
@@ -114,7 +116,7 @@ export function AgentTypeMenu({ agents, agent, onChange, lockReasonFor }: AgentT
         >
           <MenuLabel>Agent type</MenuLabel>
           {lockReason && <LockNote id={lockNoteId} reason={lockReason} />}
-          <div className="flex min-h-0 flex-col gap-px overflow-y-auto overscroll-contain">
+          <div className={FOOTER_MENU_LIST}>
             {rows.map((row) => (
               <AgentRow
                 key={row.profile.name}
