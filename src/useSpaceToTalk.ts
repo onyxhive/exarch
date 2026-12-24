@@ -55,6 +55,7 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
   const hold = useRef(IDLE_SPACE_HOLD);
   const holdTimer = useRef<number | null>(null);
   const starting = useRef<Promise<void>>(Promise.resolve());
+  const isClickRecording = useRef(false);
   const [phase, setPhase] = useState<VoicePhase>(IDLE_PHASE);
   const status = useVoiceStatus();
 
@@ -81,11 +82,13 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
     starting.current = api.startVoiceRecording();
     starting.current.catch((error: unknown) => {
       hold.current = IDLE_SPACE_HOLD;
+      isClickRecording.current = false;
       fail(error);
     });
   }
 
   async function sendRecording(delivery: VoiceDelivery) {
+    isClickRecording.current = false;
     setPhase({ kind: "sending" });
     try {
       await starting.current;
@@ -97,6 +100,7 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
   }
 
   async function cancelRecording() {
+    isClickRecording.current = false;
     setPhase(IDLE_PHASE);
     await starting.current.catch(() => undefined);
     await api.cancelVoiceRecording().catch(fail);
@@ -127,6 +131,7 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
   const delivery = deliver;
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (isClickRecording.current) return handleKeyWhileClickRecording(event);
     if (event.key === ESCAPE_KEY) {
       const effect = apply({ kind: "escape" }, delivery);
       if (effect === "none") return false;
@@ -144,8 +149,19 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
     return effect !== "none";
   }
 
+  function handleKeyWhileClickRecording(event: KeyboardEvent<HTMLTextAreaElement>): boolean {
+    if (event.key === ESCAPE_KEY) {
+      event.preventDefault();
+      void cancelRecording();
+      return true;
+    }
+    if (!isPlainSpace(event)) return false;
+    event.preventDefault();
+    return true;
+  }
+
   function handleKeyUp(event: KeyboardEvent<HTMLTextAreaElement>) {
-    if (event.key !== SPACE_KEY) return;
+    if (event.key !== SPACE_KEY || isClickRecording.current) return;
     clearHoldTimer();
     apply({ kind: "spaceUp" }, delivery);
   }
@@ -158,8 +174,12 @@ export function useSpaceToTalk(deliver: VoiceDelivery | undefined, onRecordingSt
   function toggleRecording() {
     if (phase.kind === "sending") return;
     hold.current = IDLE_SPACE_HOLD;
-    if (phase.kind === "recording") void sendRecording(delivery);
-    else beginRecording();
+    if (phase.kind === "recording") {
+      void sendRecording(delivery);
+      return;
+    }
+    beginRecording();
+    isClickRecording.current = true;
   }
 
   return { phase, status, handleKeyDown, handleKeyUp, handleBlur, toggleRecording };
