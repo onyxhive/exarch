@@ -105,6 +105,11 @@ function sessionsWhenChoosing(machineId: string): number {
   return machine?.status === "online" ? 1 : 0;
 }
 
+function sessionsCountedWith(saved: SavedMachine[]): number {
+  const active = saved.find((machine) => machine.id === machines.activeId);
+  return machines.sessions === 0 && active?.status === "online" ? 1 : machines.sessions;
+}
+
 export function onLeavingMachine(listener: () => void): () => void {
   leavingListeners.add(listener);
   return () => leavingListeners.delete(listener);
@@ -137,14 +142,13 @@ function receiveStatus({ machineId, status, hive }: MachineStatusPayload) {
 
 function adopt(saved: SavedMachine[]) {
   const isActiveKnown = machines.activeId === THIS_MAC || saved.some((machine) => machine.id === machines.activeId);
-  update({ saved, isLoaded: true });
+  update({ saved, isLoaded: true, sessions: sessionsCountedWith(saved) });
   if (!isActiveKnown) chooseMachine(THIS_MAC);
-  else update({ sessions: sessionsWhenChoosing(machines.activeId) });
 }
 
 export async function reloadMachines(): Promise<void> {
   const saved = await machineApi.saved();
-  update({ saved });
+  update({ saved, sessions: sessionsCountedWith(saved) });
 }
 
 export async function addMachine(draft: MachineDraft): Promise<SavedMachine> {
