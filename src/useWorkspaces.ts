@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "./backend";
 import { api, type Settings } from "./api";
+import { isOnThisMac, machineScopedKey } from "./machines";
 import type { ColorTone } from "./colorTones";
 import type { Tag, Workspace, WorkspaceLogo } from "./types";
 import { WORKSPACES_UPDATED } from "./workspaceEvents";
 
-const WORKSPACE_SETTING = "workspaceId";
+const WORKSPACE_SETTING_BASE = "workspaceId";
 
 function inOrder(workspaces: Workspace[], workspaceIds: string[]): Workspace[] {
   return workspaceIds.flatMap((workspaceId) => workspaces.find((workspace) => workspace.id === workspaceId) ?? []);
@@ -22,6 +23,8 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
   const [tags, setTags] = useState<Tag[]>([]);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [lastAddedProjectId, setLastAddedProjectId] = useState<string | null>(null);
+  const [isPickingFolder, setIsPickingFolder] = useState(false);
+  const workspaceSetting = machineScopedKey(WORKSPACE_SETTING_BASE);
   const latestReload = useRef(0);
 
   const reload = useCallback(async () => {
@@ -45,7 +48,7 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
     api.listWorkspaces().then(
       (loaded) => {
         setWorkspaces(loaded);
-        const remembered = loaded.find((candidate) => candidate.id === settings[WORKSPACE_SETTING]);
+        const remembered = loaded.find((candidate) => candidate.id === settings[workspaceSetting]);
         setWorkspaceId((remembered ?? loaded[0])?.id ?? null);
       },
       (error) => onError(String(error)),
@@ -58,9 +61,9 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
   const select = useCallback(
     (nextWorkspaceId: string) => {
       setWorkspaceId(nextWorkspaceId);
-      remember(WORKSPACE_SETTING, nextWorkspaceId);
+      remember(workspaceSetting, nextWorkspaceId);
     },
-    [remember],
+    [remember, workspaceSetting],
   );
 
   async function guarded(work: () => Promise<unknown>) {
@@ -71,6 +74,25 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
       onError(String(error));
     }
   }
+
+  function addProjectFromDialog() {
+    return guarded(async () => {
+      if (!workspace) return;
+      const added = await api.addProject(workspace.id);
+      if (added) setLastAddedProjectId(added.id);
+    });
+  }
+
+  function addProjectAt(path: string) {
+    setIsPickingFolder(false);
+    return guarded(async () => {
+      if (!workspace) return;
+      const added = await api.addProjectPath(workspace.id, path);
+      setLastAddedProjectId(added.id);
+    });
+  }
+
+  const folderPicker = { isOpen: isPickingFolder, onPick: addProjectAt, onCancel: () => setIsPickingFolder(false) };
 
   const actions = {
     onSelect: select,
@@ -100,14 +122,9 @@ export function useWorkspaces({ settings, remember, onError }: WorkspacesInput) 
     onAttachTag: (workspaceId: string, tagId: string) => guarded(() => api.attachTag(workspaceId, tagId)),
     onDetachTag: (workspaceId: string, tagId: string) => guarded(() => api.detachTag(workspaceId, tagId)),
     onSetTagColor: (tagId: string, color: ColorTone) => guarded(() => api.setTagColor(tagId, color)),
-    onAddProject: () =>
-      guarded(async () => {
-        if (!workspace) return;
-        const added = await api.addProject(workspace.id);
-        if (added) setLastAddedProjectId(added.id);
-      }),
+    onAddProject: isOnThisMac() ? addProjectFromDialog : () => setIsPickingFolder(true),
     onRemoveProject: (projectId: string) => guarded(() => api.removeProject(projectId)),
   };
 
-  return { workspaces, workspace, tags, actions, lastAddedProjectId };
+  return { workspaces, workspace, tags, actions, lastAddedProjectId, folderPicker };
 }

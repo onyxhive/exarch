@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { insertIntoComposer } from "../composerInsertions";
 import { desktopApi, gitApi, type GitTarget } from "../gitApi";
+import { isOnThisMac } from "../machines";
 import type { DiffFile, Task } from "../types";
 import { targetKey } from "../useGit";
 import { useLoaded } from "../useLoaded";
@@ -90,7 +91,9 @@ function useDirectoryTree(target: GitTarget, revision: string) {
 type ChangedFiles = Map<string, DiffFile>;
 
 function useChangedFiles(task: Task): ChangedFiles {
-  const loaded = useLoaded(`${task.id}:${task.status}:changed`, () => gitApi.sessionWorktrees(task.id));
+  const loaded = useLoaded(isOnThisMac() ? `${task.id}:${task.status}:changed` : null, () =>
+    gitApi.sessionWorktrees(task.id),
+  );
   return useMemo(() => {
     const worktrees = loaded.data ?? [];
     const root = worktrees.find((worktree) => worktree.isChatRoot) ?? worktrees[0];

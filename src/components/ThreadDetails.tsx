@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
 import type { GitTarget } from "../gitApi";
+import { isOnThisMac } from "../machines";
 import type { GitStatus, Task } from "../types";
 import type { Loaded } from "../useLoaded";
 import type { SidePanelView } from "../useWorkbench";
@@ -21,6 +22,7 @@ export function ThreadDetails({ task, status, onOpenSidePanel }: ThreadDetailsPr
   const [isCreatingPr, setIsCreatingPr] = useState(false);
   const { refresh } = status;
   const { pr } = task;
+  const hasLocalGitTools = isOnThisMac();
 
   return (
     <aside
@@ -33,7 +35,9 @@ export function ThreadDetails({ task, status, onOpenSidePanel }: ThreadDetailsPr
       )}
     >
       <section aria-label="Source control" className={DETAILS_SECTION}>
-        <BranchRow target={target} branch={status.data?.branch ?? task.branch} onChanged={refresh} />
+        {hasLocalGitTools && (
+          <BranchRow target={target} branch={status.data?.branch ?? task.branch} onChanged={refresh} />
+        )}
         <CommitRow
           target={target}
           status={status.data}
@@ -41,12 +45,9 @@ export function ThreadDetails({ task, status, onOpenSidePanel }: ThreadDetailsPr
           onStatusChanged={refresh}
           onCreatePr={() => setIsCreatingPr(true)}
         />
-        <ChangesRow status={status.data} onOpen={() => onOpenSidePanel("changes")} />
-        {pr ? (
-          <PullRequestRow pr={pr} onOpen={() => onOpenSidePanel("pr")} />
-        ) : (
-          <OpenPullRequestRow onOpen={() => setIsCreatingPr(true)} />
-        )}
+        {hasLocalGitTools && <ChangesRow status={status.data} onOpen={() => onOpenSidePanel("changes")} />}
+        {pr && hasLocalGitTools && <PullRequestRow pr={pr} onOpen={() => onOpenSidePanel("pr")} />}
+        {!pr && <OpenPullRequestRow onOpen={() => setIsCreatingPr(true)} />}
       </section>
       {isCreatingPr &&
         createPortal(

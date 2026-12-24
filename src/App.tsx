@@ -7,6 +7,7 @@ import type { AgentChoice } from "./components/ComposerControls";
 import { NewChat, type ChatStart } from "./components/NewChat";
 import { NotificationCenter } from "./components/NotificationCenter";
 import { UsageCenter } from "./components/UsageCenter";
+import { RemoteFolderDialog } from "./components/RemoteFolderDialog";
 import { prAuthorFilterFrom, PullRequestsPage, type PullRequestSelection } from "./components/PullRequestsPage";
 import { SettingsBackButton, SettingsNav, settingsPaneTitle, type SettingsPane } from "./components/SettingsNav";
 import { SettingsPage } from "./components/SettingsPage";
@@ -25,6 +26,7 @@ import { displayTitle, toTask } from "./tasks";
 import type { Chat, Provider, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
 import { commandsByRecentUse } from "./planUsage";
+import { activeMachine, isOnThisMac } from "./machines";
 import { useChats } from "./useChats";
 import { useDesktopChatView } from "./useDesktopChatView";
 import { useNotificationHistory } from "./useNotificationHistory";
@@ -132,7 +134,8 @@ export default function App() {
   const { workspaces, workspace, actions: workspaceActions } = workspaceState;
   const projects = workspaces.flatMap((candidate) => candidate.projects);
   const sidebarSections = collapsedSectionsFrom(settings, remember);
-  const { lastAddedProjectId } = workspaceState;
+  const { lastAddedProjectId, folderPicker } = workspaceState;
+  const hasLocalTools = isOnThisMac();
   const lastProjectSetting = workspace ? lastProjectSettingOf(workspace.id) : null;
   const lastProjectId = lastProjectSetting ? settings?.[lastProjectSetting] : undefined;
   useEffect(() => {
@@ -352,10 +355,12 @@ export default function App() {
     onRestore: (taskId, status) => chatState.setState(taskId, status),
     onNewChat: openNewChat,
     onAddProject: workspaceActions.onAddProject,
-    onTogglePullRequests: () => {
-      setOpenedPullRequest(null);
-      setView(view === "prs" ? "chat" : "prs");
-    },
+    onTogglePullRequests: hasLocalTools
+      ? () => {
+          setOpenedPullRequest(null);
+          setView(view === "prs" ? "chat" : "prs");
+        }
+      : null,
     onToggleSettings: () => (view === "settings" ? leaveSettings() : openSettings()),
     onPeek: (taskId) => void chatState.loadHistory(taskId),
     onDecide: (taskId, requestId, decision) => chatState.decide(taskId, requestId, decision),
@@ -393,10 +398,12 @@ export default function App() {
     onNewChat: openNewChat,
     onNextWaiting: nextWaiting ? jumpToNextWaiting : null,
     onAddProject: workspaceActions.onAddProject,
-    onPullRequests: () => {
-      setOpenedPullRequest(null);
-      setView("prs");
-    },
+    onPullRequests: hasLocalTools
+      ? () => {
+          setOpenedPullRequest(null);
+          setView("prs");
+        }
+      : null,
     onUsage: openUsage,
     onSettings: openSettings,
     onToggleSidebar: toggleSidebar,
@@ -593,6 +600,13 @@ export default function App() {
           workspaceNameOf={(workspaceId) => workspaces.find((candidate) => candidate.id === workspaceId)?.name ?? ""}
           actions={paletteActions}
           onClose={() => setIsPaletteOpen(false)}
+        />
+      )}
+      {folderPicker.isOpen && (
+        <RemoteFolderDialog
+          machineName={activeMachine()?.name ?? ""}
+          onPick={(path) => void folderPicker.onPick(path)}
+          onCancel={folderPicker.onCancel}
         />
       )}
       <Toasts toasts={toasts} onOpen={openNotification} onDismiss={dismissToast} />

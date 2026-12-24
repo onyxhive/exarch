@@ -5,6 +5,7 @@ import { CLAUDE_COMMANDS, DEFAULT_EFFORT } from "../agentOptions";
 import { MAIN_AGENT } from "../agentTypes";
 import type { ChatOptions, Settings } from "../api";
 import { GH_NOT_INSTALLED, ghProblemOf, PREFERRED_EDITOR_SETTING, prApi, WORK_IN_WORKTREES_SETTING } from "../gitApi";
+import { isOnThisMac } from "../machines";
 import { comboKeys, KEYBINDINGS, SHORTCUT_COMMAND_TITLES, type ShortcutCommand } from "../keybindings";
 import {
   BRANCH_PREFIX_SETTING,
@@ -466,7 +467,7 @@ function GitPane({ settings, onRemember, projectId }: GitPaneProps) {
         <EditorRow settings={settings} onRemember={onRemember} />
       </SettingsSection>
       <SettingsSection title="GitHub">
-        <GhStatusRow projectId={projectId} />
+        {isOnThisMac() && <GhStatusRow projectId={projectId} />}
       </SettingsSection>
     </>
   );

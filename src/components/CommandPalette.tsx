@@ -21,7 +21,7 @@ export interface PaletteActions {
   onNewChat: (projectId?: string) => void;
   onNextWaiting: (() => void) | null;
   onAddProject: () => void;
-  onPullRequests: () => void;
+  onPullRequests: (() => void) | null;
   onUsage: () => void;
   onSettings: () => void;
   onToggleSidebar: () => void;
@@ -107,7 +107,9 @@ export function CommandPalette(props: CommandPaletteProps) {
       ? [{ title: "Next chat that needs you", icon: ArrowDown, keys: "⌘G", run: actions.onNextWaiting }]
       : []),
     { title: "New chat", icon: SquarePen, keys: "⌘N", run: () => actions.onNewChat() },
-    { title: "Pull requests", icon: GitPullRequest, keys: "", run: actions.onPullRequests },
+    ...(actions.onPullRequests
+      ? [{ title: "Pull requests", icon: GitPullRequest, keys: "", run: actions.onPullRequests }]
+      : []),
     { title: "Usage", icon: ChartNoAxesColumn, keys: "", run: actions.onUsage },
     { title: "Settings", icon: Settings, keys: "⌘,", run: actions.onSettings },
     { title: "Add project", icon: FolderPlus, keys: "", run: actions.onAddProject },

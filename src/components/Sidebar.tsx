@@ -18,7 +18,7 @@ export interface SidebarActions extends PeekActions {
   onRestore: (taskId: string, status: TaskStatus) => void;
   onNewChat: (projectId?: string) => void;
   onAddProject: () => void;
-  onTogglePullRequests: () => void;
+  onTogglePullRequests: (() => void) | null;
   onToggleSettings: () => void;
   onPeek: (taskId: string) => void;
 }
@@ -606,16 +606,18 @@ export function Sidebar(props: SidebarProps) {
               >
                 <Settings />
               </button>
-              <button
-                type="button"
-                className={cn(CAPSULE_BUTTON, "w-full")}
-                aria-label="Pull requests"
-                title="Pull requests"
-                aria-pressed={props.isPullRequestsActive}
-                onClick={actions.onTogglePullRequests}
-              >
-                <GitPullRequest />
-              </button>
+              {actions.onTogglePullRequests && (
+                <button
+                  type="button"
+                  className={cn(CAPSULE_BUTTON, "w-full")}
+                  aria-label="Pull requests"
+                  title="Pull requests"
+                  aria-pressed={props.isPullRequestsActive}
+                  onClick={actions.onTogglePullRequests}
+                >
+                  <GitPullRequest />
+                </button>
+              )}
               <div className="flex *:flex-1">{props.usage}</div>
               <div className="flex *:flex-1">{props.notifications}</div>
             </div>
