@@ -65,6 +65,8 @@ export const machineApi = {
 };
 
 const listeners = new Set<() => void>();
+const leavingListeners = new Set<() => void>();
+const reconnectedListeners = new Set<() => void>();
 let machines: Machines = {
   activeId: localStorage.getItem(ACTIVE_MACHINE_KEY) ?? THIS_MAC,
   saved: [],
@@ -103,17 +105,34 @@ function sessionsWhenChoosing(machineId: string): number {
   return machine?.status === "online" ? 1 : 0;
 }
 
+export function onLeavingMachine(listener: () => void): () => void {
+  leavingListeners.add(listener);
+  return () => leavingListeners.delete(listener);
+}
+
+export function onActiveMachineReconnected(listener: () => void): () => void {
+  reconnectedListeners.add(listener);
+  return () => reconnectedListeners.delete(listener);
+}
+
 export function chooseMachine(machineId: string) {
+  if (machineId === machines.activeId) return;
+  leavingListeners.forEach((listener) => listener());
   localStorage.setItem(ACTIVE_MACHINE_KEY, machineId);
   update({ activeId: machineId, sessions: sessionsWhenChoosing(machineId) });
 }
 
 function receiveStatus({ machineId, status, hive }: MachineStatusPayload) {
   const previous = machines.saved.find((machine) => machine.id === machineId);
-  if (!previous) return;
+  if (!previous) {
+    void reloadMachines().catch(() => undefined);
+    return;
+  }
   const saved = machines.saved.map((machine) => (machine.id === machineId ? { ...machine, status, hive } : machine));
   const hasComeOnline = machineId === machines.activeId && status === "online" && previous.status !== "online";
+  const isReconnection = hasComeOnline && machines.sessions > 0;
   update({ saved, sessions: hasComeOnline ? machines.sessions + 1 : machines.sessions });
+  if (isReconnection) reconnectedListeners.forEach((listener) => listener());
 }
 
 function adopt(saved: SavedMachine[]) {
@@ -151,6 +170,20 @@ function reconnectionsOf(state: Machines): number {
 
 export function useReconnections(): number {
   return useSyncExternalStore(subscribe, () => reconnectionsOf(machines));
+}
+
+function sendBlockedReasonOf(state: Machines): string | undefined {
+  const machine = state.saved.find((candidate) => candidate.id === state.activeId);
+  if (state.activeId === THIS_MAC || machine?.status === "online") return undefined;
+  return `Reconnecting to ${machine?.name ?? "the other machine"}`;
+}
+
+export function isActiveMachineOnline(): boolean {
+  return sendBlockedReasonOf(machines) === undefined;
+}
+
+export function useSendBlockedReason(): string | undefined {
+  return useSyncExternalStore(subscribe, () => sendBlockedReasonOf(machines));
 }
 
 export function useMachines(): Machines {
