@@ -18,7 +18,7 @@ import {
   type ChatFeed,
 } from "./feed";
 import { LoadedHistory, type LineEvent } from "./loadedHistory";
-import { useReconnections } from "./machines";
+import { isActiveMachineOnline, useReconnections } from "./machines";
 import { titleFrom } from "./tasks";
 import type { Chat, ImageAttachment, PermissionDecision, RuleScope, TaskStatus } from "./types";
 
@@ -26,6 +26,8 @@ export interface ChatsInput {
   onError: (message: string) => void;
   onStateChange: (chat: Chat, previous: TaskStatus | undefined) => void;
 }
+
+const OFFLINE_SEND = "The machine is reconnecting, so the message was not sent";
 
 function withLiveAfter(history: LineEvent[], live: LineEvent[]): ChatFeed {
   const loaded = new LoadedHistory();
@@ -83,6 +85,10 @@ export function useChats(input: ChatsInput) {
   }, []);
 
   async function send(chatId: string, text: string, attachments: ImageAttachment[]) {
+    if (!isActiveMachineOnline()) {
+      report(OFFLINE_SEND);
+      return;
+    }
     try {
       await api.sendMessage(chatId, text, attachments);
     } catch (error) {

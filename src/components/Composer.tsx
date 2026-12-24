@@ -22,6 +22,7 @@ import { ACCEPTED_IMAGE_TYPES, isImageFile } from "../imageAttachments";
 import type { ImageAttachment, Suggestion } from "../types";
 import { findTrigger, matchSuggestions, type SuggestionSources } from "./composerTrigger";
 import { ImageThumbnail } from "./ImageThumbnail";
+import { useSendBlockedReason } from "../machines";
 import { MentionText } from "./MentionText";
 import { SuggestionList, suggestionOptionId } from "./SuggestionPopup";
 import { cn, FOCUS_RING, ICON_BUTTON, MENU_POPUP } from "./ui";
@@ -161,7 +162,9 @@ export function Composer(props: ComposerProps) {
   const highlighted = Math.min(activeIndex, suggestions.length - 1);
   const hasText = text.trim().length > 0;
   const hasImages = attachments.images.length > 0;
-  const canSubmit = (hasText || hasImages || canSubmitEmpty) && sendBlockedReason === undefined;
+  const machineBlockedReason = useSendBlockedReason();
+  const blockedReason = sendBlockedReason ?? machineBlockedReason;
+  const canSubmit = (hasText || hasImages || canSubmitEmpty) && blockedReason === undefined;
   const showsStop = !hasText && !hasImages && !canSubmitEmpty;
 
   useLayoutEffect(() => {
@@ -417,7 +420,7 @@ export function Composer(props: ComposerProps) {
           {onStop && showsStop ? (
             <StopButton onStop={onStop} />
           ) : (
-            <span className="inline-flex" title={sendBlockedReason ?? submitLabel}>
+            <span className="inline-flex" title={blockedReason ?? submitLabel}>
               <button
                 type="button"
                 aria-label={submitLabel}
@@ -436,6 +439,11 @@ export function Composer(props: ComposerProps) {
           )}
         </div>
       </div>
+      {machineBlockedReason && (
+        <p role="status" className="px-3 pt-1.5 text-[12.5px] text-soft">
+          {machineBlockedReason}, your message will wait here
+        </p>
+      )}
       {footnote}
     </div>
   );
