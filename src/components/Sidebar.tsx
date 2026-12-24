@@ -632,6 +632,7 @@ export function Sidebar(props: SidebarProps) {
       </div>
       {peek && peekTask && asideRef.current && (
         <SidebarPeek
+          key={peek.taskId}
           task={peekTask}
           row={peek.row}
           sidebar={asideRef.current}
