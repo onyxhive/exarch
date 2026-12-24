@@ -624,9 +624,7 @@ export function Sidebar(props: SidebarProps) {
           >
             <GitPullRequest />
           </button>
-          <div data-usage-trigger className="flex *:flex-1">
-            {props.usage}
-          </div>
+          <div className="flex *:flex-1">{props.usage}</div>
           <div className="flex *:flex-1">{props.notifications}</div>
         </div>
       </div>

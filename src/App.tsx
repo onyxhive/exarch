@@ -84,6 +84,7 @@ export default function App() {
   const [view, setView] = useState<View>("chat");
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [usageOpenRequest, setUsageOpenRequest] = useState(0);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const isFullscreen = useIsFullscreen();
@@ -350,7 +351,7 @@ export default function App() {
 
   function openUsage() {
     setIsSidebarOpen(true);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-usage-trigger] button")?.click());
+    setUsageOpenRequest((request) => request + 1);
   }
 
   const paletteActions: PaletteActions = {
@@ -460,7 +461,7 @@ export default function App() {
         isPullRequestsActive={view === "prs"}
         isSettingsActive={view === "settings"}
         actions={sidebarActions}
-        usage={<UsageCenter commands={commandsByRecentUse(chats)} />}
+        usage={<UsageCenter commands={commandsByRecentUse(chats)} openRequest={usageOpenRequest} />}
         notifications={
           <NotificationCenter
             entries={notificationHistory.entries}

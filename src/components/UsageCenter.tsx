@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ChartNoAxesColumn, RotateCw } from "lucide-react";
 import type { ExtraUsage, PlanUsage, UsageWindow } from "../planUsage";
 import { COST_SOURCE_NOTE, formatCost, SPEND_WINDOW_LABEL, SPEND_WINDOWS, type WindowSpend } from "../usageCosts";
@@ -214,8 +215,17 @@ function AccountSection({ command, account, spend, now }: AccountSectionProps) {
   );
 }
 
-export function UsageCenter({ commands }: { commands: string[] }) {
+interface UsageCenterProps {
+  commands: string[];
+  openRequest: number;
+}
+
+export function UsageCenter({ commands, openRequest }: UsageCenterProps) {
   const popup = usePopup();
+  const { open } = popup;
+  useEffect(() => {
+    if (openRequest > 0) open();
+  }, [openRequest, open]);
   const usage = usePlanUsage(commands, popup.isOpen);
   const spends = useUsageCosts(popup.isOpen);
   const now = useNow(popup.isOpen);
