@@ -3,7 +3,7 @@ import { isAutomaticText, startsAutomaticTurn } from "./automaticText.ts";
 import { itemIdFor, newItemId } from "./feedItemIds.ts";
 import { withTime, type LineEvent } from "./loadedHistory.ts";
 import { clockTime } from "./tasks.ts";
-import type { FeedItem, ImageAttachment, PermissionDecision, RunningShell, Step } from "./types";
+import type { FeedItem, PermissionDecision, RunningShell, Step } from "./types";
 
 export interface ChatFeed {
   items: FeedItem[];
@@ -391,11 +391,6 @@ export function reduceLiveFeed(feed: ChatFeed, received: LineEvent): ChatFeed {
 
 function withUserItem(feed: ChatFeed, item: UserItem): ChatFeed {
   return { ...feed, turnStartedAt: feed.turnStartedAt ?? Date.now(), items: [...feed.items, item] };
-}
-
-export function withSentMessage(feed: ChatFeed, text: string, images: ImageAttachment[]): ChatFeed {
-  const sent: UserItem = { id: newItemId(), kind: "user", text, time: clockTime(), happenedAt: Date.now(), images };
-  return withUserItem(feed, sent);
 }
 
 function withDecision(feed: ChatFeed, requestId: string, decision: PermissionDecision): ChatFeed {

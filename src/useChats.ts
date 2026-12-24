@@ -9,12 +9,12 @@ import {
 } from "./agentEvents";
 import { api, type ChatOptions } from "./api";
 import type { ChatStart } from "./components/NewChat";
+import { saveDraft } from "./composerDrafts";
 import {
   EMPTY_FEED,
   feedFromHistory,
   reduceFeed,
   reduceLiveFeed,
-  withSentMessage,
   type ChatFeed,
 } from "./feed";
 import { LoadedHistory, type LineEvent } from "./loadedHistory";
@@ -112,8 +112,8 @@ export function useChats(input: ChatsInput) {
   async function sendFirstMessage(chatId: string, text: string, attachments: ImageAttachment[]) {
     const problem = await deliveryProblem(chatId, text, attachments);
     if (problem === null) return;
-    const unsent = (feed: ChatFeed) => withSentMessage(feed, text, attachments);
-    updateFeed(chatId, (feed) => reduceFeed(unsent(feed), { kind: "processExited", message: problem }));
+    saveDraft(chatId, { text, images: attachments });
+    updateFeed(chatId, (feed) => reduceFeed(feed, { kind: "processExited", message: problem }));
   }
 
   async function startChat(start: ChatStart): Promise<Chat | null> {
@@ -123,7 +123,7 @@ export function useChats(input: ChatsInput) {
       upsertChat(chat);
       requestedHistories.current.add(chat.id);
       setFeeds((current) => ({ ...current, [chat.id]: EMPTY_FEED }));
-      void sendFirstMessage(chat.id, text, attachments);
+      await sendFirstMessage(chat.id, text, attachments);
       return chat;
     } catch (error) {
       report(error);
