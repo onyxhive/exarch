@@ -31,13 +31,13 @@ struct Status {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct Machine {
-    name: String,
-    dns_name: String,
-    ip: Option<String>,
-    os: String,
-    online: bool,
-    is_self: bool,
-    tags: Vec<String>,
+    pub name: String,
+    pub dns_name: String,
+    pub ip: Option<String>,
+    pub os: String,
+    pub online: bool,
+    pub is_self: bool,
+    pub tags: Vec<String>,
 }
 
 fn machine_of(node: StatusNode, is_self: bool) -> Option<Machine> {

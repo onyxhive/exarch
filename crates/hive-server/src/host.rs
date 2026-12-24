@@ -77,7 +77,7 @@ pub fn tailnet_node() -> io::Result<TailnetNode> {
     tailnet_node_of(&status).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
-pub(crate) fn tailnet_machines() -> Result<Vec<Machine>, String> {
+pub fn tailnet_machines() -> Result<Vec<Machine>, String> {
     let status = tailscale_answer(&["status", "--json"]).ok_or(TAILSCALE_MISSING)?;
     machines_of(&status).map_err(|error| error.to_string())
 }

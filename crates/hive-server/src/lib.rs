@@ -30,7 +30,8 @@ use phone_terminals::{PhoneTerminals, TERMINAL_GRACE};
 use watch::ForwardedEvent;
 
 pub use connection::{NOT_ALLOWED_REMOTELY, REMOTE_COMMANDS, UNAUTHORIZED_CLOSE_CODE};
-pub use host::{DEFAULT_PORT, tailnet_node, tailscale_ipv4};
+pub use host::{DEFAULT_PORT, tailnet_machines, tailnet_node, tailscale_ipv4};
+pub use machines::Machine;
 pub use identity::TailnetNode;
 pub use token::{TOKEN_FILE, remote_token, rotate_remote_token, token_path};
 
