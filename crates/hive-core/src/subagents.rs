@@ -16,6 +16,7 @@ const META_SUFFIX: &str = ".meta.json";
 const SIDECHAIN_PREFIX: &str = "agent-";
 const TRANSCRIPT_SUFFIX: &str = ".jsonl";
 const COMPLETED_STATUS: &str = "completed";
+const STOPPED_STATUS: &str = "stopped";
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -102,6 +103,18 @@ impl Roster {
         }
     }
 
+    fn follow_resumes(&mut self, stopped_runs: &[StoppedRun], parser: &StreamParser) {
+        for StoppedRun { agent_id, tool_use_id } in stopped_runs {
+            let Some(latest) = parser.notified_run(None, Some(agent_id)).filter(|latest| latest != tool_use_id) else {
+                continue;
+            };
+            let Some(latest_status) = self.find(&latest).map(|run| run.status) else { continue };
+            if let Some(stopped) = self.find(tool_use_id) {
+                stopped.status = latest_status;
+            }
+        }
+    }
+
     fn merge_sidechain(&mut self, tool_use_id: &str, activity: SidechainActivity) {
         let Some(subagent) = self.find(tool_use_id) else { return };
         subagent.last_tool = activity.last_tool.or(subagent.last_tool.take());
@@ -126,23 +139,37 @@ fn notification_event(notification: &str, parser: &StreamParser) -> Option<Agent
     })
 }
 
-fn collect_notifications(value: &Value, parser: &StreamParser, events: &mut Vec<AgentEvent>) {
+struct StoppedRun {
+    agent_id: String,
+    tool_use_id: String,
+}
+
+fn stopped_run(notification: &str, parser: &StreamParser) -> Option<StoppedRun> {
+    if tag(notification, "status")? != STOPPED_STATUS {
+        return None;
+    }
+    let agent_id = tag(notification, "task-id")?;
+    let tool_use_id = parser.notified_run(tag(notification, "tool-use-id"), Some(agent_id))?;
+    Some(StoppedRun { agent_id: agent_id.to_string(), tool_use_id })
+}
+
+fn collect_notifications(value: &Value, notifications: &mut Vec<String>) {
     match value {
-        Value::String(text) if text.contains(NOTIFICATION_TAG) => events.extend(
-            text.split(NOTIFICATION_TAG).skip(1).filter_map(|notification| notification_event(notification, parser)),
-        ),
-        Value::Array(items) => items.iter().for_each(|item| collect_notifications(item, parser, events)),
-        Value::Object(fields) => fields.values().for_each(|field| collect_notifications(field, parser, events)),
+        Value::String(text) if text.contains(NOTIFICATION_TAG) => {
+            notifications.extend(text.split(NOTIFICATION_TAG).skip(1).map(String::from))
+        }
+        Value::Array(items) => items.iter().for_each(|item| collect_notifications(item, notifications)),
+        Value::Object(fields) => fields.values().for_each(|field| collect_notifications(field, notifications)),
         _ => {}
     }
 }
 
-fn notification_events(line: &str, parser: &StreamParser) -> Vec<AgentEvent> {
-    let mut events = Vec::new();
+fn notifications_of(line: &str) -> Vec<String> {
+    let mut notifications = Vec::new();
     if let Ok(value) = serde_json::from_str::<Value>(line) {
-        collect_notifications(&value, parser, &mut events);
+        collect_notifications(&value, &mut notifications);
     }
-    events
+    notifications
 }
 
 fn record_timestamp(value: &Value, activity: &mut SidechainActivity) {
@@ -219,14 +246,20 @@ fn sidechains(folder: &Path) -> Vec<Sidechain> {
 pub fn subagents_of(transcript: &Path) -> AppResult<Vec<Subagent>> {
     let mut roster = Roster::default();
     let mut parser = StreamParser::new(Source::Transcript);
+    let mut stopped_runs = Vec::new();
     for_each_line(transcript, |line| {
         for event in parser.parse_line(line) {
             roster.apply(&event);
         }
-        if line.contains(NOTIFICATION_TAG) {
-            notification_events(line, &parser).iter().for_each(|event| roster.apply(event));
+        if !line.contains(NOTIFICATION_TAG) {
+            return;
+        }
+        for notification in notifications_of(line) {
+            notification_event(&notification, &parser).iter().for_each(|event| roster.apply(event));
+            stopped_runs.extend(stopped_run(&notification, &parser));
         }
     })?;
+    roster.follow_resumes(&stopped_runs, &parser);
     for Sidechain { agent_id, meta, transcript } in sidechains(&sidechain_folder(transcript)) {
         roster.start(&meta.tool_use_id, &meta.agent_type, &meta.description);
         let resumes = parser.resumes_of(&agent_id);
@@ -390,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn finishes_a_run_cut_off_by_a_restart_and_its_resume_after_the_hand_back() {
+    fn shows_a_stopped_run_as_its_resume_and_keeps_a_never_resumed_one_failed() {
         let transcript = scratch_session();
         std::fs::write(&transcript, include_str!("fixtures/restarted_subagent.jsonl")).unwrap();
         let listed = subagents_of(&transcript).unwrap();
@@ -398,7 +431,8 @@ mod tests {
         assert_eq!(
             summary,
             [
-                ("toolu_0188jshWTC16bS8xMqdfCdKt", SubagentStatus::Failed),
+                ("toolu_0188jshWTC16bS8xMqdfCdKt", SubagentStatus::Completed),
+                ("toolu_never_resumed", SubagentStatus::Failed),
                 ("toolu_01D2kA7wS54BQYAmx588eMCg", SubagentStatus::Completed),
             ]
         );
