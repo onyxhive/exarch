@@ -204,10 +204,10 @@ export function ActivityTray({ agents, shells, isVisible, isOpen, onToggleOpen }
           isVisible ? "-mb-5 grid-rows-[1fr] opacity-100" : "mb-0 grid-rows-[0fr] opacity-0",
         )}
       >
-        <div className="min-h-0 overflow-hidden px-3">
+        <div className="min-h-0 overflow-hidden">
           <section
             aria-label="Running work"
-            className="rounded-t-[18px] bg-tray px-1.5 pt-1 pb-6 shadow-[inset_0_0_0_1px_var(--line-2)]"
+            className="rounded-t-[24px] bg-tray px-1.5 pt-1 pb-6 shadow-[inset_0_0_0_1px_var(--line-2)]"
           >
             <button
               type="button"

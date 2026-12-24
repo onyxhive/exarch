@@ -31,7 +31,7 @@ import { useNotificationHistory } from "./useNotificationHistory";
 import { shortcutCommandFor, type ShortcutCommand } from "./keybindings";
 import { isTurnActiveStatus, nextWaitingTask, statusSectionsOf, waitingTasksOf } from "./status";
 import { setPullRequestOpener } from "./links";
-import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn, isToggleOn } from "./preferences";
+import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn } from "./preferences";
 import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotifications";
 import { useSettings } from "./useSettings";
 import { useWorkbench } from "./useWorkbench";
@@ -49,7 +49,6 @@ const MAC_WINDOW_CONTROLS_INSET = { "--workspace-controls-left": "80px" } as CSS
 const NOTICE_MS = 2400;
 
 const SIDE_PANEL_SETTING = "sidePanelOpen";
-const SUBAGENT_TRAY_COLLAPSED_SETTING = "subagentTrayCollapsed";
 
 const LAST_PROJECT_SETTING_PREFIX = "lastProject:";
 
@@ -119,7 +118,8 @@ export default function App() {
     remember(SIDE_PANEL_SETTING, String(isOpen));
   }
 
-  const isSubagentTrayCollapsed = isToggleOn(settings ?? {}, SUBAGENT_TRAY_COLLAPSED_SETTING, true);
+  const [openTrayChatId, setOpenTrayChatId] = useState<string | null>(null);
+  const isSubagentTrayCollapsed = openTrayChatId === null || openTrayChatId !== selectedTaskId;
   const workspaceState = useWorkspaces({ settings, remember, onError: showError });
   const { workspaces, workspace, actions: workspaceActions } = workspaceState;
   const projects = workspaces.flatMap((candidate) => candidate.projects);
@@ -323,7 +323,7 @@ export default function App() {
     onChangeFastMode: (fastMode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { fastMode })),
     onChangeUltracode: (ultracode) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { ultracode })),
     onChangeAgent: (agent) => withSelectedChat((chatId) => chatState.changeOptions(chatId, { agent })),
-    onToggleSubagentTray: () => remember(SUBAGENT_TRAY_COLLAPSED_SETTING, String(!isSubagentTrayCollapsed)),
+    onToggleSubagentTray: () => setOpenTrayChatId(isSubagentTrayCollapsed ? selectedTaskId : null),
     onChangePermissionMode: (permissionMode) => {
       remember(PERMISSION_MODE_SETTING, permissionMode);
       withSelectedChat((chatId) => chatState.changeOptions(chatId, { permissionMode }));
