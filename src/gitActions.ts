@@ -4,7 +4,6 @@ export type GitMenuAction = "commit" | "push" | "createPr";
 
 export interface GitMenuItem {
   action: GitMenuAction;
-  label: string;
   isDisabled: boolean;
 }
 
@@ -22,9 +21,9 @@ export function gitMenuItems({ status, isBusy, hasOpenPr }: GitMenuInput): GitMe
   const canCommit = !isBusy && status.files.length > 0;
   const canPush = !isBusy && hasBranch && !isBehind && status.ahead > 0 && canReachRemote;
   const canCreatePr = !isBusy && hasBranch && !hasOpenPr && status.aheadOfDefault > 0 && !isBehind && canReachRemote;
-  const commit: GitMenuItem = { action: "commit", label: "Commit", isDisabled: !canCommit };
+  const commit: GitMenuItem = { action: "commit", isDisabled: !canCommit };
   if (!status.hasRemote) return [commit];
-  const push: GitMenuItem = { action: "push", label: "Push", isDisabled: !canPush };
+  const push: GitMenuItem = { action: "push", isDisabled: !canPush };
   if (hasOpenPr) return [commit, push];
-  return [commit, push, { action: "createPr", label: "Create PR", isDisabled: !canCreatePr }];
+  return [commit, push, { action: "createPr", isDisabled: !canCreatePr }];
 }

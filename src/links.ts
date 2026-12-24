@@ -21,7 +21,7 @@ function pullRequestLinkFrom([, owner, repo, number]: RegExpMatchArray): PullReq
   return { owner, repo, number: Number(number), url: `https://github.com/${owner}/${repo}/pull/${number}` };
 }
 
-export function pullRequestLinkOf(url: string): PullRequestLink | null {
+function pullRequestLinkOf(url: string): PullRequestLink | null {
   const match = url.trim().match(PULL_REQUEST_URL);
   return match ? pullRequestLinkFrom(match) : null;
 }

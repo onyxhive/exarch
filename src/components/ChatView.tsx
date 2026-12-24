@@ -39,7 +39,6 @@ export interface ChatActions {
   onChangeFastMode: (isEnabled: boolean) => void;
   onChangeUltracode: (isEnabled: boolean) => void;
   onChangeAgent: (agent: string) => void;
-  onOpenSubagents: (agentId: string | null) => void;
   onToggleSubagentTray: () => void;
 }
 
