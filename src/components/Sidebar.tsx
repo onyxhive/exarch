@@ -194,16 +194,15 @@ interface SectionProps {
   title: string;
   tasks: Task[];
   isExpanded: boolean;
-  isBig: boolean;
   onToggle: () => void;
   selectedTaskId: string | null;
   row: (task: Task, index: number, list: Task[]) => ReactNode;
 }
 
-function Section({ title, tasks, isExpanded, isBig, onToggle, selectedTaskId, row }: SectionProps) {
+function Section({ title, tasks, isExpanded, onToggle, selectedTaskId, row }: SectionProps) {
   const shown = isExpanded ? tasks : tasks.filter((task) => task.id === selectedTaskId);
   return (
-    <section aria-label={title} className={cn("flex min-h-0 flex-col", isBig ? "flex-auto" : "flex-none")}>
+    <section aria-label={title} className="mt-2 flex flex-col first:mt-0">
       <button type="button" aria-expanded={isExpanded} onClick={onToggle} className={SECTION_HEADER}>
         <span>{title}</span>
         <span className="ms-auto tabular-nums">{tasks.length}</span>
@@ -216,7 +215,7 @@ function Section({ title, tasks, isExpanded, isBig, onToggle, selectedTaskId, ro
         />
       </button>
       {shown.length > 0 && (
-        <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto pb-0.5">{shown.map(row)}</ul>
+        <ul className="flex flex-col gap-0.5 pb-0.5">{shown.map(row)}</ul>
       )}
     </section>
   );
@@ -277,11 +276,6 @@ function peekShortcutTarget(event: KeyboardEvent<HTMLButtonElement>): string | n
   return null;
 }
 
-function runningNote(count: number): string {
-  if (count === 1) return "1 chat is running. You see it here when it finishes or has a question.";
-  return `${count} chats are running. You see them here when they finish or have a question.`;
-}
-
 interface MarkedDone {
   taskId: string;
   previous: TaskStatus;
@@ -338,7 +332,7 @@ export function Sidebar(props: SidebarProps) {
     ? tasks.filter((task) => matchesQuery(task, projectNameOf(task), query) || messageMatches.has(task.id))
     : [];
   const peekTask = peek ? (tasks.find((task) => task.id === peek.taskId) ?? null) : null;
-  const isDoneExpanded = !sections.isCollapsed("done");
+  const hasStatusSections = !isSearching && workspace.projects.length > 0 && (running.length > 0 || done.length > 0);
 
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
@@ -499,11 +493,17 @@ export function Sidebar(props: SidebarProps) {
       }
       return <ul className="flex flex-col gap-0.5">{hits.map(row)}</ul>;
     }
-    if (waiting.length === 0) {
-      const hasChats = tasks.length > 0;
+    if (waiting.length === 0 && tasks.length > 0) {
       return (
-        <EmptyNote title={hasChats ? "Nothing needs you" : "No chats yet"}>
-          {running.length > 0 ? runningNote(running.length) : "Say what you want built and it starts right away."}
+        <p role="status" className="flex h-8 items-center px-2.5 text-[13px] text-soft">
+          Nothing needs you
+        </p>
+      );
+    }
+    if (waiting.length === 0) {
+      return (
+        <EmptyNote title="No chats yet">
+          Say what you want built and it starts right away.
           {!props.isNewChatActive && (
             <>
               <br />
@@ -567,40 +567,34 @@ export function Sidebar(props: SidebarProps) {
             </div>
           </div>
           <nav
-            aria-label="Chats that need you"
+            aria-label="Chat lists"
             className={cn(
-              "min-h-[76px] flex-[1_1_0] overflow-y-auto px-1.5 pt-0.5 pb-[18px]",
+              "min-h-0 flex-1 overflow-y-auto px-1.5 pt-0.5 pb-[18px]",
               "[mask:linear-gradient(#000_calc(100%-20px),transparent)]",
             )}
           >
             {renderList()}
+            {hasStatusSections && running.length > 0 && (
+              <Section
+                title="Running"
+                tasks={running}
+                isExpanded={!sections.isCollapsed("running")}
+                onToggle={() => sections.toggle("running")}
+                selectedTaskId={selectedTaskId}
+                row={row}
+              />
+            )}
+            {hasStatusSections && done.length > 0 && (
+              <Section
+                title="Done"
+                tasks={done}
+                isExpanded={!sections.isCollapsed("done")}
+                onToggle={() => sections.toggle("done")}
+                selectedTaskId={selectedTaskId}
+                row={row}
+              />
+            )}
           </nav>
-          {!isSearching && workspace.projects.length > 0 && (running.length > 0 || done.length > 0) && (
-            <div className={cn("flex max-h-[48%] min-h-0 flex-col px-1.5", isDoneExpanded ? "shrink-0" : "shrink")}>
-              {running.length > 0 && (
-                <Section
-                  title="Running"
-                  tasks={running}
-                  isExpanded={!sections.isCollapsed("running")}
-                  isBig={false}
-                  onToggle={() => sections.toggle("running")}
-                  selectedTaskId={selectedTaskId}
-                  row={row}
-                />
-              )}
-              {done.length > 0 && (
-                <Section
-                  title="Done"
-                  tasks={done}
-                  isExpanded={isDoneExpanded}
-                  isBig={isDoneExpanded}
-                  onToggle={() => sections.toggle("done")}
-                  selectedTaskId={selectedTaskId}
-                  row={row}
-                />
-              )}
-            </div>
-          )}
           <div role="status" aria-live="polite" className="contents">
             {markedDone.length > 0 && <UndoBar onUndo={undoMarkDone} />}
           </div>
