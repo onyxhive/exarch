@@ -1,10 +1,16 @@
 import { invoke, type InvokeArgs } from "@tauri-apps/api/core";
 import { listen as listenLocally, type EventCallback, type UnlistenFn } from "@tauri-apps/api/event";
-import { activeMachine, activeMachineId, isOnThisMac, MACHINE_EVENT, type MachineEventPayload } from "./machines";
+import { activeMachine, activeMachineId, isOnThisMac, MACHINE_EVENT, THIS_MAC, type MachineEventPayload } from "./machines";
 
 const REMOTE_COMMAND_NAMES: Record<string, string> = {
   view_chat_on_desktop: "view_chat",
   refresh_plan_usage: "plan_usage",
+};
+
+type Arguments = Record<string, unknown>;
+
+const REMOTE_ARGUMENTS: Record<string, (args: Arguments) => Arguments> = {
+  search_chats: (args) => args.query as Arguments,
 };
 
 const THIS_MAC_ONLY_COMMANDS = new Set([
@@ -33,11 +39,16 @@ function unavailableRemotely(command: string): Error {
   return new Error(`${command.replaceAll("_", " ")} only works on This Mac, not on ${machineName}`);
 }
 
-export function call<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
-  if (isOnThisMac()) return invoke<T>(command, args as InvokeArgs);
+export function callOn<T>(machineId: string, command: string, args: Arguments = {}): Promise<T> {
+  if (machineId === THIS_MAC) return invoke<T>(command, args as InvokeArgs);
   if (THIS_MAC_ONLY_COMMANDS.has(command)) return Promise.reject(unavailableRemotely(command));
   const cmd = REMOTE_COMMAND_NAMES[command] ?? command;
-  return invoke<T>("machine_call", { machineId: activeMachineId(), cmd, args });
+  const remoteArgs = REMOTE_ARGUMENTS[command]?.(args) ?? args;
+  return invoke<T>("machine_call", { machineId, cmd, args: remoteArgs });
+}
+
+export function call<T>(command: string, args: Arguments = {}): Promise<T> {
+  return callOn<T>(activeMachineId(), command, args);
 }
 
 export async function listen<T>(name: string, handler: EventCallback<T>): Promise<UnlistenFn> {
