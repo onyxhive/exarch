@@ -7,7 +7,6 @@ import type { SidePanelView } from "../useWorkbench";
 import { ThreadDetails } from "./ThreadDetails";
 import { cn, FOCUS_RING } from "./ui";
 
-const WIDE_WINDOW_WIDTH = 1200;
 const TOOL_BUTTON_WIDTH = 30;
 const CAPSULE_PADDING = 3;
 const DETAILS_SHORTCUT_CODE = "KeyI";
@@ -116,7 +115,7 @@ function useDetailsShortcut(toggle: () => void) {
 
 export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, actions }: ChatHeaderProps) {
   const status = useChatStatus(task);
-  const [isDetailsOpen, setIsDetailsOpen] = useState(() => window.innerWidth >= WIDE_WINDOW_WIDTH);
+  const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const isDetailsShown = isDetailsOpen && !isSidePanelOpen;
 
   function toggleDetails() {
