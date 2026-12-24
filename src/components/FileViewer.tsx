@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AtSign, Check, Copy, SquareArrowOutUpRight } from "lucide-react";
+import { AtSign, Check, Copy, SquareArrowOutUpRight, X } from "lucide-react";
 import { highlightedHtml, languageOf } from "../highlight";
 import type { FileContent } from "../workbenchApi";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
@@ -16,6 +16,7 @@ const SOURCE_TONES = cn(
 export interface FileViewerActions {
   onMention: (path: string) => void;
   onOpenInEditor: (() => void) | null;
+  onClose: () => void;
 }
 
 interface FileViewerProps {
@@ -111,6 +112,9 @@ export function FileViewer({ path, content, error, editorName, actions }: FileVi
             <SquareArrowOutUpRight />
           </button>
         </span>
+        <button type="button" className={ICON_BUTTON} aria-label="Close file" title="Close file" onClick={actions.onClose}>
+          <X />
+        </button>
       </header>
       <ViewerBody content={content} error={error} path={path} />
     </section>

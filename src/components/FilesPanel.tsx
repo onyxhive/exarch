@@ -254,8 +254,8 @@ export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) 
   const editor = preferredOf(useEditors().data ?? [], preferredEditor);
   const projectFiles = useProjectFiles(target);
   const [query, setQuery] = useState("");
-  const [chosenPath, setChosenPath] = useState<string | null>(null);
-  const selectedPath = chosenPath ?? changed.keys().next().value ?? null;
+  const [chosenPath, setChosenPath] = useState<string | null | undefined>(undefined);
+  const selectedPath = chosenPath === undefined ? (changed.keys().next().value ?? null) : chosenPath;
   const file = useLoaded(selectedPath === null ? null : `${task.id}:${selectedPath}:${task.status}`, () =>
     explorerApi.readFile(target, selectedPath ?? ROOT_PATH),
   );
@@ -313,6 +313,7 @@ export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) 
           actions={{
             onMention: (path) => insertIntoComposer(`@${path} `),
             onOpenInEditor: editor ? openInEditor : null,
+            onClose: () => setChosenPath(null),
           }}
         />
       )}
