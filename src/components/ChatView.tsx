@@ -31,7 +31,7 @@ import { RestMark, WorkingRow } from "./WorkingRow";
 
 export interface ChatActions {
   onDecide: (requestId: string, decision: PermissionDecision, suggestion?: RuleScope) => void;
-  onReply: (text: string, images: ImageAttachment[]) => void;
+  onReply: (text: string, images: ImageAttachment[]) => Promise<boolean>;
   onAnswer: (requestId: string, answers: Record<string, string>) => void;
   onStop: () => void;
   onChangeChoice: (choice: AgentChoice) => void;
@@ -269,15 +269,13 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     feedWindow.track(element, isFollowingRef.current);
   }
 
-  function submit(text: string, images: ImageAttachment[]) {
+  function submit(text: string, images: ImageAttachment[]): Promise<boolean> {
     isFollowingRef.current = true;
     scrollToBottom("smooth");
-    if (!question) {
-      actions.onReply(text, images);
-      return;
-    }
+    if (!question) return actions.onReply(text, images);
     const completed = answers.submit(text);
     if (completed) actions.onAnswer(question.requestId, completed);
+    return Promise.resolve(true);
   }
 
   const isUltracodeAvailable = useUltracodeAvailability(task.command, task.projectId, task.model);

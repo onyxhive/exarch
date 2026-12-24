@@ -34,7 +34,7 @@ interface ComposerProps {
   placeholder: string;
   variant: "hero" | "reply";
   suggestionSources: SuggestionSources;
-  onSubmit: (text: string, images: ImageAttachment[]) => void;
+  onSubmit: (text: string, images: ImageAttachment[]) => Promise<boolean>;
   controls?: ReactNode;
   agentControls?: ReactNode;
   drawer?: ReactNode;
@@ -139,6 +139,9 @@ export function Composer(props: ComposerProps) {
   const [dismissedStart, setDismissedStart] = useState<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pendingCaret = useRef<number | null>(null);
+  const latestText = useRef(text);
+  latestText.current = text;
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const listId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const attachments = useImageAttachments(initialDraft.images);
@@ -164,7 +167,7 @@ export function Composer(props: ComposerProps) {
   const hasImages = attachments.images.length > 0;
   const machineBlockedReason = useSendBlockedReason();
   const blockedReason = sendBlockedReason ?? machineBlockedReason;
-  const canSubmit = (hasText || hasImages || canSubmitEmpty) && blockedReason === undefined;
+  const canSubmit = (hasText || hasImages || canSubmitEmpty) && blockedReason === undefined && !isSubmitting;
   const showsStop = !hasText && !hasImages && !canSubmitEmpty;
 
   useLayoutEffect(() => {
@@ -255,13 +258,19 @@ export function Composer(props: ComposerProps) {
     attachFiles(event.dataTransfer.files);
   }
 
-  function submit() {
+  async function submit() {
     if (!canSubmit) return;
-    onSubmit(text.trim(), attachments.images);
-    saveDraft(draftKey, EMPTY_DRAFT);
+    const submittedText = text;
+    setIsSubmitting(true);
+    const isSent = await onSubmit(submittedText.trim(), attachments.images).finally(() => setIsSubmitting(false));
+    if (!isSent) return;
+    const typedSince = latestText.current.startsWith(submittedText)
+      ? latestText.current.slice(submittedText.length).trimStart()
+      : latestText.current;
+    saveDraft(draftKey, { ...EMPTY_DRAFT, text: typedSince });
     attachments.clear();
-    setText("");
-    setCaret(0);
+    setText(typedSince);
+    setCaret(typedSince.length);
   }
 
   function menuActions(): Record<string, () => void> {
@@ -289,7 +298,7 @@ export function Composer(props: ComposerProps) {
     const hasModifier = event.metaKey || event.ctrlKey;
     if (hasModifier !== sendNeedsModifier(text)) return;
     event.preventDefault();
-    submit();
+    void submit();
   }
 
   const suggestionMenu = hasSuggestions ? (
@@ -425,7 +434,7 @@ export function Composer(props: ComposerProps) {
                 type="button"
                 aria-label={submitLabel}
                 disabled={!canSubmit}
-                onClick={submit}
+                onClick={() => void submit()}
                 className={cn(
                   "relative ms-1 flex size-8 items-center justify-center rounded-full bg-control text-soft",
                   "transition-[background-color,color,scale] duration-150 ease-fluid enabled:cursor-pointer",

@@ -86,18 +86,29 @@ export function useChats(input: ChatsInput) {
     return () => subscriptions.forEach((subscription) => subscription.then((unlisten) => unlisten()));
   }, []);
 
-  async function send(chatId: string, text: string, attachments: ImageAttachment[]) {
-    if (!isActiveMachineOnline()) {
-      report(OFFLINE_SEND);
-      return;
-    }
+  async function deliveryProblem(chatId: string, text: string, attachments: ImageAttachment[]): Promise<string | null> {
     try {
       await api.sendMessage(chatId, text, attachments);
+      return null;
     } catch (error) {
-      const unsent = (feed: ChatFeed) => withSentMessage(feed, text, attachments);
-      updateFeed(chatId, (feed) => reduceFeed(unsent(feed), { kind: "processExited", message: String(error) }));
       report(error);
+      return String(error);
     }
+  }
+
+  async function send(chatId: string, text: string, attachments: ImageAttachment[]): Promise<boolean> {
+    if (!isActiveMachineOnline()) {
+      report(OFFLINE_SEND);
+      return false;
+    }
+    return (await deliveryProblem(chatId, text, attachments)) === null;
+  }
+
+  async function sendFirstMessage(chatId: string, text: string, attachments: ImageAttachment[]) {
+    const problem = await deliveryProblem(chatId, text, attachments);
+    if (problem === null) return;
+    const unsent = (feed: ChatFeed) => withSentMessage(feed, text, attachments);
+    updateFeed(chatId, (feed) => reduceFeed(unsent(feed), { kind: "processExited", message: problem }));
   }
 
   async function startChat(start: ChatStart): Promise<Chat | null> {
@@ -107,7 +118,7 @@ export function useChats(input: ChatsInput) {
       upsertChat(chat);
       requestedHistories.current.add(chat.id);
       setFeeds((current) => ({ ...current, [chat.id]: EMPTY_FEED }));
-      void send(chat.id, text, attachments);
+      void sendFirstMessage(chat.id, text, attachments);
       return chat;
     } catch (error) {
       report(error);

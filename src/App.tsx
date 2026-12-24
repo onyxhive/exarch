@@ -284,6 +284,7 @@ export default function App() {
     rememberProject(projectId);
     const chat = await startChat(chatStart);
     if (chat) setSelectedTaskId(chat.id);
+    return chat !== null;
   }
 
   function openChat(chatId: string) {
@@ -311,7 +312,8 @@ export default function App() {
   }
 
   const chatActions: ChatActions = {
-    onReply: (text, images) => withSelectedChat((chatId) => chatState.send(chatId, text, images)),
+    onReply: (text, images) =>
+      selectedTaskId ? chatState.send(selectedTaskId, text, images) : Promise.resolve(false),
     onDecide: (requestId, decision, suggestion) =>
       withSelectedChat((chatId) => chatState.decide(chatId, requestId, decision, suggestion)),
     onAnswer: (requestId, answers) => withSelectedChat((chatId) => chatState.answer(chatId, requestId, answers)),

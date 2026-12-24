@@ -29,7 +29,7 @@ interface NewChatProps {
   initialChoice: AgentChoice;
   initialPermissionMode: PermissionMode;
   projectId: string | null;
-  onStart: (start: ChatStart) => void;
+  onStart: (start: ChatStart) => Promise<boolean>;
   onPickProject: (projectId: string) => void;
   onPickPermissionMode: (mode: PermissionMode) => void;
   onAddProject: () => void;
@@ -152,10 +152,10 @@ export function NewChat(props: NewChatProps) {
     props.onPickPermissionMode(mode);
   }
 
-  function start(text: string, attachments: ImageAttachment[]) {
-    if (!project) return;
+  function start(text: string, attachments: ImageAttachment[]): Promise<boolean> {
+    if (!project) return Promise.resolve(false);
     const options = { permissionMode, fastMode, ultracode, agent };
-    onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
+    return onStart({ ...resolvedChoice, ...options, text, attachments, projectId: project.id });
   }
 
   if (!project) {
