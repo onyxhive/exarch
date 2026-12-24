@@ -59,10 +59,11 @@ const STREAMING_ACTIVITY = "Writing";
 const MS_PER_SECOND = 1000;
 
 const TIMELINE_END_GAP = 16;
-const BOTTOM_TOLERANCE = 2;
+const FOLLOW_ZONE_PX = 80;
+const BOTTOM_TOLERANCE_PX = 2;
 
-function isAtBottom(element: HTMLElement): boolean {
-  return element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_TOLERANCE;
+function distanceFromBottom(element: HTMLElement): number {
+  return element.scrollHeight - element.scrollTop - element.clientHeight;
 }
 
 function hasSelectionIn(element: HTMLElement | null): boolean {
@@ -207,12 +208,13 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const lockReasonFor: OptionLock = (change) =>
     isTurnActive && needsRespawn(task, change) ? RESPAWN_LOCKED : undefined;
 
-  function scrollToBottom() {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+  function scrollToBottom(behavior: ScrollBehavior = "instant") {
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior });
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     isFollowingRef.current = true;
+    lastScrollTopRef.current = 0;
     scrollToBottom();
   }, [task.id]);
 
@@ -240,12 +242,16 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   function followScrollIntent(element: HTMLDivElement) {
     const hasScrolledUp = element.scrollTop < lastScrollTopRef.current;
     lastScrollTopRef.current = element.scrollTop;
-    isFollowingRef.current = isAtBottom(element) || (isFollowingRef.current && !hasScrolledUp);
+    const distance = distanceFromBottom(element);
+    const isAtBottom = distance <= BOTTOM_TOLERANCE_PX;
+    const isNearBottom = distance <= FOLLOW_ZONE_PX;
+    isFollowingRef.current = isAtBottom || (!hasScrolledUp && (isFollowingRef.current || isNearBottom));
     feedWindow.track(element, isFollowingRef.current);
   }
 
   function submit(text: string, images: ImageAttachment[]) {
     isFollowingRef.current = true;
+    scrollToBottom("smooth");
     if (!question) {
       actions.onReply(text, images);
       return;
