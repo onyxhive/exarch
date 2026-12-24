@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import {
   CHAT_EVENT,
   CHAT_OPTION_REJECTED,

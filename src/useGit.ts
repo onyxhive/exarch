@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import { CHAT_EVENT, type AgentEvent, type ChatEventPayload } from "./agentEvents";
 import { agentApi, gitApi, prApi, type GitTarget } from "./gitApi";
 import type { Subagent } from "./types";

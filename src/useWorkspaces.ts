@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import { api, type Settings } from "./api";
 import type { ColorTone } from "./colorTones";
 import type { Tag, Workspace, WorkspaceLogo } from "./types";

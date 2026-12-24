@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { call } from "./backend";
 import type {
   Chat,
   CommitResult,
@@ -37,43 +37,43 @@ export function ghProblemOf(error: unknown): GhProblem | null {
 }
 
 export const gitApi = {
-  status: (target: GitTarget) => invoke<GitStatus>("git_status", { target }),
-  branches: (target: GitTarget) => invoke<GitBranches>("git_branches", { target }),
+  status: (target: GitTarget) => call<GitStatus>("git_status", { target }),
+  branches: (target: GitTarget) => call<GitBranches>("git_branches", { target }),
   checkout: (target: GitTarget, branch: string, force = false) =>
-    invoke<GitStatus>("git_checkout", { target, branch, force }),
+    call<GitStatus>("git_checkout", { target, branch, force }),
   createBranch: (target: GitTarget, name: string, from: string | null = null, force = false) =>
-    invoke<GitStatus>("git_create_branch", { target, name, from, force }),
+    call<GitStatus>("git_create_branch", { target, name, from, force }),
   commit: (target: GitTarget, message: string, files: string[] | null = null) =>
-    invoke<CommitResult>("git_commit", { target, message, files }),
-  push: (target: GitTarget) => invoke<GitStatus>("git_push", { target }),
-  removeChatWorktree: (chatId: string) => invoke<Chat>("remove_chat_worktree", { chatId }),
-  sessionWorktrees: (chatId: string) => invoke<SessionWorktree[]>("list_session_worktrees", { chatId }),
+    call<CommitResult>("git_commit", { target, message, files }),
+  push: (target: GitTarget) => call<GitStatus>("git_push", { target }),
+  removeChatWorktree: (chatId: string) => call<Chat>("remove_chat_worktree", { chatId }),
+  sessionWorktrees: (chatId: string) => call<SessionWorktree[]>("list_session_worktrees", { chatId }),
   sessionWorktreeDiff: (chatId: string, worktreePath: string, file: string | null) =>
-    invoke<GitDiff>("session_worktree_diff", { chatId, worktreePath, file }),
+    call<GitDiff>("session_worktree_diff", { chatId, worktreePath, file }),
 };
 
 export const prApi = {
   list: (projectId: string, state: PrState = "open", author: PrAuthorFilter = "everyone") =>
-    invoke<PullRequest[]>("pr_list", { projectId, state, author }),
-  view: (projectId: string, number: number) => invoke<PullRequestDetail>("pr_view", { projectId, number }),
+    call<PullRequest[]>("pr_list", { projectId, state, author }),
+  view: (projectId: string, number: number) => call<PullRequestDetail>("pr_view", { projectId, number }),
   forBranch: (projectId: string, branch: string) =>
-    invoke<PullRequest | null>("pr_for_branch", { projectId, branch }),
-  checks: (projectId: string, number: number) => invoke<PrCheck[]>("pr_checks", { projectId, number }),
-  diff: (projectId: string, number: number) => invoke<GitDiff>("pr_diff", { projectId, number }),
-  create: (target: GitTarget, draft: PullRequestDraft) => invoke<PullRequestDetail>("pr_create", { target, draft }),
+    call<PullRequest | null>("pr_for_branch", { projectId, branch }),
+  checks: (projectId: string, number: number) => call<PrCheck[]>("pr_checks", { projectId, number }),
+  diff: (projectId: string, number: number) => call<GitDiff>("pr_diff", { projectId, number }),
+  create: (target: GitTarget, draft: PullRequestDraft) => call<PullRequestDetail>("pr_create", { target, draft }),
   merge: (projectId: string, number: number, method: MergeMethod) =>
-    invoke<void>("pr_merge", { projectId, number, method }),
+    call<void>("pr_merge", { projectId, number, method }),
   projectsForRepository: (owner: string, name: string) =>
-    invoke<string[]>("pr_projects_for_repository", { owner, name }),
+    call<string[]>("pr_projects_for_repository", { owner, name }),
 };
 
 export const agentApi = {
-  subagents: (chatId: string) => invoke<Subagent[]>("list_subagents", { chatId }),
+  subagents: (chatId: string) => call<Subagent[]>("list_subagents", { chatId }),
 };
 
 export const desktopApi = {
-  revealProject: (target: GitTarget) => invoke<void>("reveal_project", { target }),
-  editors: () => invoke<Editor[]>("list_editors"),
-  openInEditor: (target: GitTarget, editorId: EditorId) => invoke<void>("open_in_editor", { target, editorId }),
+  revealProject: (target: GitTarget) => call<void>("reveal_project", { target }),
+  editors: () => call<Editor[]>("list_editors"),
+  openInEditor: (target: GitTarget, editorId: EditorId) => call<void>("open_in_editor", { target, editorId }),
 };
 

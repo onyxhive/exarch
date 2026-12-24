@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
@@ -167,6 +167,11 @@ export function closeTerminal(terminalId: string) {
     else activeByChat.delete(session.chatId);
   }
   notify();
+}
+
+export function closeAllTerminals() {
+  [...sessions].forEach((session) => closeTerminal(session.id));
+  labelCounts.clear();
 }
 
 export function selectTerminal(session: TerminalSession) {

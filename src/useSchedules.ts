@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import { api } from "./api";
 import { SCHEDULES_UPDATED, type Schedule } from "./schedules";
 

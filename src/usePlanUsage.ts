@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { listen } from "./backend";
 import { api } from "./api";
 import { USAGE_UPDATED, type UsageReport } from "./planUsage";
 
