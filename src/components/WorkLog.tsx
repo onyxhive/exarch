@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import {
   Bot,
   ChevronRight,
@@ -123,9 +123,10 @@ interface WorkGroupProps {
   steps: Step[];
   workedSeconds: number | null;
   liveStepId: string | null;
+  agents?: ReactNode;
 }
 
-export function WorkGroup({ steps, workedSeconds, liveStepId }: WorkGroupProps) {
+export function WorkGroup({ steps, workedSeconds, liveStepId, agents }: WorkGroupProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const editedFiles = useMemo(() => fileEditsOf(steps), [steps]);
   const label = workedSeconds === null ? summarizeSteps(steps) : `Worked for ${formatDuration(workedSeconds)}`;
@@ -158,6 +159,7 @@ export function WorkGroup({ steps, workedSeconds, liveStepId }: WorkGroupProps) 
           ))}
         </ul>
       )}
+      {isExpanded && agents}
       <EditedFiles files={editedFiles} />
     </div>
   );

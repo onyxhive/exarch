@@ -3,11 +3,13 @@ import { CircleStop } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { remarkMentions } from "../remarkMentions";
 import type { FeedItem, ImageAttachment } from "../types";
+import { TurnAgents } from "./ActivityTray";
 import { CopyButton } from "./CopyButton";
 import { ImageThumbnail } from "./ImageThumbnail";
 import { Markdown } from "./Markdown";
 import { useMentionTargets } from "./MentionText";
 import { cn } from "./ui";
+import type { SubagentEntry } from "./useSubagentEntries";
 import { WorkGroup } from "./WorkLog";
 
 interface FeedItemViewProps {
@@ -15,6 +17,7 @@ interface FeedItemViewProps {
   liveStepId: string | null;
   workedSeconds: number | null;
   isTurnReply: boolean;
+  turnAgents?: SubagentEntry[];
 }
 
 type AgentItem = Extract<FeedItem, { kind: "agent" }>;
@@ -165,14 +168,21 @@ function InterruptedDivider() {
 }
 
 export const FeedItemView = memo(function FeedItemView(props: FeedItemViewProps) {
-  const { item, liveStepId, workedSeconds, isTurnReply } = props;
+  const { item, liveStepId, workedSeconds, isTurnReply, turnAgents } = props;
   switch (item.kind) {
     case "user":
       return <UserMessage text={item.text} time={item.time} images={item.images ?? []} />;
     case "agent":
       return <AssistantMessage item={item} isTurnReply={isTurnReply} />;
     case "steps":
-      return <WorkGroup steps={item.steps} workedSeconds={workedSeconds} liveStepId={liveStepId} />;
+      return (
+        <WorkGroup
+          steps={item.steps}
+          workedSeconds={workedSeconds}
+          liveStepId={liveStepId}
+          agents={turnAgents && <TurnAgents agents={turnAgents} />}
+        />
+      );
     case "note":
       return (
         <SystemDivider title={item.text}>

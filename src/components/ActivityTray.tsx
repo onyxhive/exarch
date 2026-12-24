@@ -124,7 +124,14 @@ function ShellLine({ shell }: { shell: RunningShell }) {
   );
 }
 
-function AgentPopover({ agent }: { agent: SubagentEntry }) {
+type PopoverPlacement = "above" | "below";
+
+const POPOVER_PLACEMENT: Record<PopoverPlacement, string> = {
+  above: "bottom-full left-3 mb-2 origin-bottom-left",
+  below: "top-full left-0 mt-1 origin-top-left",
+};
+
+function AgentPopover({ agent, placement = "above" }: { agent: SubagentEntry; placement?: PopoverPlacement }) {
   const shortPaths = useShortPaths();
   const seconds = useAgentSeconds(agent);
   const title = subagentTitle(agent);
@@ -134,8 +141,9 @@ function AgentPopover({ agent }: { agent: SubagentEntry }) {
       aria-label={title}
       tabIndex={0}
       className={cn(
-        "surface-pop absolute bottom-full left-3 z-30 mb-2 max-h-[min(460px,calc(100dvh-120px))] w-95 max-w-[calc(100%-24px)]",
-        "origin-bottom-left overflow-y-auto overscroll-contain px-3 pt-3.5 pb-3 outline-none",
+        "surface-pop absolute z-30 max-h-[min(460px,calc(100dvh-120px))] w-95 max-w-[calc(100%-24px)]",
+        "overflow-y-auto overscroll-contain px-3 pt-3.5 pb-3 outline-none",
+        POPOVER_PLACEMENT[placement],
         "transition-[opacity,scale] duration-200 ease-fluid starting:scale-94 starting:opacity-0",
       )}
     >
@@ -254,6 +262,32 @@ export function ActivityTray({ agents, shells, isVisible, isOpen, onToggleOpen }
           </section>
         </div>
       </div>
+    </div>
+  );
+}
+
+export function TurnAgents({ agents }: { agents: SubagentEntry[] }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [openAgentId, setOpenAgentId] = useState<string | null>(null);
+  const closePopover = useCallback(() => setOpenAgentId(null), []);
+  const openAgent = agents.find((agent) => agent.toolUseId === openAgentId);
+  useDismiss(rootRef, openAgent !== undefined, closePopover);
+  return (
+    <div ref={rootRef} className="relative">
+      <ul aria-label="Agents">
+        {agents.map((agent) => {
+          const isAgentOpen = agent.toolUseId === openAgent?.toolUseId;
+          return (
+            <AgentLine
+              key={agent.toolUseId}
+              agent={agent}
+              isOpen={isAgentOpen}
+              onToggle={() => setOpenAgentId(isAgentOpen ? null : agent.toolUseId)}
+            />
+          );
+        })}
+      </ul>
+      {openAgent && <AgentPopover agent={openAgent} placement="below" />}
     </div>
   );
 }

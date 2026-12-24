@@ -124,6 +124,25 @@ function currentTurnAgentIds(feed: FeedItem[]): Set<string> {
   return new Set(feed.slice(turnStart + 1).flatMap((item) => (item.kind === "subagent" ? [item.toolUseId] : [])));
 }
 
+function turnAgentsBySteps(feed: FeedItem[], agents: SubagentEntry[]): Map<number, SubagentEntry[]> {
+  const byIndex = new Map<number, SubagentEntry[]>();
+  let turnAgentIds = new Set<string>();
+  let firstStepsIndex: number | null = null;
+  function closeTurn() {
+    const turnAgents = agents.filter((agent) => turnAgentIds.has(agent.toolUseId));
+    if (firstStepsIndex !== null && turnAgents.length > 0) byIndex.set(firstStepsIndex, turnAgents);
+    turnAgentIds = new Set();
+    firstStepsIndex = null;
+  }
+  feed.forEach((item, index) => {
+    if (item.kind === "user") closeTurn();
+    if (item.kind === "steps") firstStepsIndex ??= index;
+    if (item.kind === "subagent") turnAgentIds.add(item.toolUseId);
+  });
+  closeTurn();
+  return byIndex;
+}
+
 function trayAgentsOf(task: Task, agents: SubagentEntry[]): SubagentEntry[] {
   const currentTurn = currentTurnAgentIds(task.feed);
   return agents.filter((agent) => agent.status === "running" || currentTurn.has(agent.toolUseId));
@@ -179,6 +198,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const feedWindow = useFeedWindow(feedBlocks(task.feed), scrollRef);
   const agents = useSubagentEntries(task);
   const trayAgents = trayAgentsOf(task, agents);
+  const turnAgents = turnAgentsBySteps(task.feed, agents);
   const shells = runningShells(task);
   const models = capabilities?.models ?? [];
   const efforts = effortOptionsFor(models.find((model) => model.value === task.model));
@@ -297,6 +317,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                   liveStepId={liveStepIdWithin(block.item, liveStepId)}
                   workedSeconds={workedSecondsAt(task.feed, block.index)}
                   isTurnReply={turnReplies.has(block.index)}
+                  turnAgents={turnAgents.get(block.index)}
                 />
               ))}
               {isRunning && (
