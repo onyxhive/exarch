@@ -436,8 +436,10 @@ function PickerPanel(props: PickerPanelProps) {
       <div className="col-span-full flex items-center gap-1 border-t border-line-2 p-2">
         {fastMode && <SpeedToggle {...fastMode} />}
         <span className="grow" />
-        {agentType && <AgentTypeMenu {...agentType} lockReasonFor={lockReasonFor} />}
-        <PermissionModeMenu mode={permissionMode} onPick={onPermissionModeChange} lockReasonFor={lockReasonFor} />
+        <div className="relative flex items-center gap-1">
+          {agentType && <AgentTypeMenu {...agentType} lockReasonFor={lockReasonFor} />}
+          <PermissionModeMenu mode={permissionMode} onPick={onPermissionModeChange} lockReasonFor={lockReasonFor} />
+        </div>
       </div>
     </div>
   );

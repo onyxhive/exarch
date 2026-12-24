@@ -1,4 +1,5 @@
-import { Bot, ChevronsUpDown } from "lucide-react";
+import { useId } from "react";
+import { Bot, ChevronsUpDown, Lock } from "lucide-react";
 import type { AgentProfile } from "../agentEvents";
 import { agentLabelOf, MAIN_AGENT, MAIN_AGENT_DESCRIPTION } from "../agentTypes";
 import type { OptionLock } from "../liveOptions";
@@ -34,38 +35,56 @@ export const FOOTER_MENU_POPUP = cn(
 
 export const FOOTER_MENU_ROW = cn(MENU_ITEM, "py-[5px]");
 
+const AGENT_ROW = cn(FOOTER_MENU_ROW, "shrink-0 items-start");
+
 interface AgentRowProps {
   profile: AgentProfile;
   isSelected: boolean;
-  lockReason?: string;
+  isLocked: boolean;
   onPick: () => void;
 }
 
-function AgentRow({ profile, isSelected, lockReason, onPick }: AgentRowProps) {
+function AgentRow({ profile, isSelected, isLocked, onPick }: AgentRowProps) {
   return (
     <button
       type="button"
       role="menuitemradio"
       aria-checked={isSelected}
-      title={lockReason}
-      disabled={lockReason !== undefined}
-      className={FOOTER_MENU_ROW}
+      disabled={isLocked}
+      className={AGENT_ROW}
       onClick={onPick}
     >
-      <span className="grid min-w-0 flex-1">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate">{agentLabelOf(profile.name)}</span>
         {profile.description && (
           <span className="line-clamp-2 text-[12.5px] leading-4 font-normal text-soft">{profile.description}</span>
         )}
       </span>
-      <OptionCheck isSelected={isSelected} />
+      <span className="flex h-4.5 shrink-0 items-center">
+        <OptionCheck isSelected={isSelected} />
+      </span>
     </button>
+  );
+}
+
+function LockNote({ id, reason }: { id: string; reason: string }) {
+  return (
+    <p id={id} className="mx-[5px] mb-1 flex gap-2 rounded-menu-item bg-pop-on px-2 py-1.5 text-[12.5px] leading-4 text-soft">
+      <Lock aria-hidden="true" className="mt-px size-3.5 shrink-0" strokeWidth={1.8} />
+      {reason}
+    </p>
   );
 }
 
 export function AgentTypeMenu({ agents, agent, onChange, lockReasonFor }: AgentTypeMenuProps) {
   const popup = usePopup();
+  const lockNoteId = useId();
   const label = agentLabelOf(agent);
+  const rows = [MAIN_AGENT_PROFILE, ...agents].map((profile) => ({
+    profile,
+    lockReason: lockReasonFor?.({ agent: profile.name }),
+  }));
+  const lockReason = rows.find((row) => row.lockReason !== undefined)?.lockReason;
 
   function pick(name: string) {
     onChange(name);
@@ -73,7 +92,7 @@ export function AgentTypeMenu({ agents, agent, onChange, lockReasonFor }: AgentT
   }
 
   return (
-    <div className="relative" ref={popup.rootRef}>
+    <div ref={popup.rootRef}>
       <button
         type="button"
         aria-haspopup="menu"
@@ -87,16 +106,22 @@ export function AgentTypeMenu({ agents, agent, onChange, lockReasonFor }: AgentT
         <ChevronsUpDown className="size-3.25" strokeWidth={2} />
       </button>
       {popup.isOpen && (
-        <div role="menu" aria-label="Agent type" className={FOOTER_MENU_POPUP}>
+        <div
+          role="menu"
+          aria-label="Agent type"
+          aria-describedby={lockReason ? lockNoteId : undefined}
+          className={FOOTER_MENU_POPUP}
+        >
           <MenuLabel>Agent type</MenuLabel>
-          <div className="flex min-h-0 flex-col gap-px overflow-y-auto">
-            {[MAIN_AGENT_PROFILE, ...agents].map((profile) => (
+          {lockReason && <LockNote id={lockNoteId} reason={lockReason} />}
+          <div className="flex min-h-0 flex-col gap-px overflow-y-auto overscroll-contain">
+            {rows.map((row) => (
               <AgentRow
-                key={profile.name}
-                profile={profile}
-                isSelected={profile.name === agent}
-                lockReason={lockReasonFor?.({ agent: profile.name })}
-                onPick={() => pick(profile.name)}
+                key={row.profile.name}
+                profile={row.profile}
+                isSelected={row.profile.name === agent}
+                isLocked={row.lockReason !== undefined}
+                onPick={() => pick(row.profile.name)}
               />
             ))}
           </div>
