@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronRight, FolderPlus, GitPullRequest, Search, Settings, SquarePen, Undo2, X } from "lucide-react";
 import type { CollapsedSections } from "../collapsedSections";
-import { canSettle, isBlocked, STATUS_WORD, statusSectionsOf, waitingTasksOf } from "../status";
+import { isBlocked, STATUS_WORD, statusSectionsOf, waitingTasksOf } from "../status";
 import type { Task, TaskStatus, Workspace } from "../types";
 import { useMessageMatches } from "../useMessageMatches";
 import { LiveMark, ProjectMark } from "./SidebarMarks";
@@ -125,7 +125,6 @@ function ThreadRow(props: ThreadRowProps) {
   const { task, projectName, isActive, isUnread, isPeeked, isSpaced, now, actions } = props;
   const tone = rowToneOf(task, isUnread, isActive);
   const isSettled = task.status === "done";
-  const canToggleDone = isSettled || canSettle(task.status);
   const settleLabel = isSettled ? "Reopen" : "Mark done";
   const isWaitingRow = task.status !== "running" && !isSettled;
   const dotClass = checksDotClass(task);
@@ -157,7 +156,7 @@ function ThreadRow(props: ThreadRowProps) {
           <span className={cn("min-w-0 truncate", (isBlocked(task.status) || isActive) && "text-text")}>
             {projectName}
           </span>
-          <span className={cn("ms-auto flex shrink-0", canToggleDone && "group-hover/row:invisible")}>
+          <span className={cn("ms-auto flex shrink-0", "group-hover/row:invisible")}>
             <RowStatus task={task} tone={tone.status} now={now} />
           </span>
         </span>
@@ -173,22 +172,20 @@ function ThreadRow(props: ThreadRowProps) {
           {isWaitingRow && <time className="ms-auto shrink-0 ps-1">{task.elapsed}</time>}
         </span>
       </button>
-      {canToggleDone && (
-        <button
-          type="button"
-          tabIndex={-1}
-          aria-label={`${settleLabel}: ${task.title}`}
-          title={`${settleLabel} (E)`}
-          onClick={() => props.onSettle(task)}
-          className={cn(
-            "pointer-events-none absolute top-[5px] right-1.5 grid size-6 cursor-pointer place-items-center rounded-full",
-            "bg-control text-bright opacity-0 transition-opacity duration-100 hover:bg-control-on",
-            "group-hover/row:pointer-events-auto group-hover/row:opacity-100 [&_svg]:size-3.5",
-          )}
-        >
-          {isSettled ? <Undo2 /> : <Check />}
-        </button>
-      )}
+      <button
+        type="button"
+        tabIndex={-1}
+        aria-label={`${settleLabel}: ${task.title}`}
+        title={`${settleLabel} (E)`}
+        onClick={() => props.onSettle(task)}
+        className={cn(
+          "pointer-events-none absolute top-[5px] right-1.5 grid size-6 cursor-pointer place-items-center rounded-full",
+          "bg-control text-bright opacity-0 transition-opacity duration-100 hover:bg-control-on",
+          "group-hover/row:pointer-events-auto group-hover/row:opacity-100 [&_svg]:size-3.5",
+        )}
+      >
+        {isSettled ? <Undo2 /> : <Check />}
+      </button>
     </li>
   );
 }
@@ -362,7 +359,6 @@ export function Sidebar(props: SidebarProps) {
       actions.onReopen(task.id);
       return;
     }
-    if (!canSettle(task.status)) return;
     actions.onMarkDone(task.id);
     setMarkedDone({ taskId: task.id, previous: task.status });
   }
@@ -419,7 +415,6 @@ export function Sidebar(props: SidebarProps) {
 
   function rowKey(event: KeyboardEvent<HTMLButtonElement>, task: Task) {
     if (event.key.toLowerCase() === "e" && !event.metaKey && !event.ctrlKey && !event.altKey) {
-      if (task.status !== "done" && !canSettle(task.status)) return;
       settle(task);
       event.preventDefault();
       return;

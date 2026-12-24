@@ -32,7 +32,6 @@ export const STATUS_WORD: Record<TaskStatus, string> = {
 
 const WAITING_RANK: Partial<Record<TaskStatus, number>> = { permission: 0, question: 0, failed: 1, review: 2 };
 const BLOCKED_STATUSES: TaskStatus[] = ["permission", "question"];
-const SETTLEABLE_STATUSES: TaskStatus[] = ["review", "failed"];
 const TURN_ACTIVE_STATUSES: TaskStatus[] = ["running", "permission", "question"];
 const LATEST_MESSAGE_FIRST_GROUP_IDS = new Set(["waiting", "running"]);
 
@@ -42,10 +41,6 @@ export function isWaiting(status: TaskStatus): boolean {
 
 export function isBlocked(status: TaskStatus): boolean {
   return BLOCKED_STATUSES.includes(status);
-}
-
-export function canSettle(status: TaskStatus): boolean {
-  return SETTLEABLE_STATUSES.includes(status);
 }
 
 export function isTurnActiveStatus(status: TaskStatus): boolean {
