@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, type WheelEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, type KeyboardEvent, type WheelEvent } from "react";
 import { effortOptionsFor, modelChoices } from "../agentChoices";
 import { needsRespawn, RESPAWN_LOCKED, type OptionLock } from "../liveOptions";
 import { mentionTargetsOf } from "../mentions";
@@ -61,9 +61,14 @@ const MS_PER_SECOND = 1000;
 const TIMELINE_END_GAP = 16;
 const FOLLOW_ZONE_PX = 80;
 const BOTTOM_TOLERANCE_PX = 2;
+const SCROLL_UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
 
 function distanceFromBottom(element: HTMLElement): number {
   return element.scrollHeight - element.scrollTop - element.clientHeight;
+}
+
+function isScrollUpKey(event: KeyboardEvent<HTMLElement>): boolean {
+  return SCROLL_UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey);
 }
 
 function hasSelectionIn(element: HTMLElement | null): boolean {
@@ -177,6 +182,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const scrollRef = useRef<HTMLDivElement>(null);
   const isFollowingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
+  const isPointerDownRef = useRef(false);
   const dockRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const dockHeight = useDockHeight(dockRef);
@@ -218,7 +224,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     scrollToBottom();
   }, [task.id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isFollowingRef.current || hasSelectionIn(scrollRef.current)) return;
     scrollToBottom();
   }, [task.feed.length, scrollKey, isRunning, dockHeight]);
@@ -235,8 +241,21 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     return () => observer.disconnect();
   }, []);
 
+  function stopFollowing(element: HTMLElement) {
+    if (element.scrollTop > 0) isFollowingRef.current = false;
+  }
+
   function stopFollowingOnWheelUp(event: WheelEvent<HTMLDivElement>) {
-    if (event.deltaY < 0 && event.currentTarget.scrollTop > 0) isFollowingRef.current = false;
+    if (event.deltaY < 0) stopFollowing(event.currentTarget);
+  }
+
+  function stopFollowingOnScrollUpKey(event: KeyboardEvent<HTMLDivElement>) {
+    if (isScrollUpKey(event)) stopFollowing(event.currentTarget);
+  }
+
+  function holdPointer() {
+    isPointerDownRef.current = true;
+    window.addEventListener("pointerup", () => (isPointerDownRef.current = false), { once: true });
   }
 
   function followScrollIntent(element: HTMLDivElement) {
@@ -245,7 +264,8 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
     const distance = distanceFromBottom(element);
     const isAtBottom = distance <= BOTTOM_TOLERANCE_PX;
     const isNearBottom = distance <= FOLLOW_ZONE_PX;
-    isFollowingRef.current = isAtBottom || (!hasScrolledUp && (isFollowingRef.current || isNearBottom));
+    if (hasScrolledUp && isPointerDownRef.current) isFollowingRef.current = false;
+    if (isAtBottom || (isNearBottom && !hasScrolledUp)) isFollowingRef.current = true;
     feedWindow.track(element, isFollowingRef.current);
   }
 
@@ -305,6 +325,8 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
           <div
             ref={scrollRef}
             onWheel={stopFollowingOnWheelUp}
+            onKeyDown={stopFollowingOnScrollUpKey}
+            onPointerDown={holdPointer}
             onScroll={(event) => followScrollIntent(event.currentTarget)}
             style={{ paddingBottom: dockHeight + TIMELINE_END_GAP }}
             className="details-clear scroll-fade-top min-h-0 flex-1 overflow-y-auto px-5 [overflow-anchor:none]"
