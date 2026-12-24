@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -18,7 +19,7 @@ const MISSING_NAME: &str = "Give the machine a name";
 const LONG_NAME: &str = "Keep the machine name under 64 characters";
 const MALFORMED_TOKEN: &str = "The token should be the 64-character code shown on that machine";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedMachine {
     pub id: String,
@@ -28,13 +29,42 @@ pub struct SavedMachine {
     pub token: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MachineDraft {
     pub name: String,
     pub address: String,
     #[serde(default)]
     pub token: Option<String>,
+}
+
+const HIDDEN_TOKEN: &str = "<hidden>";
+
+fn hidden(token: Option<&str>) -> Option<&'static str> {
+    token.map(|_| HIDDEN_TOKEN)
+}
+
+impl fmt::Debug for SavedMachine {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("SavedMachine")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("address", &self.address)
+            .field("token", &hidden(self.token.as_deref()))
+            .finish()
+    }
+}
+
+impl fmt::Debug for MachineDraft {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("MachineDraft")
+            .field("name", &self.name)
+            .field("address", &self.address)
+            .field("token", &hidden(self.token.as_deref()))
+            .finish()
+    }
 }
 
 impl SavedMachine {
@@ -126,6 +156,14 @@ mod tests {
         assert!(saved_machine_of(draft("onyx", "onyx", Some("short"))).is_err());
         assert!(saved_machine_of(draft(&"n".repeat(65), "onyx", None)).is_err());
         assert!(saved_machine_of(draft("onyx", "onyx", Some(TOKEN))).is_ok());
+    }
+
+    #[test]
+    fn debug_output_never_shows_the_token() {
+        let saved = saved_machine_of(draft("onyx", "onyx", Some(TOKEN))).unwrap();
+        let shown = format!("{saved:?} {:?}", draft("onyx", "onyx", Some(TOKEN)));
+        assert!(!shown.contains(TOKEN));
+        assert!(shown.contains(HIDDEN_TOKEN));
     }
 
     #[test]
