@@ -285,6 +285,11 @@ function runningNote(count: number): string {
 interface MarkedDone {
   taskId: string;
   previous: TaskStatus;
+  markedAt: number;
+}
+
+function stillUndoable(marks: MarkedDone[], now: number): MarkedDone[] {
+  return marks.filter((mark) => now - mark.markedAt < UNDO_MS);
 }
 
 function UndoBar({ onUndo }: { onUndo: () => void }) {
@@ -317,7 +322,7 @@ export function Sidebar(props: SidebarProps) {
   const [peek, setPeek] = useState<PeekState | null>(null);
   const peekTimer = useRef(0);
   const mutedPeekTaskId = useRef<string | null>(null);
-  const [markedDone, setMarkedDone] = useState<MarkedDone | null>(null);
+  const [markedDone, setMarkedDone] = useState<MarkedDone[]>([]);
   const asideRef = useRef<HTMLElement>(null);
   const messageMatches = useMessageMatches(query, workspace.id);
   const isSearching = query.trim().length > 0;
@@ -338,8 +343,9 @@ export function Sidebar(props: SidebarProps) {
   useEffect(() => () => window.clearTimeout(peekTimer.current), []);
 
   useEffect(() => {
-    if (!markedDone) return;
-    const timer = window.setTimeout(() => setMarkedDone(null), UNDO_MS);
+    if (markedDone.length === 0) return;
+    const expiresIn = markedDone[0].markedAt + UNDO_MS - Date.now();
+    const timer = window.setTimeout(() => setMarkedDone((marks) => stillUndoable(marks, Date.now())), expiresIn);
     function undoByShortcut(event: globalThis.KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       const isTyping = target?.matches("input, textarea, [contenteditable]") ?? false;
@@ -360,13 +366,15 @@ export function Sidebar(props: SidebarProps) {
       return;
     }
     actions.onMarkDone(task.id);
-    setMarkedDone({ taskId: task.id, previous: task.status });
+    const mark = { taskId: task.id, previous: task.status, markedAt: Date.now() };
+    setMarkedDone((marks) => [...stillUndoable(marks, mark.markedAt).filter((existing) => existing.taskId !== task.id), mark]);
   }
 
   function undoMarkDone() {
-    if (!markedDone) return;
-    actions.onRestore(markedDone.taskId, markedDone.previous);
-    setMarkedDone(null);
+    const latest = stillUndoable(markedDone, Date.now()).at(-1);
+    if (!latest) return;
+    actions.onRestore(latest.taskId, latest.previous);
+    setMarkedDone((marks) => marks.filter((mark) => mark !== latest));
   }
 
   useEffect(() => {
@@ -592,7 +600,7 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
       <div role="status" aria-live="polite" className="contents">
-        {markedDone && <UndoBar onUndo={undoMarkDone} />}
+        {markedDone.length > 0 && <UndoBar onUndo={undoMarkDone} />}
       </div>
       <div className="flex shrink-0 px-2 pt-1.5 pb-2">
         <div className="capsule-quiet grid flex-1 grid-cols-4">
