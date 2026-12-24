@@ -3,6 +3,7 @@ mod chat_focus;
 mod commands;
 mod desktop;
 mod editors;
+mod machines;
 mod presence;
 mod remote;
 #[cfg(target_os = "macos")]
@@ -97,6 +98,7 @@ fn set_up(app: &mut tauri::App) -> Result<(), Box<dyn Error>> {
     sleep_watch::send_held_phone_alerts_before_sleep(&hive);
     app.manage(FocusedChat::new(hive.desktop_chat_viewer()));
     resume_remote_access(app, &hive);
+    machines::manage_machines(app, &data_dir);
     app.manage(hive);
     app.manage(voice::VoiceRecorder::default());
     Ok(())
@@ -193,6 +195,11 @@ pub fn run() {
             commands::terminal_close,
             commands::list_dir,
             commands::read_file,
+            machines::saved_machines,
+            machines::add_machine,
+            machines::remove_machine,
+            machines::discover_machines,
+            machines::machine_call,
             remote::remote_status,
             remote::set_remote_enabled,
             remote::rotate_remote_token,

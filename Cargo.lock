@@ -1176,6 +1176,7 @@ dependencies = [
  "block2",
  "cpal",
  "dirs",
+ "futures-util",
  "hive-core",
  "hive-server",
  "objc2-app-kit",
@@ -1188,6 +1189,8 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-notification",
  "tauri-plugin-opener",
+ "tokio",
+ "tokio-tungstenite",
  "uuid",
 ]
 
