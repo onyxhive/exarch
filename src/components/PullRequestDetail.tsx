@@ -3,7 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Check, ChevronDown, Circle, X, type LucideIcon } from "lucide-react";
 import { ghProblemOf, prApi } from "../gitApi";
 import { elapsedSince } from "../tasks";
-import type { PrCheck, PullRequestDetail as Detail } from "../types";
+import type { MergeMethod, PrCheck, PullRequestDetail as Detail } from "../types";
 import { usePr } from "../useGit";
 import { useLoaded } from "../useLoaded";
 import { MERGE_METHOD_LABELS, MERGE_METHODS, useMergeMethod } from "../useMergeMethod";
@@ -172,8 +172,12 @@ interface MergeControlProps {
   onMerged: () => void;
 }
 
-function MergeConfirm({ detail, projectId, onMerged, onClose }: MergeControlProps & { onClose: () => void }) {
-  const [method] = useMergeMethod();
+interface MergeConfirmProps extends MergeControlProps {
+  method: MergeMethod;
+  onClose: () => void;
+}
+
+function MergeConfirm({ detail, projectId, method, onMerged, onClose }: MergeConfirmProps) {
   const [isMerging, setIsMerging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -284,6 +288,7 @@ function MergeControl({ detail, projectId, onMerged }: MergeControlProps) {
         <MergeConfirm
           detail={detail}
           projectId={projectId}
+          method={method}
           onMerged={onMerged}
           onClose={() => setIsConfirming(false)}
         />
