@@ -28,6 +28,7 @@ export interface ChatsInput {
 }
 
 const OFFLINE_SEND = "The machine is reconnecting, so the message was not sent";
+const MAX_RESYNC_FAILURES = 2;
 
 function withLiveAfter(history: LineEvent[], live: LineEvent[]): ChatFeed {
   const loaded = new LoadedHistory();
@@ -40,6 +41,7 @@ export function useChats(input: ChatsInput) {
   const [feeds, setFeeds] = useState<Record<string, ChatFeed>>({});
   const chatsRef = useRef(chats);
   const requestedHistories = useRef(new Set<string>());
+  const resyncFailures = useRef(new Map<string, number>());
   const liveDuringLoad = useRef(new Map<string, LineEvent[]>());
   const inputRef = useRef(input);
   chatsRef.current = chats;
@@ -151,6 +153,10 @@ export function useChats(input: ChatsInput) {
   }
 
   async function loadHistory(chatId: string) {
+    if (resyncFailures.current.delete(chatId)) {
+      void resyncHistory(chatId);
+      return;
+    }
     if (requestedHistories.current.has(chatId)) return;
     requestedHistories.current.add(chatId);
     const feed = await fetchFeed(chatId);
@@ -161,9 +167,18 @@ export function useChats(input: ChatsInput) {
     setFeeds((current) => (current[chatId] ? current : { ...current, [chatId]: feed }));
   }
 
-  async function refreshHistory(chatId: string) {
+  async function resyncHistory(chatId: string) {
     const feed = await fetchFeed(chatId);
-    if (feed) setFeeds((current) => ({ ...current, [chatId]: feed }));
+    if (!feed) {
+      resyncFailures.current.set(chatId, (resyncFailures.current.get(chatId) ?? 0) + 1);
+      return;
+    }
+    resyncFailures.current.delete(chatId);
+    setFeeds((current) => ({ ...current, [chatId]: feed }));
+  }
+
+  function isWorthResyncing(chatId: string): boolean {
+    return (resyncFailures.current.get(chatId) ?? 0) < MAX_RESYNC_FAILURES;
   }
 
   const reconnections = useReconnections();
@@ -171,7 +186,7 @@ export function useChats(input: ChatsInput) {
   useEffect(() => {
     if (reconnections === 0) return;
     api.listChats().then(setChats, report);
-    requestedHistories.current.forEach((chatId) => void refreshHistory(chatId));
+    [...requestedHistories.current].filter(isWorthResyncing).forEach((chatId) => void resyncHistory(chatId));
   }, [reconnections]);
 
   async function changeOptions(chatId: string, update: Partial<ChatOptions>) {
