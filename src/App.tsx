@@ -90,7 +90,10 @@ export default function App() {
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const isFullscreen = useIsFullscreen();
-  const workbench = useWorkbench({ onOpenSidePanel: () => setIsSidePanelOpen(true) });
+  const workbench = useWorkbench({
+    chatId: view === "chat" ? selectedTaskId : null,
+    onOpenSidePanel: () => setIsSidePanelOpen(true),
+  });
   const { toggleTerminal } = workbench;
   const [toasts, setToasts] = useState<Toast[]>([]);
   const notificationHistory = useNotificationHistory();
