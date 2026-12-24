@@ -88,6 +88,8 @@ export default function App() {
   const [view, setView] = useState<View>("chat");
   const [settingsPane, setSettingsPane] = useState<SettingsPane>("appearance");
   const [viewBeforeSettings, setViewBeforeSettings] = useState<View>("chat");
+  const isSettingsOpenRef = useRef(false);
+  isSettingsOpenRef.current = view === "settings";
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
   const [isUsageOpenRequested, setIsUsageOpenRequested] = useState(false);
@@ -203,6 +205,10 @@ export default function App() {
   const jumpToNextWaitingRef = useRef(jumpToNextWaiting);
   jumpToNextWaitingRef.current = jumpToNextWaiting;
 
+  function toggleSidebar() {
+    setIsSidebarOpen((isOpen) => !isOpen || isSettingsOpenRef.current);
+  }
+
   function toggleSidePanel() {
     setIsSidePanelOpen(!isSidePanelOpenRef.current);
   }
@@ -218,7 +224,7 @@ export default function App() {
   useEffect(() => {
     const commands: Record<ShortcutCommand, () => void> = {
       newChat: () => openNewChat(),
-      toggleSidebar: () => setIsSidebarOpen((isOpen) => !isOpen),
+      toggleSidebar,
       toggleSidePanel,
       toggleTerminal,
       nextChat: () => openChatAtOffset(1),
@@ -396,7 +402,7 @@ export default function App() {
     },
     onUsage: openUsage,
     onSettings: openSettings,
-    onToggleSidebar: () => setIsSidebarOpen((isOpen) => !isOpen),
+    onToggleSidebar: toggleSidebar,
   };
 
   const unreadTaskIds = new Set(
@@ -569,7 +575,7 @@ export default function App() {
           />
         )}
       </main>
-      <SidebarToggle isSidebarOpen={isSidebarOpen} onToggleSidebar={() => setIsSidebarOpen(!isSidebarOpen)} />
+      <SidebarToggle isSidebarOpen={isSidebarOpen} isLocked={view === "settings"} onToggleSidebar={toggleSidebar} />
       <div
         role="status"
         aria-live="polite"

@@ -6,10 +6,11 @@ export type View = "chat" | "prs" | "settings";
 
 interface SidebarToggleProps {
   isSidebarOpen: boolean;
+  isLocked: boolean;
   onToggleSidebar: () => void;
 }
 
-export function SidebarToggle({ isSidebarOpen, onToggleSidebar }: SidebarToggleProps) {
+export function SidebarToggle({ isSidebarOpen, isLocked, onToggleSidebar }: SidebarToggleProps) {
   return (
     <div
       className={cn(
@@ -22,6 +23,7 @@ export function SidebarToggle({ isSidebarOpen, onToggleSidebar }: SidebarToggleP
         className={cn(ICON_BUTTON, "pointer-events-auto")}
         aria-label={isSidebarOpen ? "Hide sidebar" : "Show sidebar"}
         title={`${isSidebarOpen ? "Hide" : "Show"} sidebar (⌘B)`}
+        disabled={isLocked}
         onClick={onToggleSidebar}
       >
         {isSidebarOpen ? <PanelLeftClose /> : <PanelLeft />}
