@@ -6,6 +6,7 @@ const SECURE_SCHEME: &str = "wss";
 const SCHEME_SEPARATOR: &str = "://";
 const MAX_ADDRESS_LENGTH: usize = 253;
 const INVALID_ADDRESS: &str = "Enter a machine name or address, like onyx or 100.64.0.1";
+const SECURE_UNSUPPORTED: &str = "Secure wss:// addresses are not supported, use the machine's tailnet name or address";
 
 fn is_host_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | ':' | '[' | ']' | '_')
@@ -32,6 +33,9 @@ pub fn socket_url_of(address: &str) -> Result<String, String> {
         return Err(INVALID_ADDRESS.to_string());
     }
     let (scheme, rest) = split_scheme(trimmed);
+    if scheme == SECURE_SCHEME {
+        return Err(SECURE_UNSUPPORTED.to_string());
+    }
     if rest.contains(SCHEME_SEPARATOR) {
         return Err(INVALID_ADDRESS.to_string());
     }
@@ -85,7 +89,7 @@ mod tests {
     #[test]
     fn an_explicit_scheme_port_or_path_is_kept() {
         assert_eq!(socket_url_of("ws://onyx:9000").unwrap(), "ws://onyx:9000/ws");
-        assert_eq!(socket_url_of("wss://hive.example/socket").unwrap(), "wss://hive.example/socket");
+        assert_eq!(socket_url_of("ws://hive.example/socket").unwrap(), "ws://hive.example:7878/socket");
         assert_eq!(socket_url_of("[fd7a::1]:7878").unwrap(), "ws://[fd7a::1]:7878/ws");
         assert_eq!(socket_url_of("[fd7a::1]").unwrap(), "ws://[fd7a::1]:7878/ws");
     }
@@ -96,6 +100,7 @@ mod tests {
         assert!(socket_url_of("   ").is_err());
         assert!(socket_url_of("on yx").is_err());
         assert!(socket_url_of("http://onyx").is_err());
+        assert_eq!(socket_url_of("wss://hive.example"), Err(SECURE_UNSUPPORTED.to_string()));
         assert!(socket_url_of("onyx/a b").is_err());
         assert!(socket_url_of(&"a".repeat(300)).is_err());
     }
