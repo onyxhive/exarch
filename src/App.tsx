@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { CHAT_CHOICE_SETTING as CHOICE_SETTING, DEFAULT_EFFORT, DEFAULT_MODEL } from "./agentOptions";
 import { ChatHeader, type ChatHeaderActions } from "./components/ChatHeader";
 import { ChatView, type ChatActions } from "./components/ChatView";
@@ -86,7 +86,8 @@ export default function App() {
   const [viewBeforeSettings, setViewBeforeSettings] = useState<View>("chat");
   const [openedPullRequest, setOpenedPullRequest] = useState<OpenedPullRequest | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [usageOpenRequest, setUsageOpenRequest] = useState(0);
+  const [isUsageOpenRequested, setIsUsageOpenRequested] = useState(false);
+  const handleUsageOpenRequest = useCallback(() => setIsUsageOpenRequested(false), []);
   const [isPaletteOpen, setIsPaletteOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const isFullscreen = useIsFullscreen();
@@ -376,7 +377,8 @@ export default function App() {
 
   function openUsage() {
     setIsSidebarOpen(true);
-    setUsageOpenRequest((request) => request + 1);
+    if (view === "settings") leaveSettings();
+    setIsUsageOpenRequested(true);
   }
 
   const paletteActions: PaletteActions = {
@@ -487,7 +489,13 @@ export default function App() {
         isPullRequestsActive={view === "prs"}
         settingsNav={view === "settings" ? <SettingsNav current={settingsPane} onSelect={setSettingsPane} /> : null}
         actions={sidebarActions}
-        usage={<UsageCenter commands={commandsByRecentUse(chats)} openRequest={usageOpenRequest} />}
+        usage={
+          <UsageCenter
+            commands={commandsByRecentUse(chats)}
+            isOpenRequested={isUsageOpenRequested}
+            onOpenRequestHandled={handleUsageOpenRequest}
+          />
+        }
         notifications={
           <NotificationCenter
             entries={notificationHistory.entries}

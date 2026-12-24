@@ -217,15 +217,18 @@ function AccountSection({ command, account, spend, now }: AccountSectionProps) {
 
 interface UsageCenterProps {
   commands: string[];
-  openRequest: number;
+  isOpenRequested: boolean;
+  onOpenRequestHandled: () => void;
 }
 
-export function UsageCenter({ commands, openRequest }: UsageCenterProps) {
+export function UsageCenter({ commands, isOpenRequested, onOpenRequestHandled }: UsageCenterProps) {
   const popup = usePopup();
   const { open } = popup;
   useEffect(() => {
-    if (openRequest > 0) open();
-  }, [openRequest, open]);
+    if (!isOpenRequested) return;
+    open();
+    onOpenRequestHandled();
+  }, [isOpenRequested, open, onOpenRequestHandled]);
   const usage = usePlanUsage(commands, popup.isOpen);
   const spends = useUsageCosts(popup.isOpen);
   const now = useNow(popup.isOpen);
