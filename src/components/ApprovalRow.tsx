@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import type { FeedItem, PermissionDecision, RuleChoice, RuleScope } from "../types";
 import { useShortPaths } from "./projectPaths";
+import { isSidebarKey } from "./sidebarKeys";
 import { cn, INLINE_BUTTON, Kbd, MENU_ITEM, MENU_POPUP, OUTLINE_BUTTON, PRIMARY_BUTTON } from "./ui";
 import { usePopup } from "./usePopup";
 
@@ -50,7 +51,7 @@ function useApprovalShortcuts(requestId: string, isShortcutTarget: boolean, onDe
   useEffect(() => {
     if (!isShortcutTarget) return;
     function decideByShortcut(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isSidebarKey(event)) return;
       const decision = decisionForKey(event);
       if (!decision) return;
       event.preventDefault();

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import type { FeedItem, Question } from "../types";
 import { Markdown } from "./Markdown";
+import { isSidebarKey } from "./sidebarKeys";
 import { cn, FOCUS_RING } from "./ui";
 
 export type QuestionRequest = Extract<FeedItem, { kind: "question" }>;
@@ -97,7 +98,7 @@ export function QuestionDrawer({ answers }: { answers: QuestionAnswers }) {
   useEffect(() => {
     if (!question) return;
     function selectByNumber(event: KeyboardEvent) {
-      if (event.metaKey || event.ctrlKey || event.altKey || isTypingText(event.target)) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || isTypingText(event.target) || isSidebarKey(event)) return;
       const option = question?.options[Number(event.key) - 1];
       if (!option) return;
       event.preventDefault();

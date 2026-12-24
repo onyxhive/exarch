@@ -6,6 +6,7 @@ import type { Task, TaskStatus, Workspace } from "../types";
 import { useMessageMatches } from "../useMessageMatches";
 import { LiveMark, ProjectMark } from "./SidebarMarks";
 import { SidebarPeek, type PeekActions } from "./SidebarPeek";
+import { isRowShortcut } from "./sidebarKeys";
 import { CAPSULE_BUTTON, cn, FOCUS_RING, ICON_BUTTON, Kbd, OUTLINE_BUTTON } from "./ui";
 import { useNow } from "./useNow";
 import { formatDuration } from "./WorkingRow";
@@ -423,6 +424,7 @@ export function Sidebar(props: SidebarProps) {
       event.preventDefault();
       return;
     }
+    if (isRowShortcut(event.key, event.metaKey)) event.stopPropagation();
     if (peek?.taskId !== task.id) return;
     const peekButton = peekShortcutTarget(event);
     if (peekButton !== null) {
