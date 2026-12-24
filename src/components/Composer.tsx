@@ -58,6 +58,8 @@ const FOCUSED_COMPOSER_SHADOW =
 
 export const COMPOSER_PLACEHOLDER = "Reply, @ for files, / for commands";
 export const NEW_CHAT_PLACEHOLDER = "Say what to build, @ for files, / for commands";
+export const APPROVAL_PLACEHOLDER = "Or say what to do instead";
+export const RUNNING_PLACEHOLDER = "Add something for the next step";
 export const QUESTION_PLACEHOLDER = "Type your own answer, or leave this blank to use the selected option";
 
 function cycle(index: number, step: number, length: number): number {

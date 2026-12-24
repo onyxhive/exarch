@@ -8,7 +8,13 @@ import "../styles/code.css";
 import type { FeedItem, ImageAttachment, PermissionDecision, RuleScope, RunningShell, Step, Task } from "../types";
 import { suggestionSources, useCapabilities, useUltracodeAvailability } from "../useCapabilities";
 import { useProjectFiles } from "../useProjectFiles";
-import { Composer, COMPOSER_PLACEHOLDER, QUESTION_PLACEHOLDER } from "./Composer";
+import {
+  APPROVAL_PLACEHOLDER,
+  Composer,
+  COMPOSER_PLACEHOLDER,
+  QUESTION_PLACEHOLDER,
+  RUNNING_PLACEHOLDER,
+} from "./Composer";
 import { ActivityTray } from "./ActivityTray";
 import { AgentPicker } from "./AgentPicker";
 import { ApprovalGroup } from "./ApprovalRow";
@@ -252,6 +258,13 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const approvalsAsk = pendingApprovals.length > 0 && (
     <ApprovalGroup requests={pendingApprovals} shortcutRequestId={shortcutRequestId} onDecide={actions.onDecide} />
   );
+  const composerPlaceholder = question
+    ? QUESTION_PLACEHOLDER
+    : approvalsAsk
+      ? APPROVAL_PLACEHOLDER
+      : isRunning
+        ? RUNNING_PLACEHOLDER
+        : COMPOSER_PLACEHOLDER;
   const askDrawer =
     question || approvalsAsk ? (
       <>
@@ -313,7 +326,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 key={task.id}
                 draftKey={task.id}
                 variant="reply"
-                placeholder={question ? QUESTION_PLACEHOLDER : COMPOSER_PLACEHOLDER}
+                placeholder={composerPlaceholder}
                 suggestionSources={sources}
                 onSubmit={submit}
                 controls={controls}
