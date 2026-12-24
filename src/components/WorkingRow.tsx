@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { cn, OUTLINE_BUTTON } from "./ui";
+import { cn } from "./ui";
 
 const TICK_MS = 1000;
 const MS_PER_SECOND = 1000;
@@ -33,10 +33,9 @@ export function LiveMark({ className }: { className?: string }) {
 interface WorkingRowProps {
   since: number;
   activity: string;
-  onStop: () => void;
 }
 
-export function WorkingRow({ since, activity, onStop }: WorkingRowProps) {
+export function WorkingRow({ since, activity }: WorkingRowProps) {
   const [seconds, setSeconds] = useState(secondsSince(since));
 
   useEffect(() => {
@@ -52,12 +51,6 @@ export function WorkingRow({ since, activity, onStop }: WorkingRowProps) {
         {activity}
       </span>
       <span className="shrink-0 text-[13px] text-dim tabular-nums">{formatDuration(seconds)}</span>
-      <button type="button" onClick={onStop} className={cn(OUTLINE_BUTTON, "h-7 px-3 text-[13px] [&_svg]:text-bright")}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="size-3.5!">
-          <rect x="6.5" y="6.5" width="11" height="11" rx="2.5" fill="currentColor" />
-        </svg>
-        Stop
-      </button>
     </div>
   );
 }

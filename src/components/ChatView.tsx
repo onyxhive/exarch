@@ -324,7 +324,6 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                   key={task.id}
                   since={task.workingSince}
                   activity={workingActivity(task, trayAgents, liveStep)}
-                  onStop={actions.onStop}
                 />
               )}
               {!isRunning && task.feed.length > 0 && <RestMark />}
