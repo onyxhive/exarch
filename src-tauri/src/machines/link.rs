@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::future::Future;
-use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -15,7 +14,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::AUTHORIZATION;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
-use tokio_tungstenite::tungstenite::{Bytes, Error as SocketError, Message};
+use tokio_tungstenite::tungstenite::{Bytes, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
 use super::frames::{HIVE_RESTARTING, HiveIdentity, ServerFrame, call_frame, parse_frame};
@@ -35,8 +34,6 @@ const RETRY_DELAYS_MS: [u64; 6] = [500, 1000, 2000, 4000, 8000, 15000];
 const MAX_JITTER_SHARE: f64 = 0.5;
 const REQUEST_BACKLOG: usize = 64;
 const MAX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
-const OVERSIZED_MEMORY: Duration = Duration::from_secs(600);
-const TOO_LARGE: &str = "The machine's answer was too large to receive";
 const BEARER_PREFIX: &str = "Bearer ";
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
@@ -80,20 +77,10 @@ struct Request {
     reply: Reply,
 }
 
-struct Pending {
-    key: String,
-    reply: Reply,
-}
-
 enum Ending {
     Dropped,
-    Oversized(Vec<Pending>),
     Refused,
     Stopped,
-}
-
-fn call_key(command: &str, args: &Value) -> String {
-    format!("{command}:{args}")
 }
 
 #[derive(Clone)]
@@ -138,7 +125,6 @@ impl Link {
             attempt: 0,
             restarting_until: None,
             max_message_bytes,
-            oversized: HashMap::new(),
         };
         tauri::async_runtime::spawn(actor.run());
         Link { caller: Caller(requests), state, stop }
@@ -196,11 +182,10 @@ struct Actor {
     attempt: usize,
     restarting_until: Option<Instant>,
     max_message_bytes: usize,
-    oversized: HashMap<String, Instant>,
 }
 
 struct Conversation {
-    pending: HashMap<u64, Pending>,
+    pending: HashMap<u64, Reply>,
     last_id: u64,
     is_greeted: bool,
     opened_at: Instant,
@@ -227,8 +212,8 @@ impl Conversation {
     }
 
     fn settle(&mut self, id: u64, outcome: Result<Value, String>) {
-        if let Some(pending) = self.pending.remove(&id) {
-            let _ = pending.reply.send(outcome);
+        if let Some(reply) = self.pending.remove(&id) {
+            let _ = reply.send(outcome);
         }
     }
 }
@@ -253,13 +238,6 @@ impl Actor {
                     let _ = self.while_refusing_calls(std::future::pending::<()>()).await;
                     return;
                 }
-                Ending::Oversized(unanswered) => {
-                    self.remember_oversized(unanswered);
-                    self.set_state(self.waiting_status(LinkStatus::Offline), None);
-                    if !self.wait_before_retry().await {
-                        return;
-                    }
-                }
                 Ending::Dropped => {
                     self.set_state(self.waiting_status(LinkStatus::Offline), None);
                     if !self.wait_before_retry().await {
@@ -268,19 +246,6 @@ impl Actor {
                 }
             }
         }
-    }
-
-    fn remember_oversized(&mut self, unanswered: Vec<Pending>) {
-        let now = Instant::now();
-        for pending in unanswered {
-            let _ = pending.reply.send(Err(TOO_LARGE.to_string()));
-            self.oversized.insert(pending.key, now);
-        }
-    }
-
-    fn is_known_oversized(&mut self, request: &Request) -> bool {
-        self.oversized.retain(|_, since| since.elapsed() < OVERSIZED_MEMORY);
-        self.oversized.contains_key(&call_key(&request.command, &request.args))
     }
 
     fn refused_status(&self) -> LinkStatus {
@@ -362,13 +327,12 @@ impl Actor {
             let _ = request.reply.send(Err(DISCONNECTED.to_string()));
             return false;
         }
-        let key = call_key(&request.command, &request.args);
-        conversation.pending.insert(conversation.last_id, Pending { key, reply: request.reply });
+        conversation.pending.insert(conversation.last_id, request.reply);
         true
     }
 
     async fn keep_alive(socket: &mut Socket, conversation: &mut Conversation) -> bool {
-        conversation.pending.retain(|_, pending| !pending.reply.is_closed());
+        conversation.pending.retain(|_, reply| !reply.is_closed());
         if conversation.has_gone_quiet() {
             return false;
         }
@@ -390,16 +354,11 @@ impl Actor {
                         Some(Ok(Message::Text(text))) => self.receive_text(&mut conversation, text.as_str()),
                         Some(Ok(Message::Close(frame))) => return ending_of_close(frame.as_ref()),
                         Some(Ok(_)) => {}
-                        Some(Err(SocketError::Capacity(_))) => {
-                            return Ending::Oversized(mem::take(&mut conversation.pending).into_values().collect());
-                        }
                         Some(Err(_)) | None => return Ending::Dropped,
                     }
                 }
                 Some(request) = self.requests.recv() => {
-                    if self.is_known_oversized(&request) {
-                        let _ = request.reply.send(Err(TOO_LARGE.to_string()));
-                    } else if !Self::forward(&mut socket, &mut conversation, request).await {
+                    if !Self::forward(&mut socket, &mut conversation, request).await {
                         return Ending::Dropped;
                     }
                 }
@@ -443,7 +402,7 @@ mod tests {
         }
     }
 
-    async fn fake_hive(answer: impl Fn(&Value) -> Vec<String> + Send + 'static) -> String {
+    async fn fake_hive(answer: impl Fn(&Value) -> Option<Vec<String>> + Send + 'static) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         tokio::spawn(async move {
@@ -452,12 +411,11 @@ mod tests {
                 phone.send(Message::text(HELLO)).await.unwrap();
                 while let Some(Ok(Message::Text(text))) = phone.next().await {
                     let call: Value = serde_json::from_str(text.as_str()).unwrap();
-                    let replies = answer(&call);
-                    if replies.is_empty() {
+                    let Some(replies) = answer(&call) else {
                         let frame = CloseFrame { code: CloseCode::from(UNAUTHORIZED_CLOSE_CODE), reason: "".into() };
                         let _ = phone.send(Message::Close(Some(frame))).await;
                         break;
-                    }
+                    };
                     for reply in replies {
                         if phone.send(Message::text(reply)).await.is_err() {
                             break;
@@ -473,39 +431,51 @@ mod tests {
         json!({"type": "result", "id": call["id"], "ok": true, "data": [call["cmd"]]}).to_string()
     }
 
-    fn answer_or_refuse(call: &Value) -> Vec<String> {
-        if call["cmd"] == "revoke" { Vec::new() } else { vec![echo_result(call)] }
+    fn answer_or_refuse(call: &Value) -> Option<Vec<String>> {
+        (call["cmd"] != "revoke").then(|| vec![echo_result(call)])
     }
 
-    fn answer_amid_noise(call: &Value) -> Vec<String> {
-        vec![
+    fn answer_amid_noise(call: &Value) -> Option<Vec<String>> {
+        Some(vec![
             "not json".into(),
             json!({"type": "result", "id": "999", "ok": true, "data": "stray"}).to_string(),
             json!({"type": "event", "name": "open-the-door", "payload": {}}).to_string(),
             json!({"type": "event", "name": "chat-updated", "payload": {"id": "c1"}}).to_string(),
             echo_result(call),
-        ]
+        ])
     }
 
-    fn answer_with_size(call: &Value) -> Vec<String> {
-        let size = if call["cmd"] == "load_chat_history" { 4096 } else { 8 };
-        vec![json!({"type": "result", "id": call["id"], "ok": true, "data": "x".repeat(size)}).to_string()]
+    fn answer_by_size(call: &Value) -> Option<Vec<String>> {
+        let size = match call["cmd"].as_str() {
+            Some("hold") => return Some(Vec::new()),
+            Some("load_chat_history") => 4096,
+            _ => 8,
+        };
+        Some(vec![json!({"type": "result", "id": call["id"], "ok": true, "data": "x".repeat(size)}).to_string()])
     }
 
     #[tokio::test]
-    async fn an_oversized_answer_fails_its_call_and_is_not_asked_again_after_reconnecting() {
-        let url = fake_hive(answer_with_size).await;
+    async fn an_oversized_answer_drops_the_link_like_any_disconnect_and_blocks_nothing() {
+        let url = fake_hive(answer_by_size).await;
         let (reporter, mut signals) = recording_reporter();
         let link = Link::spawn(Target { url, token: None }, reporter, 1024);
         next_status(&mut signals, LinkStatus::Online).await;
 
+        let waiting = link.caller();
+        let held = tokio::spawn(async move { waiting.call("hold".into(), json!({})).await });
+        time::sleep(Duration::from_millis(50)).await;
         let history = json!({"chatId": "c1"});
-        assert_eq!(link.caller().call("load_chat_history".into(), history.clone()).await, Err(TOO_LARGE.to_string()));
+        assert_eq!(
+            link.caller().call("load_chat_history".into(), history.clone()).await,
+            Err(DISCONNECTED.to_string())
+        );
+        assert_eq!(held.await.unwrap(), Err(DISCONNECTED.to_string()));
         next_status(&mut signals, LinkStatus::Online).await;
 
-        assert_eq!(link.caller().call("load_chat_history".into(), history).await, Err(TOO_LARGE.to_string()));
         assert_eq!(link.caller().call("list_chats".into(), json!({})).await, Ok(json!("x".repeat(8))));
-        assert_eq!(link.state().status, LinkStatus::Online);
+        assert_eq!(link.caller().call("load_chat_history".into(), history).await, Err(DISCONNECTED.to_string()));
+        next_status(&mut signals, LinkStatus::Online).await;
+        assert_eq!(link.caller().call("list_chats".into(), json!({})).await, Ok(json!("x".repeat(8))));
     }
 
     #[test]
