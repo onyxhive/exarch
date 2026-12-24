@@ -79,6 +79,10 @@ function rememberedChoice(saved: string | undefined): AgentChoice {
   }
 }
 
+function isTypingIn(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && (target.isContentEditable || target.matches("input, textarea, select"));
+}
+
 export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [view, setView] = useState<View>("chat");
@@ -368,7 +372,7 @@ export default function App() {
   useEffect(() => {
     if (view !== "settings") return;
     function leaveOnEscape(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || isTypingIn(event.target)) return;
       setView(viewBeforeSettings);
     }
     window.addEventListener("keydown", leaveOnEscape);
