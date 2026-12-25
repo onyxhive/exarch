@@ -47,7 +47,14 @@ interface ChatViewProps {
   projectPath: string | null;
   isSubagentTrayCollapsed: boolean;
   actions: ChatActions;
+  sideChat?: SideChatFeedOptions;
 }
+
+export interface SideChatFeedOptions {
+  onSendReplyToMain: (text: string) => void;
+}
+
+export const SIDE_CHAT_PLACEHOLDER = "Ask about this chat, @ for files";
 
 type PermissionRequest = Extract<FeedItem, { kind: "permission" }>;
 
@@ -178,7 +185,8 @@ function liveStepIdWithin(item: FeedItem, liveStepId: string | null): string | n
   return item.steps.some((step) => step.id === liveStepId) ? liveStepId : null;
 }
 
-export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }: ChatViewProps) {
+export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions, sideChat }: ChatViewProps) {
+  const isSideChat = sideChat !== undefined;
   const scrollRef = useRef<HTMLDivElement>(null);
   const isFollowingRef = useRef(true);
   const lastScrollTopRef = useRef(0);
@@ -196,7 +204,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
   const liveStep = liveStepIn(task);
   const liveStepId = liveStep?.id ?? null;
   const pendingApprovals = pendingApprovalsIn(task.feed);
-  const shortcutRequestId = pendingApprovals[0]?.requestId ?? null;
+  const shortcutRequestId = isSideChat ? null : (pendingApprovals[0]?.requestId ?? null);
   const lastItem = task.feed.at(-1);
   const scrollKey = lastItem?.kind === "agent" ? lastItem.markdown.length : 0;
   const isRunning = task.status === "running";
@@ -307,7 +315,9 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
       ? APPROVAL_PLACEHOLDER
       : isRunning
         ? RUNNING_PLACEHOLDER
-        : COMPOSER_PLACEHOLDER;
+        : isSideChat
+          ? SIDE_CHAT_PLACEHOLDER
+          : COMPOSER_PLACEHOLDER;
   const askDrawer =
     question || approvalsAsk ? (
       <>
@@ -343,6 +353,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                   workedSeconds={workedSecondsAt(task.feed, block.index)}
                   isTurnReply={turnReplies.has(block.index)}
                   turnAgents={turnAgents.get(block.index)}
+                  onSendToMain={sideChat?.onSendReplyToMain}
                 />
               ))}
               {isRunning && (
@@ -360,13 +371,15 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
             className="details-clear pointer-events-none absolute inset-x-0 bottom-0 z-20 bg-background px-5 pt-2 pb-4"
           >
             <div className="pointer-events-auto">
-              <ActivityTray
-                agents={trayAgents}
-                shells={shells}
-                isVisible={isTrayVisible(task, trayAgents, shells)}
-                isOpen={!isSubagentTrayCollapsed}
-                onToggleOpen={actions.onToggleSubagentTray}
-              />
+              {!isSideChat && (
+                <ActivityTray
+                  agents={trayAgents}
+                  shells={shells}
+                  isVisible={isTrayVisible(task, trayAgents, shells)}
+                  isOpen={!isSubagentTrayCollapsed}
+                  onToggleOpen={actions.onToggleSubagentTray}
+                />
+              )}
               <Composer
                 key={task.id}
                 draftKey={task.id}
@@ -374,13 +387,13 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions }
                 placeholder={composerPlaceholder}
                 suggestionSources={sources}
                 onSubmit={submit}
-                controls={controls}
-                agentControls={agentControls}
+                controls={isSideChat ? undefined : controls}
+                agentControls={isSideChat ? undefined : agentControls}
                 drawer={askDrawer}
                 canSubmitEmpty={question !== null && answers.canSubmit("")}
                 submitLabel={question ? "Submit answer" : undefined}
                 onStop={isRunning ? actions.onStop : undefined}
-                voice={question ? undefined : { kind: "chat", chatId: task.id }}
+                voice={question || isSideChat ? undefined : { kind: "chat", chatId: task.id }}
               />
             </div>
           </div>
