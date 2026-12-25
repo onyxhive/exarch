@@ -172,14 +172,16 @@ export default function App() {
   const workspaceChatIds = new Set(chats.filter((chat) => chat.workspaceId === workspace?.id).map((chat) => chat.id));
   const workspaceTasks = tasks.filter((task) => workspaceChatIds.has(task.id));
   const selectedTask = workspaceTasks.find((task) => task.id === selectedTaskId) ?? null;
-  const sideChatParentId = view === "chat" ? (selectedTask?.id ?? null) : null;
-  const sideChats = useSideChats(sideChatParentId, showError);
+  const sideChats = useSideChats(selectedTask?.id ?? null, showError);
   const sideChatsRef = useRef(sideChats);
   sideChatsRef.current = sideChats;
   const activeSideChat = sideChats.activeSideChat;
   const sideTask = activeSideChat ? toTask(activeSideChat, feeds[activeSideChat.id] ?? EMPTY_FEED, now) : null;
   const sideChatBlockedReason = sideChatBlockedReasonOf(selectedTask);
   const sideChatBlockedReasonRef = useRef(sideChatBlockedReason);
+  const isChatOpenRef = useRef(false);
+  const isSideChatVisibleRef = useRef(false);
+  const isSidePanelFullRef = useRef(false);
   sideChatBlockedReasonRef.current = sideChatBlockedReason;
   const sidebarChatIdsRef = useRef<string[]>([]);
   sidebarChatIdsRef.current = statusSectionsOf(workspaceTasks).flatMap((section) =>
@@ -222,23 +224,26 @@ export default function App() {
   }
 
   function closeSideChat() {
-    void sideChatsRef.current.close();
+    sideChatsRef.current.close();
     const parentId = selectedTaskIdRef.current;
     if (parentId) focusComposer(parentId);
   }
 
   function toggleSideChat() {
-    if (sideChatsRef.current.isOpen) {
+    if (isSideChatVisibleRef.current) {
       closeSideChat();
       return;
     }
-    if (!selectedTaskIdRef.current || isSettingsOpenRef.current) return;
-    const blockedReason = sideChatBlockedReasonRef.current;
-    if (blockedReason) {
-      setNotice(`To open a side chat, ${blockedReason}`);
-      return;
+    if (!isChatOpenRef.current) return;
+    if (!sideChatsRef.current.isOpen) {
+      const blockedReason = sideChatBlockedReasonRef.current;
+      if (blockedReason) {
+        setNotice(`To open a side chat, ${blockedReason}`);
+        return;
+      }
+      sideChatsRef.current.open();
     }
-    sideChatsRef.current.open();
+    if (isSidePanelFullRef.current) workbench.toggleSidePanelFull();
   }
 
   function openChatAtOffset(offset: number) {
@@ -513,6 +518,9 @@ export default function App() {
   const isChatOpen = view === "chat" && selectedTask !== null;
   const isSidePanelVisible = isChatOpen && isSidePanelOpen;
   const isSideChatVisible = isChatOpen && sideChats.isOpen && !(isSidePanelVisible && workbench.isSidePanelFull);
+  isChatOpenRef.current = isChatOpen;
+  isSideChatVisibleRef.current = isSideChatVisible;
+  isSidePanelFullRef.current = isSidePanelVisible && workbench.isSidePanelFull;
   const sideChatRuntime: SideChatRuntime = {
     send: chatState.send,
     decide: chatState.decide,

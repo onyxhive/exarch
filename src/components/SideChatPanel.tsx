@@ -161,20 +161,21 @@ function SideChatStart({ parent, sideChats, runtime }: SideChatStartProps) {
   const { capabilities } = useCapabilities(parent.command, parent.projectId);
   const files = useProjectFiles({ chat: parent.id });
   const sources = useMemo(() => suggestionSources(capabilities, files), [capabilities, files]);
-  const createdRef = useRef<Chat | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
 
   async function start(text: string, images: ImageAttachment[]): Promise<boolean> {
     setProblem(null);
+    let created: Chat | null = null;
     try {
-      const sideChat = createdRef.current ?? (await sideChats.create());
-      if (!sideChat) return false;
-      createdRef.current = sideChat;
-      await runtime.loadHistory(sideChat.id);
-      const isSent = await runtime.send(sideChat.id, text, images);
-      if (isSent) sideChats.show(sideChat.id);
+      created = await sideChats.create();
+      if (!created) return false;
+      await runtime.loadHistory(created.id);
+      const isSent = await runtime.send(created.id, text, images);
+      if (isSent) sideChats.show(created.id);
+      else sideChats.discard(created);
       return isSent;
     } catch (error) {
+      if (created) sideChats.discard(created);
       setProblem(String(error));
       return false;
     }
@@ -245,6 +246,7 @@ function SummaryNotice({ summary, onRetry }: { summary: Summary; onRetry: () => 
 export function SideChatPanel(props: SideChatPanelProps) {
   const { parent, sideTask, sideChats, runtime, projectPath, isRightmost, onClose } = props;
   const history = usePopup<HTMLDivElement>();
+  const asideRef = useRef<HTMLElement>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = sideTask?.id ?? null;
@@ -271,7 +273,10 @@ export function SideChatPanel(props: SideChatPanelProps) {
     setSummary({ sideChatId, phase: "loading" });
     try {
       const text = await api.summarizeSideChat(sideChatId);
-      if (activeIdRef.current !== sideChatId) return;
+      if (activeIdRef.current !== sideChatId) {
+        setSummary((current) => (current?.sideChatId === sideChatId ? null : current));
+        return;
+      }
       onClose();
       appendBlockToComposer(parent.id, framedForMain(text));
     } catch (error) {
@@ -280,17 +285,24 @@ export function SideChatPanel(props: SideChatPanelProps) {
   }
 
   function closeOnEscape(event: KeyboardEvent<HTMLElement>) {
-    if (event.key !== "Escape" || event.defaultPrevented || history.isOpen) return;
+    if (event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing || history.isOpen) return;
     event.preventDefault();
-    onClose();
+    const draft = asideRef.current?.querySelector("textarea")?.value ?? "";
+    if (draft.trim() === "") {
+      onClose();
+      return;
+    }
+    if (event.target instanceof HTMLTextAreaElement) asideRef.current?.focus();
   }
 
   return (
     <aside
+      ref={asideRef}
       aria-label="Side chat"
+      tabIndex={-1}
       onKeyDown={closeOnEscape}
       className={cn(
-        "flex h-full w-(--side-chat-width) min-w-0 shrink-0 flex-col overflow-hidden border-l border-line bg-main",
+        "flex h-full outline-none w-(--side-chat-width) min-w-0 shrink-0 flex-col overflow-hidden border-l border-line bg-main",
         "text-[13.5px] leading-[19px] transition-[translate,opacity] duration-240 ease-fluid",
         "starting:translate-x-3 starting:opacity-0 motion-reduce:transition-none",
       )}
@@ -321,7 +333,7 @@ export function SideChatPanel(props: SideChatPanelProps) {
             {isSummarizing ? "Summarizing…" : SEND_TO_MAIN}
           </button>
         )}
-        <button type="button" aria-label="Close side chat" title="Close side chat (Esc)" className={ICON_BUTTON} onClick={onClose}>
+        <button type="button" aria-label="Close side chat" title="Close side chat" className={ICON_BUTTON} onClick={onClose}>
           <X />
         </button>
       </div>

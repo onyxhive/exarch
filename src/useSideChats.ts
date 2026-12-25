@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { SIDE_CHAT_UPDATED } from "./agentEvents";
 import { api } from "./api";
 import { listen } from "./backend";
+import { onLeavingMachine } from "./machines";
 import type { Chat } from "./types";
 
 export const NEW_SIDE_CHAT = "new";
@@ -20,6 +21,9 @@ function latestOpenOf(sideChats: Chat[]): Chat | undefined {
 export function useSideChats(parentChatId: string | null, onError: (message: string) => void) {
   const [sideChatsByParent, setSideChatsByParent] = useState<Record<string, Chat[]>>({});
   const [openByParent, setOpenByParent] = useState<Record<string, OpenSideChat>>({});
+  const sideChatsByParentRef = useRef(sideChatsByParent);
+  sideChatsByParentRef.current = sideChatsByParent;
+  const openByParentRef = useRef(openByParent);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
@@ -29,9 +33,35 @@ export function useSideChats(parentChatId: string | null, onError: (message: str
     setSideChatsByParent((current) => ({ ...current, [parentId]: withUpdated(current[parentId] ?? [], updated) }));
   }
 
+  function end(sideChat: Chat | undefined) {
+    if (!sideChat || sideChat.state === "done") return;
+    api.closeSideChat(sideChat.id).then(remember, (error) => onErrorRef.current(String(error)));
+  }
+
+  function setOpenFor(parentId: string, next: OpenSideChat | null) {
+    const { [parentId]: _closed, ...rest } = openByParentRef.current;
+    openByParentRef.current = next === null ? rest : { ...rest, [parentId]: next };
+    setOpenByParent(openByParentRef.current);
+  }
+
+  function closeOpenOf(parentId: string) {
+    const openId = openByParentRef.current[parentId];
+    if (openId === undefined) return;
+    setOpenFor(parentId, null);
+    end(sideChatsByParentRef.current[parentId]?.find((sideChat) => sideChat.id === openId));
+  }
+
+  function closeEveryOpen() {
+    Object.keys(openByParentRef.current).forEach(closeOpenOf);
+  }
+
   useEffect(() => {
     const subscription = listen<Chat>(SIDE_CHAT_UPDATED, ({ payload }) => remember(payload));
-    return () => void subscription.then((unlisten) => unlisten());
+    const stopWatchingLeave = onLeavingMachine(closeEveryOpen);
+    return () => {
+      stopWatchingLeave();
+      void subscription.then((unlisten) => unlisten());
+    };
   }, []);
 
   useEffect(() => {
@@ -40,6 +70,7 @@ export function useSideChats(parentChatId: string | null, onError: (message: str
       (listed) => setSideChatsByParent((current) => ({ ...current, [parentChatId]: listed })),
       (error) => onErrorRef.current(String(error)),
     );
+    return () => closeOpenOf(parentChatId);
   }, [parentChatId]);
 
   const sideChats = parentChatId ? (sideChatsByParent[parentChatId] ?? []) : [];
@@ -47,12 +78,7 @@ export function useSideChats(parentChatId: string | null, onError: (message: str
   const activeSideChat = sideChats.find((sideChat) => sideChat.id === openSideChat) ?? null;
 
   function setOpen(next: OpenSideChat | null) {
-    if (!parentChatId) return;
-    setOpenByParent(({ [parentChatId]: _closed, ...rest }) => (next === null ? rest : { ...rest, [parentChatId]: next }));
-  }
-
-  function open() {
-    setOpen(latestOpenOf(sideChats)?.id ?? NEW_SIDE_CHAT);
+    if (parentChatId) setOpenFor(parentChatId, next);
   }
 
   async function create(): Promise<Chat | null> {
@@ -62,24 +88,16 @@ export function useSideChats(parentChatId: string | null, onError: (message: str
     return created;
   }
 
-  async function close() {
-    const closing = activeSideChat;
-    setOpen(null);
-    if (!closing || closing.state === "done") return;
-    try {
-      remember(await api.closeSideChat(closing.id));
-    } catch (error) {
-      onErrorRef.current(String(error));
-    }
-  }
-
   return {
     sideChats,
     activeSideChat,
     isOpen: openSideChat !== undefined,
-    open,
+    open: () => setOpen(latestOpenOf(sideChats)?.id ?? NEW_SIDE_CHAT),
     create,
-    close,
+    discard: end,
+    close: () => {
+      if (parentChatId) closeOpenOf(parentChatId);
+    },
     show: (sideChatId: string) => setOpen(sideChatId),
     startNew: () => setOpen(NEW_SIDE_CHAT),
   };
