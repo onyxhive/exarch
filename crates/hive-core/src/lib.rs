@@ -1,4 +1,5 @@
 pub mod attachments;
+pub mod chat_media;
 pub mod chat_pages;
 pub mod chat_search;
 pub mod chat_viewers;

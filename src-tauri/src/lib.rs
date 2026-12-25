@@ -162,6 +162,7 @@ pub fn run() {
             commands::refresh_plan_usage,
             commands::usage_costs,
             commands::load_chat_history,
+            commands::load_chat_media,
             commands::list_project_files,
             commands::git_status,
             commands::git_branches,

@@ -29,6 +29,12 @@ const FALLBACK_SHELL: &str = "/bin/zsh";
 #[cfg(not(target_os = "macos"))]
 const FALLBACK_SHELL: &str = "/bin/sh";
 pub const DEFAULT_MODEL: &str = "default";
+pub const SHOW_MEDIA_NOTE: &str = "This chat runs in Exarch, which renders media inside your reply. \
+To show the user an image, a video or an HTML page, save it to a file and put ![short caption](/absolute/path) \
+on its own line in your reply. Use an absolute path, and wrap it in angle brackets when it has spaces: \
+![caption](</path/with spaces.png>). Supported: png, jpg, gif, webp, svg, mp4, m4v, mov, webm, html. \
+HTML must be one self-contained file. Do this whenever the user asks to see something or you made something \
+visual for them. Do not show screenshots you took only to check your own work.";
 #[cfg(test)]
 pub const STAND_IN_AGENT: &str = "stand-in-agent";
 const ZOMBIE_STATUS: char = 'Z';
@@ -52,6 +58,12 @@ pub enum SessionFlag {
     Fork { from: String, into: String },
     ForkUnsaved(String),
     Discover,
+}
+
+impl SessionFlag {
+    fn is_chat(&self) -> bool {
+        matches!(self, SessionFlag::Start(_) | SessionFlag::Resume(_) | SessionFlag::Fork { .. })
+    }
 }
 
 pub struct Launch<'a> {
@@ -93,6 +105,9 @@ fn flag_settings(launch: &Launch<'_>) -> Option<String> {
 fn arguments(launch: &Launch<'_>) -> Vec<String> {
     let mut arguments: Vec<String> =
         std::iter::once(launch.command.as_str()).chain(STREAM_FLAGS.iter().copied()).map(String::from).collect();
+    if launch.session.is_chat() {
+        arguments.extend(["--append-system-prompt".to_string(), SHOW_MEDIA_NOTE.to_string()]);
+    }
     if !launch.model.is_empty() && launch.model != DEFAULT_MODEL {
         arguments.extend(["--model".to_string(), launch.model.to_string()]);
     }
@@ -287,9 +302,11 @@ mod tests {
         };
         assert_eq!(
             command_line(&start),
-            "claude-lyxa-team -p --input-format stream-json --output-format stream-json --verbose \
-             --include-partial-messages --permission-prompt-tool stdio --model haiku --effort low \
-             --permission-mode acceptEdits --session-id abc"
+            format!(
+                "claude-lyxa-team -p --input-format stream-json --output-format stream-json --verbose \
+                 --include-partial-messages --permission-prompt-tool stdio --append-system-prompt '{SHOW_MEDIA_NOTE}' \
+                 --model haiku --effort low --permission-mode acceptEdits --session-id abc"
+            )
         );
         let resume = Launch {
             command: AgentCommand::Claude,
@@ -303,7 +320,7 @@ mod tests {
             session: SessionFlag::Resume("abc".into()),
             cwd,
         };
-        assert!(command_line(&resume).ends_with("stdio --permission-mode bypassPermissions --resume abc"));
+        assert!(command_line(&resume).ends_with(" --permission-mode bypassPermissions --resume abc"));
         assert!(!command_line(&resume).contains("exec"));
         let auto = Launch { permission_mode: PermissionMode::Auto, ..resume };
         assert!(command_line(&auto).contains(" --permission-mode auto --resume abc"));
@@ -338,5 +355,32 @@ mod tests {
         );
         let summary = Launch { session: SessionFlag::ForkUnsaved("side".into()), ..side };
         assert!(command_line(&summary).ends_with("--resume side --fork-session --no-session-persistence"));
+    }
+
+    fn prompt_note_for(session: SessionFlag) -> Option<String> {
+        let launch = Launch {
+            command: AgentCommand::Claude,
+            model: DEFAULT_MODEL,
+            effort: "",
+            permission_mode: PermissionMode::Default,
+            is_fast_mode: false,
+            is_ultracode: false,
+            agent: "",
+            project_permissions: None,
+            session,
+            cwd: Path::new("/tmp"),
+        };
+        arguments(&launch).into_iter().skip_while(|argument| argument != "--append-system-prompt").nth(1)
+    }
+
+    #[test]
+    fn tells_every_chat_how_to_show_media_but_not_the_helper_runs() {
+        let fork = SessionFlag::Fork { from: "parent".into(), into: "side".into() };
+        for session in [SessionFlag::Start("abc".into()), SessionFlag::Resume("abc".into()), fork] {
+            assert_eq!(prompt_note_for(session).as_deref(), Some(SHOW_MEDIA_NOTE));
+        }
+        for session in [SessionFlag::ForkUnsaved("side".into()), SessionFlag::Discover] {
+            assert_eq!(prompt_note_for(session), None);
+        }
     }
 }

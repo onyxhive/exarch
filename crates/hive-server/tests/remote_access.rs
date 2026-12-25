@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::process::Command;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -486,6 +487,63 @@ async fn a_phone_can_ask_for_image_references_and_fetch_an_image_on_its_own() {
     assert_eq!(listed["data"][0]["logo"], json!({"mediaType": "image/png", "logoDigest": logo_digest("aGk=")}));
     let fetched = call(&mut phone, "5", "load_workspace_logo", json!({"workspaceId": workspace_id})).await;
     assert_eq!(fetched["data"], logo);
+
+    server.stop();
+    hive.shutdown();
+}
+
+const MEDIA_TEST_IN_SCRATCH_HOME: &str = "serves_shown_media_from_a_scratch_home";
+
+fn transcript_line(role: &str, text: &str) -> String {
+    let content = json!([{"type": "text", "text": text}]);
+    json!({"type": role, "uuid": role, "message": {"id": "m1", "role": role, "content": content}}).to_string()
+}
+
+#[test]
+fn a_phone_fetches_media_a_reply_shows_and_nothing_else() {
+    let home = scratch_dir("media-home");
+    std::fs::create_dir_all(&home).unwrap();
+    let outcome = Command::new(std::env::current_exe().unwrap())
+        .args([MEDIA_TEST_IN_SCRATCH_HOME, "--exact", "--ignored"])
+        .env("HOME", &home)
+        .output()
+        .unwrap();
+    let report = String::from_utf8_lossy(&outcome.stdout);
+    assert!(outcome.status.success() && report.contains("1 passed"), "{report}");
+}
+
+#[tokio::test]
+#[ignore = "writes a transcript into HOME, so the test above runs it with a scratch one"]
+async fn serves_shown_media_from_a_scratch_home() {
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    assert!(home.starts_with(std::env::temp_dir()), "{home:?}");
+    let (hive, server, token) = started_server("media", HEARTBEAT);
+    let project = hive.add_project(&hive.list_workspaces().unwrap()[0].id, &home).unwrap();
+    let mut phone = connect(&server, &token).await;
+    next_json(&mut phone).await;
+    let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+        "effort": "", "permissionMode": "default", "title": "Hello"});
+    let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+    assert_eq!(next_json(&mut phone).await["type"], "event");
+
+    let (shown, asked) = (home.join("a cat.png"), home.join("asked.png"));
+    std::fs::write(&shown, "hi").unwrap();
+    std::fs::write(&asked, "no").unwrap();
+    let question = transcript_line("user", &format!("![x]({})", asked.display()));
+    let reply = transcript_line("assistant", &format!("![A cat](<{}>)", shown.display()));
+    let transcripts = home.join(".claude/projects/media");
+    std::fs::create_dir_all(&transcripts).unwrap();
+    let transcript = transcripts.join(format!("{}.jsonl", chat["sessionId"].as_str().unwrap()));
+    std::fs::write(transcript, format!("{question}\n{reply}\n")).unwrap();
+
+    let fetched =
+        call(&mut phone, "1", "load_chat_media", json!({"chatId": chat["id"], "path": shown, "offset": 0})).await;
+    assert_eq!(fetched["data"]["dataBase64"], "aGk=", "{fetched}");
+    assert_eq!((&fetched["data"]["mediaType"], &fetched["data"]["size"]), (&json!("image/png"), &json!(2)));
+    assert!(fetched["data"]["modified"].is_i64());
+    let refused =
+        call(&mut phone, "2", "load_chat_media", json!({"chatId": chat["id"], "path": asked, "offset": 0})).await;
+    assert!(refused["error"].as_str().unwrap().starts_with("media-not-shown:"), "{refused}");
 
     server.stop();
     hive.shutdown();

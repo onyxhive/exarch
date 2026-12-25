@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
+use crate::chat_media::ShownMedia;
 use crate::chats;
 use crate::db::Db;
 use crate::error::AppResult;
@@ -36,6 +37,7 @@ struct Shared {
     spend_ledger: SpendLedger,
     health_probe: HealthProbe,
     restarter: Restarter,
+    shown_media: ShownMedia,
 }
 
 #[derive(Clone)]
@@ -80,6 +82,7 @@ impl Hive {
             spend_ledger: SpendLedger::default(),
             health_probe: HealthProbe::default(),
             restarter: Restarter::default(),
+            shown_media: ShownMedia::default(),
         };
         Hive { shared: Arc::new(shared) }
     }
@@ -138,6 +141,10 @@ impl Hive {
 
     pub(crate) fn restarter(&self) -> &Restarter {
         &self.shared.restarter
+    }
+
+    pub(crate) fn shown_media(&self) -> &ShownMedia {
+        &self.shared.shown_media
     }
 
     pub fn shutdown(&self) {

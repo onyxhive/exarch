@@ -95,7 +95,7 @@ pub fn resolved_inside(root: &Path, relative: &str) -> AppResult<PathBuf> {
     Ok(resolved)
 }
 
-fn modified_millis(metadata: &std::fs::Metadata) -> Option<i64> {
+pub(crate) fn modified_millis(metadata: &std::fs::Metadata) -> Option<i64> {
     let elapsed = metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
     Some(elapsed.as_millis() as i64)
 }

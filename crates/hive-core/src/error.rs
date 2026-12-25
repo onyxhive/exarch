@@ -18,6 +18,7 @@ pub enum AppError {
     Terminal(String),
     Voice(String),
     DataMove(String),
+    ChatMedia(&'static str),
 }
 
 impl std::fmt::Display for AppError {
@@ -36,6 +37,7 @@ impl std::fmt::Display for AppError {
             AppError::Terminal(reason) => write!(formatter, "terminal: {reason}"),
             AppError::Voice(reason) => write!(formatter, "voice: {reason}"),
             AppError::DataMove(reason) => write!(formatter, "{reason}"),
+            AppError::ChatMedia(reason) => write!(formatter, "{reason}"),
         }
     }
 }

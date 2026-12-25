@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use hive_core::attachments::Attachment;
+use hive_core::chat_media::{ChatMediaQuery, MediaPiece};
 use hive_core::chat_search::{ChatSearchPage, ChatSearchQuery};
 use hive_core::chats::{AgentCommand, Chat, ChatOptions, ChatState, ListedChat, NewChat};
 use hive_core::error::{AppError, AppResult};
@@ -243,6 +244,16 @@ pub async fn usage_costs(hive: State<'_, Hive>) -> AppResult<UsageCosts> {
 #[tauri::command]
 pub fn load_chat_history(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<LineEvent>> {
     hive.load_chat_history(&chat_id)
+}
+
+#[tauri::command]
+pub async fn load_chat_media(
+    hive: State<'_, Hive>,
+    chat_id: String,
+    path: String,
+    offset: u64,
+) -> AppResult<MediaPiece> {
+    on_hive(&hive, move |hive| hive.load_chat_media(&ChatMediaQuery { chat_id, path, offset })).await
 }
 
 #[tauri::command]

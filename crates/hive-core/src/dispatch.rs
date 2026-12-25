@@ -106,6 +106,7 @@ fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
         "load_chat_history" => reply(hive.load_chat_history(&text(args, "chatId")?)),
         "load_chat_history_page" => reply(hive.load_chat_history_page(&all_args(args)?)),
         "load_chat_image" => reply(hive.load_chat_image(&all_args(args)?)),
+        "load_chat_media" => reply(hive.load_chat_media(&all_args(args)?)),
         "list_subagents" => reply(hive.list_subagents(&text(args, "chatId")?)),
         "create_side_chat" => reply(hive.create_side_chat(&text(args, "chatId")?)),
         "list_side_chats" => reply(hive.list_side_chats(&text(args, "chatId")?)),

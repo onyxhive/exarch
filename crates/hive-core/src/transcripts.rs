@@ -229,7 +229,7 @@ impl Hive {
         image_at(self.transcript_history(&query.chat_id)?, &query.line_id, query.index)
     }
 
-    fn transcript_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
+    pub(crate) fn transcript_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
         let chat = chats::chat(&self.db().connection(), chat_id)?;
         let Some(transcript) = find(&chat.session_id) else {
             return Ok(Vec::new());
