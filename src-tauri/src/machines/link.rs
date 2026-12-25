@@ -24,6 +24,8 @@ const DISCONNECTED: &str = "The machine connection closed before it answered";
 const TOO_LARGE: &str = "The machine's answer was too large to receive";
 const TIMED_OUT: &str = "The machine took too long to answer";
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+const SUMMARY_CALL_TIMEOUT: Duration = Duration::from_secs(200);
+const SUMMARIZE_SIDE_CHAT: &str = "summarize_side_chat";
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const HELLO_TIMEOUT: Duration = Duration::from_secs(10);
 const PULSE: Duration = Duration::from_secs(5);
@@ -87,11 +89,16 @@ enum Ending {
 #[derive(Clone)]
 pub struct Caller(mpsc::Sender<Request>);
 
+fn call_timeout(command: &str) -> Duration {
+    if command == SUMMARIZE_SIDE_CHAT { SUMMARY_CALL_TIMEOUT } else { CALL_TIMEOUT }
+}
+
 impl Caller {
     pub async fn call(&self, command: String, args: Value) -> Result<Value, String> {
         let (reply, answer) = oneshot::channel();
+        let timeout = call_timeout(&command);
         self.0.send(Request { command, args, reply }).await.map_err(|_| OFFLINE.to_string())?;
-        time::timeout(CALL_TIMEOUT, answer)
+        time::timeout(timeout, answer)
             .await
             .map_err(|_| TIMED_OUT.to_string())?
             .map_err(|_| DISCONNECTED.to_string())?
@@ -400,6 +407,12 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
     const HELLO: &str = r#"{"type":"hello","hive":{"name":"onyx","version":"0.10.0"}}"#;
+
+    #[test]
+    fn waits_longer_for_a_side_chat_summary_than_for_other_calls() {
+        assert!(call_timeout(SUMMARIZE_SIDE_CHAT) > Duration::from_secs(180));
+        assert_eq!(call_timeout("send_message"), CALL_TIMEOUT);
+    }
 
     fn recording_reporter() -> (Reporter, mpsc::UnboundedReceiver<Signal>) {
         let (sender, signals) = mpsc::unbounded_channel();
