@@ -871,6 +871,9 @@ impl AgentRuntime {
         let (chat, cwd) = chat_and_cwd(hive.db(), chat_id)?;
         let cwd = Path::new(&cwd);
         let session = session_flag(&hive.db().connection(), &chat);
+        if matches!(session, SessionFlag::Fork { .. }) {
+            side_chats::forget_opening(&hive.db().connection(), &chat.id)?;
+        }
         let launch = Launch {
             command: chat.command,
             model: &chat.model,
@@ -1065,10 +1068,10 @@ impl Hive {
         let process = self.process_for_message(chat_id)?;
         let is_first_message = has_text && !std::mem::replace(&mut locked(&process.activity).has_requested_title, true);
         let message_id = new_id();
+        process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
         if chat.parent_chat_id.is_some() {
             side_chats::remember_opening(&self.db().connection(), chat_id, &message_id)?;
         }
-        process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
         let sent = LineEvent {
             line_id: Some(message_id),
             ..LineEvent::happening_now(protocol::sent_user_text(text, &attachments))
@@ -1136,6 +1139,7 @@ impl Hive {
 
     pub fn answer_permission(&self, chat_id: &str, answer: &PermissionAnswer) -> AppResult<()> {
         let scope = rule_scope(answer.decision, answer.suggestion)?;
+        let scope = side_chats::allowed_scope(&self.db().connection(), chat_id, scope)?;
         let process = self.runtime().running_process(chat_id)?;
         if scope == Some(RuleScope::LocalSettings) {
             save_project_rules(self.db(), chat_id, &process.permission(&answer.request_id)?)?;

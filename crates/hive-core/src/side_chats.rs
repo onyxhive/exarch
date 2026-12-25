@@ -6,7 +6,7 @@ use crate::db::{new_id, now_millis};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::process::{Launch, SessionFlag};
-use crate::protocol::{self, AgentEvent, LineEvent, PermissionRequest};
+use crate::protocol::{self, AgentEvent, LineEvent, PermissionRequest, RuleScope};
 use crate::runtime::{self, CHAT_UPDATED};
 use crate::transcripts;
 
@@ -87,6 +87,26 @@ pub(crate) fn remember_opening(connection: &Connection, chat_id: &str, line_id: 
     Ok(())
 }
 
+pub(crate) fn forget_opening(connection: &Connection, chat_id: &str) -> AppResult<()> {
+    connection.execute("UPDATE chats SET opening_line_id = NULL WHERE id = ?1", [chat_id])?;
+    Ok(())
+}
+
+fn is_side_chat(connection: &Connection, chat_id: &str) -> AppResult<bool> {
+    Ok(side_chat_text(connection, chat_id, "parent_chat_id")?.is_some())
+}
+
+pub(crate) fn allowed_scope(
+    connection: &Connection,
+    chat_id: &str,
+    scope: Option<RuleScope>,
+) -> AppResult<Option<RuleScope>> {
+    if scope == Some(RuleScope::LocalSettings) && is_side_chat(connection, chat_id)? {
+        return Ok(Some(RuleScope::Session));
+    }
+    Ok(scope)
+}
+
 pub(crate) fn first_session_flag(chat: &Chat, fork_session_id: Option<String>) -> SessionFlag {
     match fork_session_id {
         Some(from) => SessionFlag::Fork { from, into: chat.session_id.clone() },
@@ -107,7 +127,7 @@ pub(crate) fn answerable(
     chat_id: &str,
     request: PermissionRequest,
 ) -> AppResult<PermissionRequest> {
-    if side_chat_text(connection, chat_id, "parent_chat_id")?.is_none() {
+    if !is_side_chat(connection, chat_id)? {
         return Ok(request);
     }
     let suggestions = request.suggestions.into_iter().filter(|suggestion| !is_mode_change(suggestion)).collect();
@@ -366,7 +386,7 @@ mod tests {
     }
 
     #[test]
-    fn remembers_only_the_first_message_a_side_chat_sends() {
+    fn remembers_the_first_message_a_side_chat_sends_until_it_forks_again() {
         let db = Db::open_in_memory().unwrap();
         let connection = db.connection();
         let parent = seeded_parent(&connection);
@@ -377,6 +397,21 @@ mod tests {
         remember_opening(&connection, &parent.id, "u9").unwrap();
         assert_eq!(opening_line_id(&connection, &side.id).unwrap().as_deref(), Some("u2"));
         assert_eq!(opening_line_id(&connection, &parent.id).unwrap(), None);
+        forget_opening(&connection, &side.id).unwrap();
+        remember_opening(&connection, &side.id, "u4").unwrap();
+        assert_eq!(opening_line_id(&connection, &side.id).unwrap().as_deref(), Some("u4"));
+    }
+
+    #[test]
+    fn keeps_a_side_chat_rule_for_that_chat_instead_of_the_whole_project() {
+        let db = Db::open_in_memory().unwrap();
+        let connection = db.connection();
+        let parent = seeded_parent(&connection);
+        let side = insert_side_chat(&connection, &parent).unwrap();
+        let project = Some(RuleScope::LocalSettings);
+        assert_eq!(allowed_scope(&connection, &side.id, project).unwrap(), Some(RuleScope::Session));
+        assert_eq!(allowed_scope(&connection, &side.id, None).unwrap(), None);
+        assert_eq!(allowed_scope(&connection, &parent.id, project).unwrap(), project);
     }
 
     #[test]
