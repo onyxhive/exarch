@@ -325,7 +325,7 @@ mod tests {
             command: AgentCommand::Claude,
             model: "default",
             effort: "",
-            permission_mode: PermissionMode::Plan,
+            permission_mode: PermissionMode::Default,
             is_fast_mode: false,
             is_ultracode: false,
             agent: "",
@@ -334,7 +334,7 @@ mod tests {
             cwd: Path::new("/tmp"),
         };
         assert!(
-            command_line(&side).ends_with("--permission-mode plan --resume parent --fork-session --session-id side")
+            command_line(&side).ends_with("--permission-mode default --resume parent --fork-session --session-id side")
         );
         let summary = Launch { session: SessionFlag::ForkUnsaved("side".into()), ..side };
         assert!(command_line(&summary).ends_with("--resume side --fork-session --no-session-persistence"));

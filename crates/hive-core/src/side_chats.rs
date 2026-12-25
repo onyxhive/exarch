@@ -13,8 +13,7 @@ use crate::runtime::{self, CHAT_UPDATED};
 use crate::transcripts;
 
 pub const SIDE_CHAT_UPDATED: &str = "side-chat-updated";
-pub const SIDE_CHAT_PERMISSION_MODE: PermissionMode = PermissionMode::Plan;
-const READ_ONLY_MODES: [PermissionMode; 2] = [PermissionMode::Plan, PermissionMode::Default];
+pub const SIDE_CHAT_PERMISSION_MODE: PermissionMode = PermissionMode::Default;
 const EDIT_TOOLS: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
 const DENIED_RULES: &str = "deny";
 const MAX_OPENING_LENGTH: usize = 500;
@@ -23,7 +22,7 @@ const CLAUDE_ONLY: &str = "side chats need a Claude Code chat";
 const NO_CONTEXT_YET: &str = "send a message in this chat before opening a side chat";
 const NOT_A_SIDE_CHAT: &str = "this chat is not a side chat";
 const NOTHING_TO_SUMMARIZE: &str = "this side chat has no messages to summarize yet";
-const EDITING_MODE: &str = "a side chat stays read-only: use plan or ask mode";
+const EDITING_MODE: &str = "a side chat stays read-only in supervised mode";
 const EMPTY_SUMMARY: &str = "the side chat answered without a summary";
 const FAILED_SUMMARY: &str = "the side chat could not write a summary";
 
@@ -59,7 +58,7 @@ fn ensure_forkable(parent: &Chat) -> AppResult<()> {
 }
 
 pub(crate) fn ensure_read_only(chat: &Chat, mode: PermissionMode) -> AppResult<()> {
-    if chat.parent_chat_id.is_some() && !READ_ONLY_MODES.contains(&mode) {
+    if chat.parent_chat_id.is_some() && mode != SIDE_CHAT_PERMISSION_MODE {
         return Err(AppError::Invalid(EDITING_MODE.into()));
     }
     Ok(())
@@ -157,6 +156,14 @@ impl Hive {
         side_chats(&self.db().connection(), chat_id)
     }
 
+    pub(crate) fn close_side_chats(&self, parent_chat_id: &str) -> AppResult<()> {
+        let linked = side_chats(&self.db().connection(), parent_chat_id)?;
+        for side in linked.into_iter().filter(|side| side.state != ChatState::Done) {
+            self.set_chat_state(&side.id, ChatState::Done)?;
+        }
+        Ok(())
+    }
+
     pub fn summarize_side_chat(&self, chat_id: &str) -> AppResult<String> {
         let side = self.side_chat(chat_id)?;
         let history = self.load_chat_history(chat_id)?;
@@ -235,7 +242,7 @@ mod tests {
         let side = insert_side_chat(&connection, &parent).unwrap();
         assert_eq!(side.parent_chat_id.as_deref(), Some(parent.id.as_str()));
         assert_ne!(side.session_id, parent.session_id);
-        assert_eq!(side.permission_mode, PermissionMode::Plan);
+        assert_eq!(side.permission_mode, PermissionMode::Default);
         assert_eq!(side.state, ChatState::Review);
         assert_eq!((side.command, side.model.as_str(), side.agent.as_str()), (parent.command, "opus", "plugin:coding"));
         assert_eq!((side.branch.clone(), side.worktree_path.clone()), (parent.branch.clone(), parent.worktree_path));
@@ -270,12 +277,13 @@ mod tests {
     }
 
     #[test]
-    fn lets_a_side_chat_switch_only_between_modes_that_cannot_edit() {
+    fn keeps_a_side_chat_in_supervised_mode() {
         let db = Db::open_in_memory().unwrap();
         let connection = db.connection();
         let parent = seeded_parent(&connection);
         let side = insert_side_chat(&connection, &parent).unwrap();
         assert!(ensure_read_only(&side, PermissionMode::Default).is_ok());
+        assert!(ensure_read_only(&side, PermissionMode::Plan).is_err());
         assert!(ensure_read_only(&side, PermissionMode::AcceptEdits).is_err());
         assert!(ensure_read_only(&side, PermissionMode::BypassPermissions).is_err());
         assert!(ensure_read_only(&parent, PermissionMode::BypassPermissions).is_ok());
@@ -336,11 +344,36 @@ mod tests {
         assert!(summary_of(&[AgentEvent::TurnEnded { is_error: false, cost_usd: None, message: None }]).is_err());
     }
 
-    #[test]
-    fn announces_side_chats_apart_from_main_chats() {
+    fn scratch_hive() -> Hive {
         let folder = std::env::temp_dir().join(format!("exarch-side-chats-{}", new_id()));
         std::fs::create_dir_all(&folder).unwrap();
-        let hive = Hive::in_memory(&folder).unwrap();
+        Hive::in_memory(&folder).unwrap()
+    }
+
+    fn state_of(hive: &Hive, chat_id: &str) -> ChatState {
+        chats::chat(&hive.db().connection(), chat_id).unwrap().state
+    }
+
+    #[test]
+    fn closes_every_open_side_chat_when_its_parent_is_done() {
+        let hive = scratch_hive();
+        let parent = seeded_parent(&hive.db().connection());
+        let open = insert_side_chat(&hive.db().connection(), &parent).unwrap();
+        let closed = insert_side_chat(&hive.db().connection(), &parent).unwrap();
+        hive.set_chat_state(&closed.id, ChatState::Done).unwrap();
+        hive.set_chat_state(&open.id, ChatState::Running).unwrap();
+        assert_eq!(state_of(&hive, &parent.id), ChatState::Review);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = seen.clone();
+        hive.events().subscribe(move |event| sink.lock().unwrap().push(event.name));
+        hive.set_chat_state(&parent.id, ChatState::Done).unwrap();
+        assert_eq!(state_of(&hive, &open.id), ChatState::Done);
+        assert_eq!(*seen.lock().unwrap(), [CHAT_UPDATED, SIDE_CHAT_UPDATED]);
+    }
+
+    #[test]
+    fn announces_side_chats_apart_from_main_chats() {
+        let hive = scratch_hive();
         let parent = seeded_parent(&hive.db().connection());
         let side = insert_side_chat(&hive.db().connection(), &parent).unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));

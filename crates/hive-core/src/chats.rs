@@ -544,6 +544,7 @@ impl Hive {
             return Err(AppError::Invalid("stop the agent before removing its worktree".into()));
         }
         worktrees::remove(&project_root, &self.worktrees_root(), Path::new(&worktree))?;
+        self.close_side_chats(chat_id)?;
         let connection = self.db().connection();
         update_state(&connection, chat_id, ChatState::Done)?;
         self.close_after_undo_window(chat_id);
@@ -551,7 +552,7 @@ impl Hive {
         self::chat(&connection, chat_id)
     }
 
-    pub fn set_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
+    fn store_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
         let connection = self.db().connection();
         if state == ChatState::Done {
             update_state(&connection, chat_id, state)?;
@@ -560,8 +561,15 @@ impl Hive {
             update_state(&connection, chat_id, self.runtime().reopened_state(chat_id, state))?;
         }
         self.notifier().drop_held_alert(chat_id);
-        let updated = chat(&connection, chat_id)?;
+        chat(&connection, chat_id)
+    }
+
+    pub fn set_chat_state(&self, chat_id: &str, state: ChatState) -> AppResult<Chat> {
+        let updated = self.store_chat_state(chat_id, state)?;
         self.emit_chat_updated(&updated);
+        if state == ChatState::Done {
+            self.close_side_chats(chat_id)?;
+        }
         Ok(updated)
     }
 }
