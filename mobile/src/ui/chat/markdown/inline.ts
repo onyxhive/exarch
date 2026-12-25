@@ -18,7 +18,10 @@ const WORD = /[\p{L}\p{N}_]/u;
 const PUNCTUATION = /[!-/:-@[-`{-~]/;
 const TICKS = /`+/y;
 const PLAIN_RUN = /(?:[^\\`![<h*_~\n]|h(?!ttps?:\/\/))+/y;
-const IMAGE = /!\[([^\]]*)\]\(\s*((?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"]*")?\s*\)/y;
+const WRAPPED_SRC = /<((?:\\.|[^<>\\\n])+)>/.source;
+const BARE_SRC = /((?:\\[()]|\\(?![()])|[^\s()\\]|\([^\s()]*\))+)/.source;
+const IMAGE = new RegExp(String.raw`!\[([^\]]*)\]\(\s*(?:${WRAPPED_SRC}|${BARE_SRC})(?:\s+"[^"]*")?\s*\)`, "y");
+const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
 const LINK_TARGET = /\(\s*<?([^\s<>()]*(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+"[^"]*")?\s*\)/y;
 const ANGLE_LINK = /<((?:https?:\/\/|mailto:)[^\s<>]+)>/iy;
 const BARE_LINK = /https?:\/\/[^\s<]+/y;
@@ -104,7 +107,9 @@ function codeMatch(text: string, at: number): Match {
 
 function imageMatch(text: string, at: number): Match | null {
   const found = matchAt(IMAGE, text, at);
-  return found && { nodes: [{ kind: "image", src: found[2], alt: found[1] }], end: at + found[0].length };
+  if (!found) return null;
+  const src = (found[2] ?? found[3]).replace(ESCAPED_PUNCTUATION, "$1");
+  return { nodes: [{ kind: "image", src, alt: found[1] }], end: at + found[0].length };
 }
 
 function linkMatch(text: string, at: number): Match | null {

@@ -64,6 +64,21 @@ test("links a bare address without the full stop after it", () => {
   ]);
 });
 
+test("reads an image path with spaces, brackets or escapes", () => {
+  const image = (src: string) => [{ kind: "image", src, alt: "a" }];
+  assert.deepEqual(parseInline("![a](</x/b c.png>)"), image("/x/b c.png"));
+  assert.deepEqual(parseInline('![a](</x/b (1.png> "title")'), image("/x/b (1.png"));
+  assert.deepEqual(parseInline("![a](/x/b(1).png)"), image("/x/b(1).png"));
+  assert.deepEqual(parseInline(String.raw`![a](/x/b\_c\(1.png)`), image("/x/b_c(1.png"));
+  assert.deepEqual(parseInline("![a](https://example.com/a.png)"), image("https://example.com/a.png"));
+  assert.equal(plainText(parseInline("![a](/x/b c.png)")), "![a](/x/b c.png)");
+});
+
+test("shows an image alone in its paragraph as its own piece", () => {
+  assert.deepEqual(kinds("Here:\n\n![a](</x/b c.png>)\n\nDone"), ["paragraph", "image", "paragraph"]);
+  assert.deepEqual(kinds("See ![a](</x/b c.png>)"), ["paragraph"]);
+});
+
 test("splits a reply into one leaf per readable piece", () => {
   const source = "# Title\n\nHello\n\n- one\n- two\n\n```ts\nconst a = 1\n```\n\n---\n\n| a | b |\n|---|---|\n| 1 | 2 |";
   assert.deepEqual(kinds(source), ["heading", "paragraph", "paragraph", "paragraph", "code", "rule", "table"]);

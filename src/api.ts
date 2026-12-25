@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { call } from "./backend";
 import { isOnThisMac } from "./machines";
 import type { AgentEvent, Capabilities } from "./agentEvents";
+import type { MediaPiece } from "./chatMedia";
 import type { ColorTone } from "./colorTones";
 import type { GitTarget } from "./gitApi";
 import type { PermissionMode } from "./permissionModes";
@@ -138,6 +139,8 @@ export const api = {
   answerQuestion: (chatId: string, requestId: string, answers: Record<string, string>) =>
     call<void>("answer_question", { chatId, requestId, answers }),
   loadChatHistory: (chatId: string) => call<AgentEvent[]>("load_chat_history", { chatId }),
+  loadChatMedia: (chatId: string, path: string, offset: number) =>
+    call<MediaPiece>("load_chat_media", { chatId, path, offset }),
   searchChats: (query: string, workspaceId: string, limit: number) =>
     call<ChatSearchPage>("search_chats", { query: { query, workspaceId, limit } }),
   discoverCapabilities: (command: string, projectId: string, model?: string) =>
