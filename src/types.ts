@@ -53,6 +53,7 @@ export interface Chat {
   branch: string | null;
   worktreePath: string | null;
   isWorktreeRemoved: boolean;
+  parentChatId?: string | null;
   pr?: ChatPullRequest | null;
 }
 

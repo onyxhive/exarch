@@ -361,6 +361,21 @@ pub async fn list_subagents(hive: State<'_, Hive>, chat_id: String) -> AppResult
 }
 
 #[tauri::command]
+pub fn create_side_chat(hive: State<'_, Hive>, chat_id: String) -> AppResult<Chat> {
+    hive.create_side_chat(&chat_id)
+}
+
+#[tauri::command]
+pub fn list_side_chats(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<Chat>> {
+    hive.list_side_chats(&chat_id)
+}
+
+#[tauri::command]
+pub async fn summarize_side_chat(hive: State<'_, Hive>, chat_id: String) -> AppResult<String> {
+    on_hive(&hive, move |hive| hive.summarize_side_chat(&chat_id)).await
+}
+
+#[tauri::command]
 pub async fn list_session_worktrees(hive: State<'_, Hive>, chat_id: String) -> AppResult<Vec<SessionWorktree>> {
     on_hive(&hive, move |hive| hive.list_session_worktrees(&chat_id)).await
 }

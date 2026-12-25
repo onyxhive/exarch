@@ -2,9 +2,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const HIVE_RESTARTING: &str = "hive-restarting";
-const REMOTE_EVENTS: [&str; 11] = [
+const REMOTE_EVENTS: [&str; 12] = [
     "chat-event",
     "chat-updated",
+    "side-chat-updated",
     "chat-option-rejected",
     "usage-updated",
     "workspaces-updated",

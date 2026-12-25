@@ -80,6 +80,7 @@ export interface ChatEventPayload {
 
 export const CHAT_EVENT = "chat-event";
 export const CHAT_UPDATED = "chat-updated";
+export const SIDE_CHAT_UPDATED = "side-chat-updated";
 export const CHAT_OPTION_REJECTED = "chat-option-rejected";
 
 export interface OptionRejectedPayload {

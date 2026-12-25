@@ -107,6 +107,9 @@ fn route_chats(hive: &Hive, command: &str, args: &Value) -> Routed {
         "load_chat_history_page" => reply(hive.load_chat_history_page(&all_args(args)?)),
         "load_chat_image" => reply(hive.load_chat_image(&all_args(args)?)),
         "list_subagents" => reply(hive.list_subagents(&text(args, "chatId")?)),
+        "create_side_chat" => reply(hive.create_side_chat(&text(args, "chatId")?)),
+        "list_side_chats" => reply(hive.list_side_chats(&text(args, "chatId")?)),
+        "summarize_side_chat" => reply(hive.summarize_side_chat(&text(args, "chatId")?)),
         "list_session_worktrees" => reply(hive.list_session_worktrees(&text(args, "chatId")?)),
         "session_worktree_diff" => reply(hive.session_worktree_diff(
             &text(args, "chatId")?,
@@ -304,6 +307,20 @@ mod tests {
             *seen.lock().unwrap(),
             vec![format!(r#"{{"name":"{CHAT_UPDATED}","payload":{}}}"#, serde_json::to_string(&expected).unwrap())]
         );
+    }
+
+    #[test]
+    fn opens_side_chats_over_the_wire_only_once_the_chat_has_context() {
+        let (hive, folder) = scratch_hive();
+        let project = hive.add_project(&first_workspace_id(&hive), &folder).unwrap();
+        let draft = json!({"projectId": project.id, "provider": "Claude Code", "command": "claude", "model": "default",
+            "effort": "", "permissionMode": "default", "title": "Hello"});
+        let chat = hive.dispatch("create_chat", &json!({"draft": draft})).unwrap();
+        let unforkable = hive.dispatch("create_side_chat", &json!({"chatId": chat["id"]})).unwrap_err();
+        assert!(unforkable.contains("send a message"), "{unforkable}");
+        assert_eq!(hive.dispatch("list_side_chats", &json!({"chatId": chat["id"]})), Ok(json!([])));
+        let not_side = hive.dispatch("summarize_side_chat", &json!({"chatId": chat["id"]})).unwrap_err();
+        assert!(not_side.contains("not a side chat"), "{not_side}");
     }
 
     #[test]
