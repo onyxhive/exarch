@@ -636,7 +636,7 @@
   margin-bottom: 0;
 }
 
-.chat-markdown :is(p, ul, ol, blockquote, pre, .chat-markdown-table) {
+.chat-markdown :is(p, ul, ol, blockquote, pre, .chat-markdown-table, .chat-markdown-paragraph) {
   margin: 0.65rem 0;
 }
 

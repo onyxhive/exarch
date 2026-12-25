@@ -3,6 +3,7 @@ import { CircleStop, CornerDownLeft } from "lucide-react";
 import remarkGfm from "remark-gfm";
 import { remarkMentions } from "../remarkMentions";
 import type { FeedItem, ImageAttachment } from "../types";
+import { ChatMediaContext } from "../useChatMedia";
 import { TurnAgents } from "./ActivityTray";
 import { CopyButton } from "./CopyButton";
 import { ImageThumbnail } from "./ImageThumbnail";
@@ -13,6 +14,7 @@ import type { SubagentEntry } from "./useSubagentEntries";
 import { WorkGroup } from "./WorkLog";
 
 interface FeedItemViewProps {
+  chatId: string;
   item: FeedItem;
   liveStepId: string | null;
   workedSeconds: number | null;
@@ -125,12 +127,13 @@ function UserMessage({ text, time, images }: UserMessageProps) {
 }
 
 interface AssistantMessageProps {
+  chatId: string;
   item: AgentItem;
   isTurnReply: boolean;
   onSendToMain?: (text: string) => void;
 }
 
-function AssistantMessageMeta({ item, onSendToMain }: Omit<AssistantMessageProps, "isTurnReply">) {
+function AssistantMessageMeta({ item, onSendToMain }: Omit<AssistantMessageProps, "chatId" | "isTurnReply">) {
   return (
     <div className={cn("mt-1.5 flex gap-2 group-hover/assistant:opacity-100", ACTIONS_REVEAL)}>
       <CopyButton text={item.markdown} label={COPY_MESSAGE_LABEL} variant="message" />
@@ -150,13 +153,15 @@ function AssistantMessageMeta({ item, onSendToMain }: Omit<AssistantMessageProps
   );
 }
 
-function AssistantMessage({ item, isTurnReply, onSendToMain }: AssistantMessageProps) {
+function AssistantMessage({ chatId, item, isTurnReply, onSendToMain }: AssistantMessageProps) {
   const showsMeta = isTurnReply && item.isFinal;
   return (
     <div className={cn("group/assistant pt-3.5", showsMeta ? "pb-2" : "pb-1")}>
       <div className="relative min-w-0">
         <h2 className="sr-only">Agent</h2>
-        <Markdown source={item.markdown} isStreaming={!item.isFinal} className="feed-prose" />
+        <ChatMediaContext value={chatId}>
+          <Markdown source={item.markdown} isStreaming={!item.isFinal} className="feed-prose" />
+        </ChatMediaContext>
         {showsMeta && <AssistantMessageMeta item={item} onSendToMain={onSendToMain} />}
       </div>
     </div>
@@ -187,12 +192,12 @@ function InterruptedDivider() {
 }
 
 export const FeedItemView = memo(function FeedItemView(props: FeedItemViewProps) {
-  const { item, liveStepId, workedSeconds, isTurnReply, turnAgents, onSendToMain } = props;
+  const { chatId, item, liveStepId, workedSeconds, isTurnReply, turnAgents, onSendToMain } = props;
   switch (item.kind) {
     case "user":
       return <UserMessage text={item.text} time={item.time} images={item.images ?? []} />;
     case "agent":
-      return <AssistantMessage item={item} isTurnReply={isTurnReply} onSendToMain={onSendToMain} />;
+      return <AssistantMessage chatId={chatId} item={item} isTurnReply={isTurnReply} onSendToMain={onSendToMain} />;
     case "steps":
       return (
         <WorkGroup

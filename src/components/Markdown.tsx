@@ -1,6 +1,9 @@
-import type { ComponentProps } from "react";
-import ReactMarkdown, { type Components, type Options } from "react-markdown";
+import { useContext, type ComponentProps } from "react";
+import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { mediaKindOf, mediaPathOf, type MediaKind } from "../chatMedia";
+import { ChatMediaContext } from "../useChatMedia";
+import { ChatMedia } from "./ChatMedia";
 import { MarkdownCodeBlock, StreamingMarkdownContext } from "./MarkdownCodeBlock";
 import { cn } from "./ui";
 
@@ -13,7 +16,61 @@ function MarkdownTable({ children }: ComponentProps<"table">) {
   );
 }
 
-const COMPONENTS: Components = { pre: MarkdownCodeBlock, table: MarkdownTable };
+type MarkdownNode = NonNullable<ExtraProps["node"]>;
+
+interface LocalMedia {
+  path: string;
+  kind: MediaKind;
+}
+
+function localMediaOf(src: unknown): LocalMedia | null {
+  const path = typeof src === "string" ? mediaPathOf(src) : null;
+  const kind = path && mediaKindOf(path);
+  return path && kind ? { path, kind } : null;
+}
+
+function containsLocalMedia(node: MarkdownNode): boolean {
+  return node.children.some((child) => {
+    if (child.type !== "element") return false;
+    return (child.tagName === "img" && localMediaOf(child.properties.src) !== null) || containsLocalMedia(child);
+  });
+}
+
+function useShowsMedia(node: MarkdownNode | undefined): boolean {
+  const isMediaShown = useContext(ChatMediaContext) !== null;
+  return isMediaShown && node !== undefined && containsLocalMedia(node);
+}
+
+function MarkdownImage({ node: _node, ...props }: ComponentProps<"img"> & ExtraProps) {
+  const isMediaShown = useContext(ChatMediaContext) !== null;
+  const media = isMediaShown ? localMediaOf(props.src) : null;
+  if (!media) return <img {...props} />;
+  return <ChatMedia key={media.path} path={media.path} kind={media.kind} caption={props.alt ?? ""} />;
+}
+
+function MarkdownParagraph({ node, ...props }: ComponentProps<"p"> & ExtraProps) {
+  if (!useShowsMedia(node)) return <p {...props} />;
+  return <div className="chat-markdown-paragraph">{props.children}</div>;
+}
+
+function MarkdownLink({ node, children, ...props }: ComponentProps<"a"> & ExtraProps) {
+  if (!useShowsMedia(node)) return <a {...props}>{children}</a>;
+  const leadsElsewhere = localMediaOf(props.href) === null;
+  return (
+    <>
+      {children}
+      {leadsElsewhere && <a {...props}>{props.href}</a>}
+    </>
+  );
+}
+
+const COMPONENTS: Components = {
+  pre: MarkdownCodeBlock,
+  table: MarkdownTable,
+  img: MarkdownImage,
+  p: MarkdownParagraph,
+  a: MarkdownLink,
+};
 
 interface MarkdownProps {
   source: string;

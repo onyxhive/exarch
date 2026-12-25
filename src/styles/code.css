@@ -4,11 +4,29 @@
   color: var(--read);
 }
 
-.feed-prose.chat-markdown :is(p, ul, ol, blockquote, pre, .chat-markdown-table, .chat-markdown-codeblock) {
+.feed-prose.chat-markdown :is(
+    p,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    .chat-markdown-table,
+    .chat-markdown-codeblock,
+    .chat-markdown-paragraph
+  ) {
   margin: 13px 0 0;
 }
 
-.feed-prose.chat-markdown :is(p, ul, ol, blockquote, pre, .chat-markdown-table, .chat-markdown-codeblock):first-child {
+.feed-prose.chat-markdown :is(
+    p,
+    ul,
+    ol,
+    blockquote,
+    pre,
+    .chat-markdown-table,
+    .chat-markdown-codeblock,
+    .chat-markdown-paragraph
+  ):first-child {
   margin-top: 0;
 }
 

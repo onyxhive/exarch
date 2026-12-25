@@ -332,6 +332,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions, 
         <div className="chat-view relative flex min-h-0 flex-1 flex-col">
           <div
             ref={scrollRef}
+            data-feed-scroller
             onWheel={stopFollowingOnWheelUp}
             onKeyDown={stopFollowingOnScrollUpKey}
             onPointerDown={holdPointer}
@@ -348,6 +349,7 @@ export function ChatView({ task, projectPath, isSubagentTrayCollapsed, actions, 
               {feedWindow.shown.map((block) => (
                 <FeedItemView
                   key={block.key}
+                  chatId={task.id}
                   item={block.item}
                   liveStepId={liveStepIdWithin(block.item, liveStepId)}
                   workedSeconds={workedSecondsAt(task.feed, block.index)}
