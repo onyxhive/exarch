@@ -99,7 +99,7 @@ export function SidePanel({ workbench, ...body }: SidePanelProps) {
       {isSidePanelFull && <h1 className="sr-only">{body.task.title}</h1>}
       <header
         data-tauri-drag-region
-        className={cn("flex h-(--topbar-height) shrink-0 items-center gap-1 ps-2.5", isSidePanelFull ? "pe-3" : "pe-28")}
+        className={cn("flex h-(--topbar-height) shrink-0 items-center gap-1 ps-2.5", isSidePanelFull ? "pe-3" : "pe-36")}
       >
         <PanelHeading workbench={workbench} />
         <span data-tauri-drag-region className="h-full min-w-0 flex-1" />

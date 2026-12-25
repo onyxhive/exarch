@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { PanelBottom, PanelRight, SquareMenu, type LucideIcon } from "lucide-react";
+import { MessagesSquare, PanelBottom, PanelRight, SquareMenu, type LucideIcon } from "lucide-react";
 import { gitApi } from "../gitApi";
 import type { Project, Task } from "../types";
 import { useLoaded } from "../useLoaded";
@@ -14,6 +14,7 @@ const DETAILS_SHORTCUT_CODE = "KeyI";
 export interface ChatHeaderActions {
   onToggleSidePanel: () => void;
   onToggleTerminal: () => void;
+  onToggleSideChat: () => void;
   onOpenSidePanel: (view: SidePanelView) => void;
 }
 
@@ -22,6 +23,7 @@ interface ChatHeaderProps {
   project: Project | undefined;
   isSidePanelOpen: boolean;
   isTerminalOpen: boolean;
+  sideChat: { isOpen: boolean; blockedReason: string | null };
   actions: ChatHeaderActions;
 }
 
@@ -30,6 +32,7 @@ interface Tool {
   shortcut: string;
   Icon: LucideIcon;
   isPressed: boolean;
+  disabledReason?: string | null;
   onToggle: () => void;
 }
 
@@ -41,6 +44,7 @@ const PROJECT_MARK = cn(
 const TOOL_BUTTON = cn(
   "relative inline-flex size-7.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-soft",
   "transition-[color,opacity] duration-150 hover:text-bright active:opacity-70 aria-pressed:text-bright",
+  "aria-disabled:cursor-default aria-disabled:opacity-45 aria-disabled:hover:text-soft aria-disabled:active:opacity-45",
   "[&_svg]:size-4.5 [&_svg]:shrink-0",
   FOCUS_RING,
 );
@@ -80,15 +84,16 @@ function ToolsCapsule({ tools }: { tools: Tool[] }) {
             "motion-spring transition-[clip-path,opacity] motion-reduce:transition-opacity",
           )}
         />
-        {tools.map(({ label, shortcut, Icon, isPressed, onToggle }) => (
+        {tools.map(({ label, shortcut, Icon, isPressed, disabledReason, onToggle }) => (
           <button
             key={label}
             type="button"
             className={TOOL_BUTTON}
             aria-label={label}
             aria-pressed={isPressed}
-            title={`${label} (${shortcut})`}
-            onClick={onToggle}
+            aria-disabled={disabledReason ? true : undefined}
+            title={disabledReason ? `${label}: ${disabledReason}` : `${label} (${shortcut})`}
+            onClick={disabledReason ? undefined : onToggle}
           >
             <Icon aria-hidden strokeWidth={1.7} />
           </button>
@@ -113,7 +118,7 @@ function useDetailsShortcut(toggle: () => void) {
   }, []);
 }
 
-export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, actions }: ChatHeaderProps) {
+export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, sideChat, actions }: ChatHeaderProps) {
   const status = useChatStatus(task);
   const [isDetailsOpen, setIsDetailsOpen] = useState(false);
   const isDetailsShown = isDetailsOpen && !isSidePanelOpen;
@@ -139,6 +144,14 @@ export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, act
       onToggle: actions.onToggleTerminal,
     },
     {
+      label: "Side chat",
+      shortcut: "⌘L",
+      Icon: MessagesSquare,
+      isPressed: sideChat.isOpen,
+      disabledReason: sideChat.blockedReason,
+      onToggle: actions.onToggleSideChat,
+    },
+    {
       label: "Side panel",
       shortcut: "⌘D",
       Icon: PanelRight,
@@ -152,7 +165,7 @@ export function ChatHeader({ task, project, isSidePanelOpen, isTerminalOpen, act
       <nav
         aria-label="Chat breadcrumb"
         data-tauri-drag-region
-        className={cn("min-w-0 flex-1", !isSidePanelOpen && "pe-27")}
+        className={cn("min-w-0 flex-1", !isSidePanelOpen && !sideChat.isOpen && "pe-35")}
       >
         <ol data-tauri-drag-region className="m-0 flex min-w-0 list-none items-center gap-2 p-0 text-sm">
           {project && (

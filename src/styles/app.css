@@ -117,6 +117,7 @@
   --sidebar-width: 16rem;
   --chat-content-max-width: 43.5rem;
   --diff-panel-width: clamp(21rem, 34vw, 40rem);
+  --side-chat-width: clamp(22rem, 28vw, 30rem);
 
   --window: var(--main);
   --background: var(--main);

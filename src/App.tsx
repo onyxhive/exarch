@@ -10,6 +10,7 @@ import { RemoteFolderDialog } from "./components/RemoteFolderDialog";
 import { prAuthorFilterFrom, PullRequestsPage, type PullRequestSelection } from "./components/PullRequestsPage";
 import { SettingsBackButton, SettingsNav, settingsPaneTitle, type SettingsPane } from "./components/SettingsNav";
 import { SettingsPage } from "./components/SettingsPage";
+import { SideChatPanel, type SideChatRuntime } from "./components/SideChatPanel";
 import { SidePanel } from "./components/SidePanel";
 import { Sidebar, type SidebarActions } from "./components/Sidebar";
 import { TerminalDrawer } from "./components/TerminalDrawer";
@@ -19,10 +20,11 @@ import { Toasts } from "./components/Toasts";
 import { cn } from "./components/ui";
 import { useIsFullscreen } from "./components/useIsFullscreen";
 import { WorkspaceSwitcher } from "./components/WorkspaceSwitcher";
+import { focusComposer } from "./composerInsertions";
 import { EMPTY_FEED } from "./feed";
 import { PR_AUTHOR_FILTER_SETTING, PREFERRED_EDITOR_SETTING } from "./gitApi";
 import { displayTitle, toTask } from "./tasks";
-import type { Chat, TaskStatus, Toast } from "./types";
+import type { Chat, Task, TaskStatus, Toast } from "./types";
 import { collapsedSectionsFrom } from "./collapsedSections";
 import { commandsByRecentUse } from "./planUsage";
 import { activeMachine, isOnThisMac, machineScopedKey } from "./machines";
@@ -36,6 +38,7 @@ import { setPullRequestOpener } from "./links";
 import { applyPreferences, areInAppNotificationsOn, areSystemNotificationsOn } from "./preferences";
 import { isWindowFocused, notifySystem, watchWindowFocus } from "./systemNotifications";
 import { useSettings } from "./useSettings";
+import { useSideChats } from "./useSideChats";
 import { useWorkbench } from "./useWorkbench";
 import { useWorkspaces } from "./useWorkspaces";
 
@@ -46,6 +49,8 @@ const NOTICE_MS = 2400;
 const SIDE_PANEL_SETTING = "sidePanelOpen";
 
 const LAST_PROJECT_SETTING_PREFIX = "lastProject:";
+
+const SIDE_CHAT_NEEDS_MESSAGE = "send a message in this chat first";
 
 const CHAT_SWITCH_COMMANDS = new Set<ShortcutCommand>(["nextChat", "previousChat"]);
 
@@ -63,6 +68,11 @@ function lastProjectSettingOf(workspaceId: string): string {
 
 interface OpenedPullRequest extends PullRequestSelection {
   openedAt: number;
+}
+
+function sideChatBlockedReasonOf(task: Task | null): string | null {
+  if (!task || task.feed.some((item) => item.kind === "user")) return null;
+  return SIDE_CHAT_NEEDS_MESSAGE;
 }
 
 function isTypingIn(target: EventTarget | null): boolean {
@@ -162,6 +172,15 @@ export default function App() {
   const workspaceChatIds = new Set(chats.filter((chat) => chat.workspaceId === workspace?.id).map((chat) => chat.id));
   const workspaceTasks = tasks.filter((task) => workspaceChatIds.has(task.id));
   const selectedTask = workspaceTasks.find((task) => task.id === selectedTaskId) ?? null;
+  const sideChatParentId = view === "chat" ? (selectedTask?.id ?? null) : null;
+  const sideChats = useSideChats(sideChatParentId, showError);
+  const sideChatsRef = useRef(sideChats);
+  sideChatsRef.current = sideChats;
+  const activeSideChat = sideChats.activeSideChat;
+  const sideTask = activeSideChat ? toTask(activeSideChat, feeds[activeSideChat.id] ?? EMPTY_FEED, now) : null;
+  const sideChatBlockedReason = sideChatBlockedReasonOf(selectedTask);
+  const sideChatBlockedReasonRef = useRef(sideChatBlockedReason);
+  sideChatBlockedReasonRef.current = sideChatBlockedReason;
   const sidebarChatIdsRef = useRef<string[]>([]);
   sidebarChatIdsRef.current = statusSectionsOf(workspaceTasks).flatMap((section) =>
     section.tasks.map((task) => task.id),
@@ -202,6 +221,26 @@ export default function App() {
     setIsSidePanelOpen(!isSidePanelOpenRef.current);
   }
 
+  function closeSideChat() {
+    void sideChatsRef.current.close();
+    const parentId = selectedTaskIdRef.current;
+    if (parentId) focusComposer(parentId);
+  }
+
+  function toggleSideChat() {
+    if (sideChatsRef.current.isOpen) {
+      closeSideChat();
+      return;
+    }
+    if (!selectedTaskIdRef.current || isSettingsOpenRef.current) return;
+    const blockedReason = sideChatBlockedReasonRef.current;
+    if (blockedReason) {
+      setNotice(`To open a side chat, ${blockedReason}`);
+      return;
+    }
+    sideChatsRef.current.open();
+  }
+
   function openChatAtOffset(offset: number) {
     const chatIds = sidebarChatIdsRef.current;
     if (chatIds.length === 0) return;
@@ -216,6 +255,7 @@ export default function App() {
       toggleSidebar,
       toggleSidePanel,
       toggleTerminal,
+      toggleSideChat,
       nextChat: () => openChatAtOffset(1),
       previousChat: () => openChatAtOffset(-1),
       nextWaitingChat: () => jumpToNextWaitingRef.current(),
@@ -333,6 +373,7 @@ export default function App() {
   const chatHeaderActions: ChatHeaderActions = {
     onToggleSidePanel: toggleSidePanel,
     onToggleTerminal: toggleTerminal,
+    onToggleSideChat: toggleSideChat,
     onOpenSidePanel: workbench.openSidePanel,
   };
 
@@ -412,6 +453,7 @@ export default function App() {
         project={project}
         isSidePanelOpen={isSidePanelOpen}
         isTerminalOpen={workbench.isTerminalOpen}
+        sideChat={{ isOpen: isSideChatVisible, blockedReason: sideChatBlockedReason }}
         actions={chatHeaderActions}
       />
     );
@@ -470,6 +512,14 @@ export default function App() {
 
   const isChatOpen = view === "chat" && selectedTask !== null;
   const isSidePanelVisible = isChatOpen && isSidePanelOpen;
+  const isSideChatVisible = isChatOpen && sideChats.isOpen && !(isSidePanelVisible && workbench.isSidePanelFull);
+  const sideChatRuntime: SideChatRuntime = {
+    send: chatState.send,
+    decide: chatState.decide,
+    answer: chatState.answer,
+    stop: chatState.stop,
+    loadHistory: chatState.loadHistory,
+  };
 
   if (!workspace) return <div className="h-full bg-main" />;
 
@@ -558,6 +608,18 @@ export default function App() {
             />
           )}
         </div>
+        {isSideChatVisible && (
+          <SideChatPanel
+            key={selectedTask.id}
+            parent={selectedTask}
+            sideTask={sideTask}
+            sideChats={sideChats}
+            runtime={sideChatRuntime}
+            projectPath={projects.find((project) => project.id === selectedTask.projectId)?.path ?? null}
+            isRightmost={!isSidePanelVisible}
+            onClose={closeSideChat}
+          />
+        )}
         {isSidePanelVisible && (
           <SidePanel
             workbench={workbench}
