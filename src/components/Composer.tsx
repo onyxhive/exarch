@@ -13,7 +13,7 @@ import {
 import { Check, Mic, Paperclip } from "lucide-react";
 import { api } from "../api";
 import { draftFor, EMPTY_DRAFT, saveDraft } from "../composerDrafts";
-import { useComposerInsertions, withInsertion } from "../composerInsertions";
+import { useComposerInsertions, withInsertion, type InsertionPlacement } from "../composerInsertions";
 import { mentionTargetsOf } from "../mentions";
 import { sendNeedsModifier } from "../preferences";
 import { withoutTypedSpace } from "../spaceHold";
@@ -154,7 +154,7 @@ export function Composer(props: ComposerProps) {
     saveDraft(draftKey, { text, images: attachments.images });
   }, [draftKey, text, attachments.images]);
 
-  useComposerInsertions(insertText);
+  useComposerInsertions(draftKey, insertText);
 
   const mentionTargets = useMemo(() => mentionTargetsOf(suggestionSources.mentions), [suggestionSources]);
   const trigger = findTrigger(text, caret, suggestionSources);
@@ -180,8 +180,8 @@ export function Composer(props: ComposerProps) {
     pendingCaret.current = null;
   }, [text]);
 
-  function insertText(inserted: string) {
-    const next = withInsertion(inputRef.current?.value ?? text, inserted);
+  function insertText(inserted: string, placement: InsertionPlacement = "inline") {
+    const next = withInsertion(inputRef.current?.value ?? text, inserted, placement);
     pendingCaret.current = next.length;
     setText(next);
     setCaret(next.length);

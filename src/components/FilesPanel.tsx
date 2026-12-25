@@ -314,7 +314,7 @@ export function FilesPanel({ task, preferredEditor, onError }: FilesPanelProps) 
           error={file.error}
           editorName={editor?.name ?? null}
           actions={{
-            onMention: (path) => insertIntoComposer(`@${path} `),
+            onMention: (path) => insertIntoComposer(task.id, `@${path} `),
             onOpenInEditor: editor ? openInEditor : null,
             onClose: () => setChosenPath(null),
           }}
