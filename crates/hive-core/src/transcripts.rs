@@ -9,6 +9,7 @@ use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::protocol::{AgentEvent, LineEvent, Source, StreamParser, UserImage};
 use crate::runtime::rename_chat;
+use crate::side_chats;
 
 const DEFAULT_CONFIG_DIR: &str = ".claude";
 const ALTERNATE_CONFIG_PREFIX: &str = ".claude-";
@@ -229,14 +230,23 @@ impl Hive {
     }
 
     fn transcript_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
-        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
-        let Some(transcript) = find(&session_id) else {
+        let chat = chats::chat(&self.db().connection(), chat_id)?;
+        let Some(transcript) = find(&chat.session_id) else {
             return Ok(Vec::new());
         };
         if let Some(title) = session_title(&transcript)? {
             rename_chat(self, chat_id, &title);
         }
-        history(&transcript)
+        let events = history(&transcript)?;
+        let Some(parent_chat_id) = &chat.parent_chat_id else {
+            return Ok(events);
+        };
+        Ok(side_chats::events_after_fork(events, &self.session_history(parent_chat_id)?))
+    }
+
+    fn session_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
+        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
+        find(&session_id).map_or_else(|| Ok(Vec::new()), |transcript| history(&transcript))
     }
 
     pub fn load_chat_history_page(&self, query: &HistoryPageQuery) -> AppResult<HistoryPage> {

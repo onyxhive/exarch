@@ -49,8 +49,8 @@ fn stale_chats_sql() -> String {
     format!(
         "SELECT chats.id, chats.session_id, chats.title, progress.session_id, progress.transcript_path, \
          progress.indexed_bytes FROM chats LEFT JOIN chat_search_progress progress ON progress.chat_id = chats.id \
-         WHERE progress.chat_id IS NULL OR chats.state IN ({}) \
-         OR MAX(chats.updated_at, chats.changed_at, chats.last_user_message_at) >= progress.indexed_at",
+         WHERE chats.parent_chat_id IS NULL AND (progress.chat_id IS NULL OR chats.state IN ({}) \
+         OR MAX(chats.updated_at, chats.changed_at, chats.last_user_message_at) >= progress.indexed_at)",
         mid_turn.join(", ")
     )
 }

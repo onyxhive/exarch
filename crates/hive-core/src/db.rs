@@ -159,6 +159,8 @@ CREATE TABLE push_devices (
     updated_at INTEGER NOT NULL
 );
 "#,
+    "ALTER TABLE chats ADD COLUMN parent_chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE; \
+     CREATE INDEX chats_by_parent ON chats (parent_chat_id, created_at);",
 ];
 
 pub struct Db(Mutex<Connection>);

@@ -9,7 +9,6 @@ use crate::error::{AppError, AppResult};
 use crate::git;
 use crate::hive::Hive;
 use crate::prs::{ChatPullRequest, GitHub};
-use crate::runtime::CHAT_UPDATED;
 use crate::settings::{BRANCH_PREFIX_SETTING, START_FROM_REMOTE_SETTING, stored_setting};
 use crate::workspaces::project;
 use crate::worktrees::{self, WORK_IN_WORKTREES_SETTING, Worktree, WorktreeRequest};
@@ -173,6 +172,7 @@ pub struct Chat {
     pub branch: Option<String>,
     pub worktree_path: Option<String>,
     pub is_worktree_removed: bool,
+    pub parent_chat_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -232,7 +232,10 @@ pub struct ChatOptions {
 }
 
 pub(crate) const CHAT_COLUMNS: &str = "id, workspace_id, project_id, provider, command, model, effort, session_id, title, \
-    state, created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at, agent";
+    state, created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at, agent, \
+    parent_chat_id";
+
+pub(crate) const MAIN_CHATS: &str = "parent_chat_id IS NULL";
 
 pub(crate) fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
     let worktree_path: Option<String> = row.get(13)?;
@@ -257,6 +260,7 @@ pub(crate) fn chat_from_row(row: &Row<'_>) -> rusqlite::Result<Chat> {
         is_fast_mode: row.get(15)?,
         is_ultracode: row.get(16)?,
         agent: row.get(18)?,
+        parent_chat_id: row.get(19)?,
     })
 }
 
@@ -307,7 +311,8 @@ pub fn chat_root(connection: &Connection, chat: &Chat) -> AppResult<PathBuf> {
 }
 
 pub fn chats(connection: &Connection) -> AppResult<Vec<Chat>> {
-    let mut statement = connection.prepare(&format!("SELECT {CHAT_COLUMNS} FROM chats ORDER BY updated_at DESC"))?;
+    let mut statement =
+        connection.prepare(&format!("SELECT {CHAT_COLUMNS} FROM chats WHERE {MAIN_CHATS} ORDER BY updated_at DESC"))?;
     let all = statement.query_map([], chat_from_row)?.collect::<Result<Vec<_>, _>>()?;
     Ok(all)
 }
@@ -337,11 +342,12 @@ pub fn insert_chat(connection: &Connection, draft: NewChat, checkout: ChatChecko
         branch: checkout.branch,
         worktree_path: checkout.worktree_path,
         is_worktree_removed: false,
+        parent_chat_id: None,
     };
     connection.execute(
         &format!(
             "INSERT INTO chats ({CHAT_COLUMNS}) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)"
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)"
         ),
         params![
             created.id,
@@ -362,7 +368,8 @@ pub fn insert_chat(connection: &Connection, draft: NewChat, checkout: ChatChecko
             created.is_fast_mode,
             created.is_ultracode,
             created.last_user_message_at,
-            created.agent
+            created.agent,
+            created.parent_chat_id
         ],
     )?;
     Ok(created)
@@ -519,7 +526,7 @@ impl Hive {
         };
         let checkout = checkout_for(&self.worktrees_root(), &root, request)?;
         let created = insert_chat(&self.db().connection(), draft, checkout)?;
-        self.emit(CHAT_UPDATED, &created);
+        self.emit_chat_updated(&created);
         Ok(created)
     }
 
@@ -554,7 +561,7 @@ impl Hive {
         }
         self.notifier().drop_held_alert(chat_id);
         let updated = chat(&connection, chat_id)?;
-        self.emit(CHAT_UPDATED, &updated);
+        self.emit_chat_updated(&updated);
         Ok(updated)
     }
 }

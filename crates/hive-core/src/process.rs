@@ -49,6 +49,8 @@ const STREAM_FLAGS: &[&str] = &[
 pub enum SessionFlag {
     Start(String),
     Resume(String),
+    Fork { from: String, into: String },
+    ForkUnsaved(String),
     Discover,
 }
 
@@ -107,6 +109,19 @@ fn arguments(launch: &Launch<'_>) -> Vec<String> {
     match &launch.session {
         SessionFlag::Start(session_id) => arguments.extend(["--session-id".to_string(), session_id.clone()]),
         SessionFlag::Resume(session_id) => arguments.extend(["--resume".to_string(), session_id.clone()]),
+        SessionFlag::Fork { from, into } => arguments.extend([
+            "--resume".to_string(),
+            from.clone(),
+            "--fork-session".to_string(),
+            "--session-id".to_string(),
+            into.clone(),
+        ]),
+        SessionFlag::ForkUnsaved(session_id) => arguments.extend([
+            "--resume".to_string(),
+            session_id.clone(),
+            "--fork-session".to_string(),
+            "--no-session-persistence".to_string(),
+        ]),
         SessionFlag::Discover => {}
     }
     arguments
@@ -303,5 +318,25 @@ mod tests {
             command_line(&ruled)
                 .contains(r#"--settings '{"fastMode":true,"permissions":{"allow":["Bash(ls:*)"]},"ultracode":true}'"#)
         );
+    }
+    #[test]
+    fn forks_a_side_chat_into_its_own_session_and_summarizes_without_saving() {
+        let side = Launch {
+            command: AgentCommand::Claude,
+            model: "default",
+            effort: "",
+            permission_mode: PermissionMode::Plan,
+            is_fast_mode: false,
+            is_ultracode: false,
+            agent: "",
+            project_permissions: None,
+            session: SessionFlag::Fork { from: "parent".into(), into: "side".into() },
+            cwd: Path::new("/tmp"),
+        };
+        assert!(
+            command_line(&side).ends_with("--permission-mode plan --resume parent --fork-session --session-id side")
+        );
+        let summary = Launch { session: SessionFlag::ForkUnsaved("side".into()), ..side };
+        assert!(command_line(&summary).ends_with("--resume side --fork-session --no-session-persistence"));
     }
 }

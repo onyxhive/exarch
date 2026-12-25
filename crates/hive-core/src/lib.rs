@@ -33,6 +33,7 @@ pub mod search_index;
 pub mod secrets;
 pub mod session_worktrees;
 pub mod settings;
+pub mod side_chats;
 pub mod spending;
 pub mod subagents;
 pub mod subprocess;

@@ -23,6 +23,7 @@ use crate::protocol::{
     self, AgentEvent, Capabilities, ControlNotice, LineEvent, PermissionRequest, QUIET_TURN_END, RuleScope, Source,
     StreamParser,
 };
+use crate::side_chats;
 use crate::transcripts;
 use crate::usage::{PlanUsage, RateLimitWindows, UsageReport};
 use crate::workspaces::project;
@@ -37,6 +38,7 @@ const DONE_UNDO_WINDOW: Duration = Duration::from_secs(8);
 const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(45);
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(10);
 const USAGE_TIMEOUT: Duration = Duration::from_secs(15);
+const ONE_TURN_TIMEOUT: Duration = Duration::from_secs(180);
 const USAGE_FRESHNESS_MS: i64 = 60_000;
 const EXIT_WAIT: Duration = Duration::from_secs(5);
 const EXIT_POLL_INTERVAL: Duration = Duration::from_millis(100);
@@ -44,6 +46,7 @@ const STDERR_TAIL_LENGTH: usize = 2000;
 const MAX_MESSAGE_LENGTH: usize = 200_000;
 const MAX_TITLE_DESCRIPTION_LENGTH: usize = 2_000;
 const DENY_MESSAGE: &str = "The user denied this tool use.";
+const ONE_TURN_DENIAL: &str = "Answer from the conversation only, without tools.";
 const INVALID_MODEL: &str = "model may only hold letters, digits and -_.[]";
 const NO_PROJECT_RULES: &str = "Claude offered no rule that can be saved for this project";
 const RULE_NEEDS_ALWAYS: &str = "a rule scope only applies to an always-allow answer";
@@ -405,7 +408,7 @@ fn record_state(
         return;
     }
     if let Ok(chat) = chats::chat(connection, chat_id) {
-        hive.emit(CHAT_UPDATED, &chat);
+        hive.emit_chat_updated(&chat);
         hive.notifier().notify(connection, &chat, approval);
     }
 }
@@ -416,7 +419,7 @@ pub fn rename_chat(hive: &Hive, chat_id: &str, title: &str) {
         return;
     }
     if let Ok(chat) = chats::chat(&connection, chat_id) {
-        hive.emit(CHAT_UPDATED, &chat);
+        hive.emit_chat_updated(&chat);
     }
 }
 
@@ -428,7 +431,7 @@ fn store_switch(hive: &Hive, chat_id: &str, switch: &LiveSwitch) -> AppResult<()
         return Ok(());
     }
     chats::update_options(&connection, chat_id, &options)?;
-    hive.emit(CHAT_UPDATED, &chats::chat(&connection, chat_id)?);
+    hive.emit_chat_updated(&chats::chat(&connection, chat_id)?);
     Ok(())
 }
 
@@ -470,7 +473,7 @@ pub fn sync_chat_branches(hive: &Hive, project_id: &str, root: &Path) {
             continue;
         }
         if let Ok(updated) = chats::chat(&connection, &open_chat.id) {
-            hive.emit(CHAT_UPDATED, &updated);
+            hive.emit_chat_updated(&updated);
         }
     }
 }
@@ -621,11 +624,12 @@ fn pump_stdout(hive: Hive, chat_id: String, process: Arc<AgentProcess>, stdout: 
     });
 }
 
-fn session_flag(chat: &Chat) -> SessionFlag {
+fn session_flag(connection: &Connection, chat: &Chat) -> SessionFlag {
     if transcripts::find(&chat.session_id).is_some() {
         return SessionFlag::Resume(chat.session_id.clone());
     }
-    SessionFlag::Start(chat.session_id.clone())
+    let parent = chat.parent_chat_id.as_deref().and_then(|parent_id| chats::chat(connection, parent_id).ok());
+    side_chats::first_session_flag(chat, parent.as_ref())
 }
 
 fn spawn_process(launch: &Launch<'_>) -> AppResult<(Arc<AgentProcess>, ChildStdout)> {
@@ -700,6 +704,35 @@ fn discover(command: AgentCommand, cwd: &Path, model: &str) -> AppResult<Capabil
     Ok(Capabilities { is_ultracode_available, ..capabilities })
 }
 
+fn has_turn_ended(events: &[AgentEvent]) -> bool {
+    events.iter().any(|event| matches!(event, AgentEvent::TurnEnded { .. }))
+}
+
+pub(crate) fn one_turn_events(launch: &Launch<'_>, prompt: &str) -> AppResult<Vec<AgentEvent>> {
+    let (process, stdout) = spawn_process(launch)?;
+    process.write_line(&protocol::user_message(prompt, &[], &new_id()))?;
+    let (sender, receiver) = mpsc::channel();
+    let answering = process.clone();
+    thread::spawn(move || {
+        let mut parser = StreamParser::new(Source::Live);
+        let mut events = Vec::new();
+        read_lines(stdout, |line| {
+            events.extend(parser.parse_line(line));
+            for request in parser.take_permission_requests() {
+                let _ = answering.write_line(&protocol::deny(&request, ONE_TURN_DENIAL));
+            }
+            if has_turn_ended(&events) {
+                let _ = sender.send(std::mem::take(&mut events));
+            }
+        });
+    });
+    let outcome = receiver.recv_timeout(ONE_TURN_TIMEOUT);
+    close_processes(vec![process.clone()]);
+    outcome.map_err(|_| {
+        AppError::Agent(format!("{} did not finish its turn: {}", launch.command.as_str(), exit_message(&process)))
+    })
+}
+
 fn usage_answer(notice: ControlNotice, request_id: &str) -> Option<AppResult<PlanUsage>> {
     match notice {
         ControlNotice::UsageReported(usage) => Some(Ok(usage)),
@@ -739,6 +772,14 @@ fn worktree_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::
         return None;
     }
     project_rules::launch_permissions(&project_root)
+}
+
+fn launch_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::Value> {
+    let permissions = worktree_permissions(db, chat, cwd);
+    if chat.parent_chat_id.is_none() {
+        return permissions;
+    }
+    Some(side_chats::read_only(permissions))
 }
 
 impl AgentRuntime {
@@ -809,6 +850,7 @@ impl AgentRuntime {
         self.wait_for_closing(chat_id);
         let (chat, cwd) = chat_and_cwd(hive.db(), chat_id)?;
         let cwd = Path::new(&cwd);
+        let session = session_flag(&hive.db().connection(), &chat);
         let launch = Launch {
             command: chat.command,
             model: &chat.model,
@@ -817,8 +859,8 @@ impl AgentRuntime {
             is_fast_mode: chat.is_fast_mode,
             is_ultracode: chat.is_ultracode,
             agent: &chat.agent,
-            project_permissions: worktree_permissions(hive.db(), &chat, cwd),
-            session: session_flag(&chat),
+            project_permissions: launch_permissions(hive.db(), &chat, cwd),
+            session,
             cwd,
         };
         let (process, stdout) = spawn_process(&launch)?;
@@ -1041,6 +1083,7 @@ impl Hive {
     pub fn update_chat_options(&self, chat_id: &str, options: &ChatOptions) -> AppResult<Chat> {
         crate::git::validated_id(chat_id, "chat")?;
         let before = chats::chat(&self.db().connection(), chat_id)?;
+        side_chats::ensure_read_only(&before, options.permission_mode)?;
         if is_turn_running(self.runtime(), &before) {
             ensure_switchable_mid_turn(&before, options)?;
         }
@@ -1048,7 +1091,7 @@ impl Hive {
         let updated = chats::chat(&self.db().connection(), chat_id)?;
         self.apply_live_change(&before, &updated)?;
         let updated = chats::chat(&self.db().connection(), chat_id)?;
-        self.emit(CHAT_UPDATED, &updated);
+        self.emit_chat_updated(&updated);
         Ok(updated)
     }
 
@@ -1156,6 +1199,7 @@ mod tests {
             is_fast_mode: false,
             is_ultracode: false,
             agent: String::new(),
+            parent_chat_id: None,
         }
     }
 

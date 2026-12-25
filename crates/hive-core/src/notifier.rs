@@ -417,6 +417,9 @@ impl Notifier {
     }
 
     pub fn notify(&self, connection: &Connection, chat: &Chat, approval: Option<&PendingApproval<'_>>) {
+        if chat.parent_chat_id.is_some() {
+            return;
+        }
         let Some(delivery) = self.delivery_for(connection, chat, approval) else { return };
         if !delivery.has_recipients() {
             return;
@@ -540,6 +543,7 @@ mod tests {
             branch: None,
             worktree_path: None,
             is_worktree_removed: false,
+            parent_chat_id: None,
         }
     }
 

@@ -5,7 +5,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::chats::{CHAT_COLUMNS, Chat, ChatState, chat_from_row};
+use crate::chats::{CHAT_COLUMNS, Chat, ChatState, MAIN_CHATS, chat_from_row};
 use crate::db::now_millis;
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
@@ -113,7 +113,7 @@ pub fn chat_page(connection: &Connection, query: &ChatPageQuery) -> AppResult<Ch
     let sql = format!(
         "SELECT {CHAT_COLUMNS} FROM chats \
          WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) \
-         AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id < ?4)) AND {} \
+         AND (?3 IS NULL OR updated_at < ?3 OR (updated_at = ?3 AND id < ?4)) AND {} AND {MAIN_CHATS} \
          ORDER BY updated_at DESC, id DESC LIMIT ?5",
         state_filter(query.states.as_deref())?
     );
@@ -148,7 +148,7 @@ pub fn chat_changes(connection: &Connection, query: &ChatChangesQuery, as_of: i6
     let mut statement = connection.prepare(&format!(
         "SELECT {CHAT_COLUMNS} FROM chats \
          WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) \
-         AND (updated_at >= ?3 OR last_user_message_at >= ?3 OR changed_at >= ?3) \
+         AND (updated_at >= ?3 OR last_user_message_at >= ?3 OR changed_at >= ?3) AND {MAIN_CHATS} \
          ORDER BY updated_at DESC, id DESC LIMIT ?4"
     ))?;
     let mut chats = statement
@@ -160,10 +160,10 @@ pub fn chat_changes(connection: &Connection, query: &ChatChangesQuery, as_of: i6
 }
 
 pub fn chat_counts(connection: &Connection, scope: &ChatScope) -> AppResult<ChatCounts> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT state, COUNT(*) FROM chats \
-         WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) GROUP BY state",
-    )?;
+         WHERE (?1 IS NULL OR workspace_id = ?1) AND (?2 IS NULL OR project_id = ?2) AND {MAIN_CHATS} GROUP BY state"
+    ))?;
     let rows = statement
         .query_map(params![scope.workspace_id, scope.project_id], |row| {
             Ok((ChatState::parse(&row.get::<_, String>(0)?), row.get::<_, i64>(1)?))
