@@ -238,15 +238,11 @@ impl Hive {
             rename_chat(self, chat_id, &title);
         }
         let events = history(&transcript)?;
-        let Some(parent_chat_id) = &chat.parent_chat_id else {
+        if chat.parent_chat_id.is_none() {
             return Ok(events);
-        };
-        Ok(side_chats::events_after_fork(events, &self.session_history(parent_chat_id)?))
-    }
-
-    fn session_history(&self, chat_id: &str) -> AppResult<Vec<LineEvent>> {
-        let session_id = chats::chat(&self.db().connection(), chat_id)?.session_id;
-        find(&session_id).map_or_else(|| Ok(Vec::new()), |transcript| history(&transcript))
+        }
+        let opening_line_id = side_chats::opening_line_id(&self.db().connection(), chat_id)?;
+        Ok(side_chats::events_from_opening(events, opening_line_id.as_deref()))
     }
 
     pub fn load_chat_history_page(&self, query: &HistoryPageQuery) -> AppResult<HistoryPage> {

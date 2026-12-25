@@ -46,6 +46,7 @@ const STDERR_TAIL_LENGTH: usize = 2000;
 const MAX_MESSAGE_LENGTH: usize = 200_000;
 const MAX_TITLE_DESCRIPTION_LENGTH: usize = 2_000;
 const DENY_MESSAGE: &str = "The user denied this tool use.";
+const SUMMARY_RUNNING: &str = "a summary of this side chat is already being written";
 const ONE_TURN_DENIAL: &str = "Answer from the conversation only, without tools.";
 const INVALID_MODEL: &str = "model may only hold letters, digits and -_.[]";
 const NO_PROJECT_RULES: &str = "Claude offered no rule that can be saved for this project";
@@ -360,6 +361,18 @@ pub struct AgentRuntime {
     launch_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     capabilities: Mutex<HashMap<(AgentCommand, String, String), Capabilities>>,
     usage: Mutex<HashMap<AgentCommand, UsageReport>>,
+    summaries: Mutex<HashSet<String>>,
+}
+
+pub(crate) struct SummaryClaim<'a> {
+    runtime: &'a AgentRuntime,
+    chat_id: String,
+}
+
+impl Drop for SummaryClaim<'_> {
+    fn drop(&mut self) {
+        locked(&self.runtime.summaries).remove(&self.chat_id);
+    }
 }
 
 fn emit_event(hive: &Hive, chat_id: &str, event: &LineEvent) {
@@ -430,9 +443,20 @@ fn store_switch(hive: &Hive, chat_id: &str, switch: &LiveSwitch) -> AppResult<()
     if options == chat_options(&chat) {
         return Ok(());
     }
+    side_chats::ensure_read_only(&chat, options.permission_mode)?;
     chats::update_options(&connection, chat_id, &options)?;
     hive.emit_chat_updated(&chats::chat(&connection, chat_id)?);
     Ok(())
+}
+
+fn keep_reported_mode(hive: &Hive, chat_id: &str, process: &AgentProcess, mode: PermissionMode) {
+    let Ok(chat) = chats::chat(&hive.db().connection(), chat_id) else { return };
+    if side_chats::ensure_read_only(&chat, mode).is_err() {
+        let restore = protocol::set_permission_mode_request(&new_id(), side_chats::SIDE_CHAT_PERMISSION_MODE.as_str());
+        let _ = process.write_line(&restore);
+        return;
+    }
+    let _ = store_switch(hive, chat_id, &LiveSwitch::PermissionMode(mode));
 }
 
 fn undo_refused_switch(hive: &Hive, chat_id: &str, process: &AgentProcess, request_id: &str, reason: &str) {
@@ -444,9 +468,7 @@ fn undo_refused_switch(hive: &Hive, chat_id: &str, process: &AgentProcess, reque
 
 fn apply_notice(hive: &Hive, chat_id: &str, process: &AgentProcess, notice: ControlNotice) {
     match notice {
-        ControlNotice::PermissionModeReported(mode) => {
-            let _ = store_switch(hive, chat_id, &LiveSwitch::PermissionMode(mode));
-        }
+        ControlNotice::PermissionModeReported(mode) => keep_reported_mode(hive, chat_id, process, mode),
         ControlNotice::RequestFailed { request_id, message } => {
             undo_refused_switch(hive, chat_id, process, &request_id, &message)
         }
@@ -628,8 +650,7 @@ fn session_flag(connection: &Connection, chat: &Chat) -> SessionFlag {
     if transcripts::find(&chat.session_id).is_some() {
         return SessionFlag::Resume(chat.session_id.clone());
     }
-    let parent = chat.parent_chat_id.as_deref().and_then(|parent_id| chats::chat(connection, parent_id).ok());
-    side_chats::first_session_flag(chat, parent.as_ref())
+    side_chats::first_session_flag(chat, side_chats::fork_session_id(connection, &chat.id).ok().flatten())
 }
 
 fn spawn_process(launch: &Launch<'_>) -> AppResult<(Arc<AgentProcess>, ChildStdout)> {
@@ -775,11 +796,10 @@ fn worktree_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::
 }
 
 fn launch_permissions(db: &Db, chat: &Chat, cwd: &Path) -> Option<serde_json::Value> {
-    let permissions = worktree_permissions(db, chat, cwd);
-    if chat.parent_chat_id.is_none() {
-        return permissions;
+    if chat.parent_chat_id.is_some() {
+        return Some(side_chats::side_chat_permissions());
     }
-    Some(side_chats::read_only(permissions))
+    worktree_permissions(db, chat, cwd)
 }
 
 impl AgentRuntime {
@@ -896,6 +916,13 @@ impl AgentRuntime {
 
     fn remember_usage(&self, report: UsageReport) {
         locked(&self.usage).insert(report.command, report);
+    }
+
+    pub(crate) fn claim_summary(&self, chat_id: &str) -> AppResult<SummaryClaim<'_>> {
+        if !locked(&self.summaries).insert(chat_id.to_string()) {
+            return Err(AppError::Invalid(SUMMARY_RUNNING.into()));
+        }
+        Ok(SummaryClaim { runtime: self, chat_id: chat_id.to_string() })
     }
 
     pub(crate) fn busy_agent_count(&self) -> usize {
@@ -1038,6 +1065,9 @@ impl Hive {
         let process = self.process_for_message(chat_id)?;
         let is_first_message = has_text && !std::mem::replace(&mut locked(&process.activity).has_requested_title, true);
         let message_id = new_id();
+        if chat.parent_chat_id.is_some() {
+            side_chats::remember_opening(&self.db().connection(), chat_id, &message_id)?;
+        }
         process.write_line(&protocol::user_message(text, &attachments, &message_id))?;
         let sent = LineEvent {
             line_id: Some(message_id),
@@ -1112,6 +1142,7 @@ impl Hive {
         }
         let process = self.runtime().process_awaiting(chat_id, &answer.request_id)?;
         let request = process.take_permission(&answer.request_id)?;
+        let request = side_chats::answerable(&self.db().connection(), chat_id, request)?;
         let reply = match (answer.decision, scope) {
             (PermissionDecision::Always, Some(scope)) => protocol::allow_with_rules(&request, scope),
             (PermissionDecision::Deny, _) => protocol::deny(&request, DENY_MESSAGE),

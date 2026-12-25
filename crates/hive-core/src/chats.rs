@@ -538,10 +538,16 @@ impl Hive {
             let root = PathBuf::from(project(&connection, &chat.project_id)?.path);
             (chat, root)
         };
+        if chat.parent_chat_id.is_some() {
+            return Err(AppError::Invalid("a side chat shares its parent's worktree".into()));
+        }
         let worktree =
             chat.worktree_path.clone().ok_or_else(|| AppError::Invalid("this chat has no worktree".into()))?;
         if chat.state.is_turn_active() {
             return Err(AppError::Invalid("stop the agent before removing its worktree".into()));
+        }
+        if self.has_working_side_chat(chat_id)? {
+            return Err(AppError::Invalid("stop its side chats before removing this worktree".into()));
         }
         worktrees::remove(&project_root, &self.worktrees_root(), Path::new(&worktree))?;
         self.close_side_chats(chat_id)?;

@@ -1,21 +1,20 @@
-use std::collections::HashSet;
-
-use rusqlite::{Connection, params};
-use serde_json::{Map, Value};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
 
 use crate::chats::{self, CHAT_COLUMNS, Chat, ChatState, PermissionMode, Provider, chat_from_row};
 use crate::db::{new_id, now_millis};
 use crate::error::{AppError, AppResult};
 use crate::hive::Hive;
 use crate::process::{Launch, SessionFlag};
-use crate::protocol::{self, AgentEvent, LineEvent};
+use crate::protocol::{self, AgentEvent, LineEvent, PermissionRequest};
 use crate::runtime::{self, CHAT_UPDATED};
 use crate::transcripts;
 
 pub const SIDE_CHAT_UPDATED: &str = "side-chat-updated";
 pub const SIDE_CHAT_PERMISSION_MODE: PermissionMode = PermissionMode::Default;
 const EDIT_TOOLS: [&str; 3] = ["Edit", "Write", "NotebookEdit"];
-const DENIED_RULES: &str = "deny";
+const PROMPTED_TOOLS: [&str; 1] = ["Bash"];
+const MODE_CHANGE: &str = "setMode";
 const MAX_OPENING_LENGTH: usize = 500;
 const NESTED_SIDE_CHAT: &str = "a side chat cannot open a side chat of its own";
 const CLAUDE_ONLY: &str = "side chats need a Claude Code chat";
@@ -31,9 +30,9 @@ pub(crate) fn insert_side_chat(connection: &Connection, parent: &Chat) -> AppRes
     connection.execute(
         "INSERT INTO chats (id, workspace_id, project_id, provider, command, model, effort, session_id, title, state, \
          created_at, updated_at, branch, worktree_path, permission_mode, fast_mode, ultracode, last_user_message_at, \
-         agent, changed_at, parent_chat_id) \
+         agent, changed_at, parent_chat_id, fork_session_id) \
          SELECT ?2, workspace_id, project_id, provider, command, model, effort, ?3, title, ?4, ?5, ?5, branch, \
-         worktree_path, ?6, fast_mode, ultracode, ?5, agent, ?5, id FROM chats WHERE id = ?1",
+         worktree_path, ?6, fast_mode, ultracode, ?5, agent, ?5, id, session_id FROM chats WHERE id = ?1",
         params![parent.id, id, new_id(), ChatState::Review.as_str(), now, SIDE_CHAT_PERMISSION_MODE.as_str()],
     )?;
     chats::chat(connection, &id)
@@ -64,38 +63,63 @@ pub(crate) fn ensure_read_only(chat: &Chat, mode: PermissionMode) -> AppResult<(
     Ok(())
 }
 
-pub(crate) fn first_session_flag(chat: &Chat, parent: Option<&Chat>) -> SessionFlag {
-    match parent {
-        Some(parent) => SessionFlag::Fork { from: parent.session_id.clone(), into: chat.session_id.clone() },
+fn side_chat_text(connection: &Connection, chat_id: &str, column: &str) -> AppResult<Option<String>> {
+    let found = connection
+        .query_row(&format!("SELECT {column} FROM chats WHERE id = ?1"), [chat_id], |row| row.get(0))
+        .optional()?;
+    Ok(found.flatten())
+}
+
+pub(crate) fn fork_session_id(connection: &Connection, chat_id: &str) -> AppResult<Option<String>> {
+    side_chat_text(connection, chat_id, "fork_session_id")
+}
+
+pub(crate) fn opening_line_id(connection: &Connection, chat_id: &str) -> AppResult<Option<String>> {
+    side_chat_text(connection, chat_id, "opening_line_id")
+}
+
+pub(crate) fn remember_opening(connection: &Connection, chat_id: &str, line_id: &str) -> AppResult<()> {
+    connection.execute(
+        "UPDATE chats SET opening_line_id = ?2 \
+         WHERE id = ?1 AND parent_chat_id IS NOT NULL AND opening_line_id IS NULL",
+        params![chat_id, line_id],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn first_session_flag(chat: &Chat, fork_session_id: Option<String>) -> SessionFlag {
+    match fork_session_id {
+        Some(from) => SessionFlag::Fork { from, into: chat.session_id.clone() },
         None => SessionFlag::Start(chat.session_id.clone()),
     }
 }
 
-fn denied_rules(rules: &mut Map<String, Value>) -> Vec<Value> {
-    match rules.remove(DENIED_RULES) {
-        Some(Value::Array(denied)) => denied,
-        _ => Vec::new(),
+pub(crate) fn side_chat_permissions() -> Value {
+    json!({"ask": PROMPTED_TOOLS, "deny": EDIT_TOOLS})
+}
+
+fn is_mode_change(suggestion: &Value) -> bool {
+    suggestion.get("type").and_then(Value::as_str) == Some(MODE_CHANGE)
+}
+
+pub(crate) fn answerable(
+    connection: &Connection,
+    chat_id: &str,
+    request: PermissionRequest,
+) -> AppResult<PermissionRequest> {
+    if side_chat_text(connection, chat_id, "parent_chat_id")?.is_none() {
+        return Ok(request);
     }
+    let suggestions = request.suggestions.into_iter().filter(|suggestion| !is_mode_change(suggestion)).collect();
+    Ok(PermissionRequest { suggestions, ..request })
 }
 
-pub(crate) fn read_only(permissions: Option<Value>) -> Value {
-    let mut rules = match permissions {
-        Some(Value::Object(rules)) => rules,
-        _ => Map::new(),
-    };
-    let mut denied = denied_rules(&mut rules);
-    denied.extend(EDIT_TOOLS.iter().map(|tool| Value::from(*tool)));
-    rules.insert(DENIED_RULES.into(), Value::Array(denied));
-    Value::Object(rules)
-}
-
-pub(crate) fn events_after_fork(side: Vec<LineEvent>, parent: &[LineEvent]) -> Vec<LineEvent> {
-    let shared: HashSet<&str> = parent.iter().filter_map(|line_event| line_event.line_id.as_deref()).collect();
-    let fork_point =
-        side.iter().rposition(|line_event| line_event.line_id.as_deref().is_some_and(|id| shared.contains(id)));
-    match fork_point {
-        Some(index) => side.into_iter().skip(index + 1).collect(),
-        None => side,
+pub(crate) fn events_from_opening(events: Vec<LineEvent>, opening_line_id: Option<&str>) -> Vec<LineEvent> {
+    let Some(opening_line_id) = opening_line_id else { return Vec::new() };
+    let opening = events.iter().position(|line_event| line_event.line_id.as_deref() == Some(opening_line_id));
+    match opening {
+        Some(index) => events.into_iter().skip(index).collect(),
+        None => Vec::new(),
     }
 }
 
@@ -156,6 +180,11 @@ impl Hive {
         side_chats(&self.db().connection(), chat_id)
     }
 
+    pub(crate) fn has_working_side_chat(&self, parent_chat_id: &str) -> AppResult<bool> {
+        let linked = side_chats(&self.db().connection(), parent_chat_id)?;
+        Ok(linked.iter().any(|side| side.state.is_turn_active()))
+    }
+
     pub(crate) fn close_side_chats(&self, parent_chat_id: &str) -> AppResult<()> {
         let linked = side_chats(&self.db().connection(), parent_chat_id)?;
         for side in linked.into_iter().filter(|side| side.state != ChatState::Done) {
@@ -166,6 +195,7 @@ impl Hive {
 
     pub fn summarize_side_chat(&self, chat_id: &str) -> AppResult<String> {
         let side = self.side_chat(chat_id)?;
+        let _summarizing = self.runtime().claim_summary(chat_id)?;
         let history = self.load_chat_history(chat_id)?;
         let opening = opening_message(&history).ok_or_else(|| AppError::Invalid(NOTHING_TO_SUMMARIZE.into()))?;
         let cwd = chats::chat_root(&self.db().connection(), &side)?;
@@ -177,7 +207,7 @@ impl Hive {
             is_fast_mode: side.is_fast_mode,
             is_ultracode: false,
             agent: "",
-            project_permissions: Some(read_only(None)),
+            project_permissions: Some(side_chat_permissions()),
             session: SessionFlag::ForkUnsaved(side.session_id.clone()),
             cwd: &cwd,
         };
@@ -290,36 +320,91 @@ mod tests {
     }
 
     #[test]
-    fn forks_the_parent_session_until_the_side_chat_has_its_own() {
+    fn forks_the_session_the_parent_had_when_the_side_chat_opened() {
         let db = Db::open_in_memory().unwrap();
         let connection = db.connection();
         let parent = seeded_parent(&connection);
         let side = insert_side_chat(&connection, &parent).unwrap();
-        let SessionFlag::Fork { from, into } = first_session_flag(&side, Some(&parent)) else { panic!("not a fork") };
+        chats::update_session_id(&connection, &parent.id, &new_id()).unwrap();
+        let recorded = fork_session_id(&connection, &side.id).unwrap();
+        let SessionFlag::Fork { from, into } = first_session_flag(&side, recorded) else { panic!("not a fork") };
         assert_eq!((from, into), (parent.session_id.clone(), side.session_id));
-        assert!(matches!(first_session_flag(&parent, None), SessionFlag::Start(id) if id == parent.session_id));
+        let unforked = fork_session_id(&connection, &parent.id).unwrap();
+        assert!(matches!(first_session_flag(&parent, unforked), SessionFlag::Start(id) if id == parent.session_id));
     }
 
     #[test]
-    fn denies_file_edits_on_top_of_the_project_rules() {
-        assert_eq!(read_only(None), json!({"deny": ["Edit", "Write", "NotebookEdit"]}));
-        let ruled = read_only(Some(json!({"allow": ["Bash(ls:*)"], "deny": ["Bash(rm:*)"]})));
-        assert_eq!(ruled, json!({"allow": ["Bash(ls:*)"], "deny": ["Bash(rm:*)", "Edit", "Write", "NotebookEdit"]}));
+    fn asks_before_every_shell_command_and_denies_file_edits_whatever_the_parent_allows() {
+        let expected = json!({"ask": ["Bash"], "deny": ["Edit", "Write", "NotebookEdit"]});
+        assert_eq!(side_chat_permissions(), expected);
+    }
+
+    fn approval(suggestions: Vec<Value>) -> PermissionRequest {
+        PermissionRequest {
+            request_id: "r1".into(),
+            tool_use_id: None,
+            tool_name: "Bash".into(),
+            input: json!({"command": "sed -i s/a/b/ x"}),
+            suggestions,
+            is_rule_suppressed: false,
+            prompt: AgentEvent::Interrupted,
+        }
     }
 
     #[test]
-    fn shows_only_what_was_said_after_the_fork() {
-        let parent = [line(user_text("remember PELICAN"), Some("u1")), line(reply("OK"), Some("a1"))];
+    fn drops_mode_changes_from_what_a_side_chat_can_always_allow() {
+        let db = Db::open_in_memory().unwrap();
+        let connection = db.connection();
+        let parent = seeded_parent(&connection);
+        let side = insert_side_chat(&connection, &parent).unwrap();
+        let rule = json!({"type": "addRules", "rules": [{"toolName": "Read"}], "behavior": "allow"});
+        let mode = json!({"type": "setMode", "mode": "acceptEdits", "destination": "session"});
+        let offered = approval(vec![rule.clone(), mode.clone()]);
+        let for_side = answerable(&connection, &side.id, offered.clone()).unwrap();
+        assert_eq!(for_side.suggestions, std::slice::from_ref(&rule));
+        assert_eq!(answerable(&connection, &parent.id, offered).unwrap().suggestions, [rule, mode]);
+    }
+
+    #[test]
+    fn remembers_only_the_first_message_a_side_chat_sends() {
+        let db = Db::open_in_memory().unwrap();
+        let connection = db.connection();
+        let parent = seeded_parent(&connection);
+        let side = insert_side_chat(&connection, &parent).unwrap();
+        assert_eq!(opening_line_id(&connection, &side.id).unwrap(), None);
+        remember_opening(&connection, &side.id, "u2").unwrap();
+        remember_opening(&connection, &side.id, "u3").unwrap();
+        remember_opening(&connection, &parent.id, "u9").unwrap();
+        assert_eq!(opening_line_id(&connection, &side.id).unwrap().as_deref(), Some("u2"));
+        assert_eq!(opening_line_id(&connection, &parent.id).unwrap(), None);
+    }
+
+    #[test]
+    fn starts_the_side_history_at_its_own_first_message() {
+        let interrupted = AgentEvent::ToolFinished { tool_use_id: "t1".into(), is_error: true };
         let side = vec![
             line(user_text("remember PELICAN"), Some("u1")),
             line(reply("OK"), Some("a1")),
+            line(interrupted, Some("x1")),
+            line(reply("No response requested."), Some("x2")),
             line(user_text("what is the codeword?"), Some("u2")),
             line(reply("PELICAN"), Some("a2")),
         ];
-        let after: Vec<Option<String>> =
-            events_after_fork(side.clone(), &parent).into_iter().map(|line_event| line_event.line_id).collect();
-        assert_eq!(after, [Some("u2".to_string()), Some("a2".to_string())]);
-        assert_eq!(events_after_fork(side, &[]).len(), 4);
+        let shown: Vec<Option<String>> =
+            events_from_opening(side.clone(), Some("u2")).into_iter().map(|line_event| line_event.line_id).collect();
+        assert_eq!(shown, [Some("u2".to_string()), Some("a2".to_string())]);
+        assert!(events_from_opening(side.clone(), None).is_empty());
+        assert!(events_from_opening(side, Some("not-written-yet")).is_empty());
+    }
+
+    #[test]
+    fn refuses_a_second_summary_while_one_is_being_written() {
+        let hive = scratch_hive();
+        let first = hive.runtime().claim_summary("side-1").unwrap();
+        assert!(hive.runtime().claim_summary("side-1").is_err());
+        assert!(hive.runtime().claim_summary("side-2").is_ok());
+        drop(first);
+        assert!(hive.runtime().claim_summary("side-1").is_ok());
     }
 
     #[test]
@@ -369,6 +454,17 @@ mod tests {
         hive.set_chat_state(&parent.id, ChatState::Done).unwrap();
         assert_eq!(state_of(&hive, &open.id), ChatState::Done);
         assert_eq!(*seen.lock().unwrap(), [CHAT_UPDATED, SIDE_CHAT_UPDATED]);
+    }
+
+    #[test]
+    fn counts_a_side_chat_as_working_only_while_its_turn_runs() {
+        let hive = scratch_hive();
+        let parent = seeded_parent(&hive.db().connection());
+        let side = insert_side_chat(&hive.db().connection(), &parent).unwrap();
+        assert!(!hive.has_working_side_chat(&parent.id).unwrap());
+        chats::update_state(&hive.db().connection(), &side.id, ChatState::Permission).unwrap();
+        assert!(hive.has_working_side_chat(&parent.id).unwrap());
+        assert!(hive.remove_chat_worktree(&parent.id).unwrap_err().to_string().contains("side chats"));
     }
 
     #[test]

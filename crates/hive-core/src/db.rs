@@ -161,6 +161,8 @@ CREATE TABLE push_devices (
 "#,
     "ALTER TABLE chats ADD COLUMN parent_chat_id TEXT REFERENCES chats(id) ON DELETE CASCADE; \
      CREATE INDEX chats_by_parent ON chats (parent_chat_id, created_at);",
+    "ALTER TABLE chats ADD COLUMN fork_session_id TEXT; \
+     ALTER TABLE chats ADD COLUMN opening_line_id TEXT;",
 ];
 
 pub struct Db(Mutex<Connection>);
