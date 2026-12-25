@@ -15,8 +15,12 @@ export function openLink(url: string): void {
   if (safe) Linking.openURL(safe).catch(() => undefined);
 }
 
+function canOpenImage(src: string): boolean {
+  return safeUrl(src) !== null || src.startsWith("data:image/");
+}
+
 export function openImage(src: string, alt: string): void {
-  if (safeUrl(src) || src.startsWith("data:image/")) openPhoto({ uri: src, label: alt });
+  if (canOpenImage(src)) openPhoto({ uri: src, label: alt });
 }
 
 export function InlineText({ nodes, fontSize, codeBackground = colors.raised }: InlineTextProps) {
@@ -45,6 +49,7 @@ function InlineNode({ node, fontSize, codeBackground }: Omit<Required<InlineText
         </Text>
       );
     case "image":
+      if (!canOpenImage(node.src)) return node.alt || "Image";
       return (
         <Text style={styles.link} onPress={() => openImage(node.src, node.alt)} accessibilityRole="link">
           {node.alt || "Image"}

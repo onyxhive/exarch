@@ -1,6 +1,7 @@
 import type { Block, ListItem } from "./blocks.ts";
+import { withMediaApart, type MediaContent } from "./mediaPieces.ts";
 
-export type LeafContent = Exclude<Block, { kind: "quote" | "list" }>;
+export type LeafContent = Exclude<Block, { kind: "quote" | "list" }> | MediaContent;
 
 export type MarkerShape = "dot" | "ring" | "square";
 
@@ -45,7 +46,7 @@ const NUMERAL_WIDTH = 9;
 const SHORT_NUMERALS = 1;
 const SHAPES: readonly MarkerShape[] = ["dot", "ring", "square"];
 const TOP_LEVEL: Surroundings = { inset: 0, listDepth: 0, isQuoted: false };
-const EMPTY_LINE: LeafContent = { kind: "paragraph", content: [] };
+const EMPTY_LINE: Block = { kind: "paragraph", content: [] };
 
 function isWideContent(block: Block): boolean {
   return block.kind === "code" || block.kind === "table" || block.kind === "image";
@@ -98,10 +99,16 @@ function itemLeaves(item: ListItem, marker: Marker, inside: Surroundings): Leaf[
   );
 }
 
+function withRoomAfterMedia(leaves: readonly Leaf[]): Leaf[] {
+  return leaves.map((leaf, index) =>
+    leaves[index - 1]?.content.kind === "media" ? { ...leaf, gap: Math.max(leaf.gap, BLOCK_GAP) } : leaf,
+  );
+}
+
 function listLeaves(list: Extract<Block, { kind: "list" }>, around: Surroundings): Leaf[] {
   const { firstNumber, items } = list;
   const lastNumber = firstNumber === null ? null : firstNumber + items.length - 1;
-  return items.flatMap((item, index) => {
+  const leaves = items.flatMap((item, index) => {
     const number = firstNumber === null ? null : firstNumber + index;
     const inside = {
       ...around,
@@ -110,22 +117,21 @@ function listLeaves(list: Extract<Block, { kind: "list" }>, around: Surroundings
     };
     return withGap(itemLeaves(item, markerOf(item, number, around), inside), index === 0 ? 0 : ITEM_GAP);
   });
+  return withRoomAfterMedia(leaves);
 }
 
 export function leavesOf(block: Block, around: Surroundings = TOP_LEVEL): Leaf[] {
   if (block.kind === "quote") return quoteLeaves(block.blocks, around);
   if (block.kind === "list") return listLeaves(block, around);
-  return [
-    {
-      content: block,
-      gap: 0,
-      inset: around.inset,
-      isWide: around.inset === 0 && (block.kind === "code" || block.kind === "table"),
-      isSoft: around.isQuoted,
-      markers: [],
-      bars: [],
-    },
-  ];
+  return withMediaApart(block).map((content, index) => ({
+    content,
+    gap: index === 0 ? 0 : BLOCK_GAP,
+    inset: around.inset,
+    isWide: around.inset === 0 && (content.kind === "code" || content.kind === "table"),
+    isSoft: around.isQuoted,
+    markers: [],
+    bars: [],
+  }));
 }
 
 export function leavesAfter(previous: Block | null, block: Block): Leaf[] {

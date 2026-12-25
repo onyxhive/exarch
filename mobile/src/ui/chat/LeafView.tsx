@@ -8,6 +8,7 @@ import { chatSizes, chatType, tones } from "./chatTheme";
 import { CodeBlock } from "./CodeBlock";
 import { InlineText, openImage } from "./InlineText";
 import type { Leaf, LeafContent, Marker, QuoteBar } from "./markdown/leaves";
+import { MediaBlock } from "./MediaBlock";
 import { SelectableText } from "./SelectableText";
 import { TableBlock } from "./TableBlock";
 
@@ -53,7 +54,7 @@ function ImageBlock({ src, alt }: { src: string; alt: string }) {
   );
 }
 
-function LeafBody({ content, isSoft }: { content: LeafContent; isSoft: boolean }) {
+function LeafBody({ id, content, isSoft }: { id: string; content: LeafContent; isSoft: boolean }) {
   const soft: TextStyle | false = isSoft && styles.soft;
   switch (content.kind) {
     case "paragraph":
@@ -78,6 +79,8 @@ function LeafBody({ content, isSoft }: { content: LeafContent; isSoft: boolean }
       return <View style={styles.rule} />;
     case "image":
       return <ImageBlock src={content.src} alt={content.alt} />;
+    case "media":
+      return <MediaBlock key={content.path} id={id} media={content} />;
   }
 }
 
@@ -102,7 +105,7 @@ function BarView({ bar, gap }: { bar: QuoteBar; gap: number }) {
   return <View style={[styles.bar, ends]} />;
 }
 
-export function LeafView({ leaf, gap }: { leaf: Leaf; gap: number }) {
+export function LeafView({ id, leaf, gap }: { id: string; leaf: Leaf; gap: number }) {
   const { content, inset, isWide, isSoft, markers, bars } = leaf;
   return (
     <View style={[{ paddingLeft: inset }, isWide && styles.wide]}>
@@ -112,7 +115,7 @@ export function LeafView({ leaf, gap }: { leaf: Leaf; gap: number }) {
       {markers.map((marker, index) => (
         <MarkerView key={index} marker={marker} />
       ))}
-      <LeafBody content={content} isSoft={isSoft} />
+      <LeafBody id={id} content={content} isSoft={isSoft} />
     </View>
   );
 }

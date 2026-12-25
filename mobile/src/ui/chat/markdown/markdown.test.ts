@@ -74,9 +74,34 @@ test("reads an image path with spaces, brackets or escapes", () => {
   assert.equal(plainText(parseInline("![a](/x/b c.png)")), "![a](/x/b c.png)");
 });
 
-test("shows an image alone in its paragraph as its own piece", () => {
-  assert.deepEqual(kinds("Here:\n\n![a](</x/b c.png>)\n\nDone"), ["paragraph", "image", "paragraph"]);
-  assert.deepEqual(kinds("See ![a](</x/b c.png>)"), ["paragraph"]);
+function shown(source: string): string[] {
+  return markdownLeaves(source).map((leaf) =>
+    leaf.content.kind === "media" ? `${leaf.content.mediaKind} ${leaf.content.path}` : textOf(leaf),
+  );
+}
+
+test("shows a file on this machine as media, alone or right under a line of text", () => {
+  assert.deepEqual(shown("Here:\n\n![a](</x/b c.png>)\n\nDone"), ["Here:", "image /x/b c.png", "Done"]);
+  assert.deepEqual(shown("Here it is:\n![a](/x/b.png)\nTell me"), ["Here it is:", "image /x/b.png", "Tell me"]);
+  assert.deepEqual(shown("![a](/x/1.png)\n![b](/x/2.MP4)"), ["image /x/1.png", "video /x/2.MP4"]);
+  assert.deepEqual(shown("**See ![a](/x/b.html) now**"), ["See", "html /x/b.html", "now"]);
+  assert.deepEqual(shown("- one ![a](/x/b.png)\n- two"), ["one", "image /x/b.png", "two"]);
+  assert.deepEqual(shown("| a |\n|---|\n| ![b](/x/b.png) |").slice(1), ["image /x/b.png"]);
+});
+
+test("leaves web images and other files as they were", () => {
+  assert.deepEqual(kinds("![a](https://example.com/a.png)"), ["image"]);
+  assert.deepEqual(kinds("![a](/x/notes.txt)"), ["image"]);
+  assert.deepEqual(kinds("See ![a](https://example.com/a.png)"), ["paragraph"]);
+});
+
+test("holds media back until the reply is written", () => {
+  const document = new LiveMarkdown();
+  const source = "![a](/x/b.png)\n\nOne\n\nTwo\n\nThree";
+  const isWritten = (leaves: readonly Leaf[]) => leaves[0].content.kind === "media" && leaves[0].content.isWritten;
+  assert.equal(isWritten(document.leavesFor(source, false)), false);
+  assert.equal(isWritten(document.leavesFor(source, true)), true);
+  assert.deepEqual(document.leavesFor(source, true), markdownLeaves(source));
 });
 
 test("splits a reply into one leaf per readable piece", () => {

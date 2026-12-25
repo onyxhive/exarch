@@ -41,7 +41,7 @@ const PROBLEM_GLYPH_SIZE = 22;
 const ICON_STROKE = 2;
 const QUARTER_TURN = 90;
 const ROW_PRESSED_SCALE = 1;
-const STATEFUL_LEAVES: readonly string[] = ["code", "table", "image"];
+const STATEFUL_LEAVES: readonly string[] = ["code", "table", "image", "media"];
 
 export function ChangeCount({ added, removed }: { added: number; removed: number }) {
   return (
@@ -179,7 +179,7 @@ function RowBody({ row, actions }: Omit<RowProps, "isHighlighted">) {
       );
     case "leaf": {
       const isStateful = STATEFUL_LEAVES.includes(row.leaf.content.kind);
-      return <LeafView key={isStateful ? row.key : undefined} leaf={row.leaf} gap={row.gap} />;
+      return <LeafView key={isStateful ? row.key : undefined} id={row.key} leaf={row.leaf} gap={row.gap} />;
     }
     case "fold":
       return <FoldRow key={row.itemId} row={row} onToggle={() => actions.toggleFold(row.itemId)} />;

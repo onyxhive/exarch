@@ -68,7 +68,7 @@ function renderRow({ item }: ListRenderItemInfo<AgentRow>) {
   return (
     <View style={[styles.row, { paddingTop: item.leaf.gap }, item.isFirst && styles.summaryStart]}>
       {item.isFirst && <View style={styles.divider} />}
-      <LeafView key={item.key} leaf={item.leaf} gap={item.leaf.gap} />
+      <LeafView key={item.key} id={item.key} leaf={item.leaf} gap={item.leaf.gap} />
     </View>
   );
 }

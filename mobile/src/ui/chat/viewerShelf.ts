@@ -5,21 +5,31 @@ export interface ShelvedCode {
   readonly source: string;
 }
 
-export interface ShelvedPhoto {
+export interface ShelvedFile {
   readonly uri: string;
   readonly label: string;
 }
 
 let code: ShelvedCode | null = null;
-let photo: ShelvedPhoto | null = null;
+let photo: ShelvedFile | null = null;
+let video: ShelvedFile | null = null;
+let page: ShelvedFile | null = null;
 let message: string | null = null;
 
 export function shelvedCode(): ShelvedCode | null {
   return code;
 }
 
-export function shelvedPhoto(): ShelvedPhoto | null {
+export function shelvedPhoto(): ShelvedFile | null {
   return photo;
+}
+
+export function shelvedVideo(): ShelvedFile | null {
+  return video;
+}
+
+export function shelvedPage(): ShelvedFile | null {
+  return page;
 }
 
 export function shelvedMessage(): string | null {
@@ -31,9 +41,19 @@ export function openCode(next: ShelvedCode): void {
   router.push("/viewer/code");
 }
 
-export function openPhoto(next: ShelvedPhoto): void {
+export function openPhoto(next: ShelvedFile): void {
   photo = next;
   router.push("/viewer/photo");
+}
+
+export function openVideo(next: ShelvedFile): void {
+  video = next;
+  router.push("/viewer/video");
+}
+
+export function openPage(next: ShelvedFile): void {
+  page = next;
+  router.push("/viewer/page");
 }
 
 export function openMessage(text: string): void {

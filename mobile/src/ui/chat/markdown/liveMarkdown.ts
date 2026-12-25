@@ -24,6 +24,12 @@ function reusing(previous: readonly Leaf[], next: readonly Leaf[]): Leaf[] {
   return next.map((leaf, index) => (isSame(previous[index], leaf) ? previous[index] : leaf));
 }
 
+function withMediaWritten(leaf: Leaf, isWritten: boolean): Leaf {
+  const { content } = leaf;
+  if (content.kind !== "media" || content.isWritten === isWritten) return leaf;
+  return { ...leaf, content: { ...content, isWritten } };
+}
+
 function lengthOfLines(source: string, count: number): number {
   let end = 0;
   for (let line = 0; line < count; line += 1) end = source.indexOf("\n", end) + 1;
@@ -47,7 +53,8 @@ export class LiveMarkdown {
     const lines = readableLines(rest);
     const placed = placedBlocks(isComplete ? lines : withEndingTidied(lines));
     const open = this.settle(rest, placed, isComplete);
-    this.leaves = reusing(this.leaves, [...this.settledLeaves, ...this.leavesOfAll(open)]);
+    const leaves = [...this.settledLeaves, ...this.leavesOfAll(open)];
+    this.leaves = reusing(this.leaves, leaves.map((leaf) => withMediaWritten(leaf, isComplete)));
     this.settledLeaves = this.leaves.slice(0, this.settledLeaves.length);
     return this.leaves;
   }

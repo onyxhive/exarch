@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement, type RefObject } 
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { FlashList, type FlashListRef, type ListRenderItemInfo } from "@shopify/flash-list";
 import { colors, space } from "../theme";
+import { LivePreviews, LivePreviewsContext } from "./livePreviews";
 import type { ThreadRow } from "./threadRows";
 import { ThreadRowView, type RowActions } from "./ThreadRowView";
 import { ThreadScrollerContext, ThreadScrollView } from "./ThreadScrollView";
@@ -23,6 +24,7 @@ const OLDER_PAGE_SCREENS = 1;
 const DRAW_AHEAD = 600;
 const SCROLL_EVENT_MS = 16;
 const ROWS_ABOVE_MS = 60;
+const VIEWABILITY = { itemVisiblePercentThreshold: 20, minimumViewTime: 250 };
 const PAST_THE_END = { viewOffset: 1_000_000 };
 
 function rowKey(row: ThreadRow): string {
@@ -31,6 +33,10 @@ function rowKey(row: ThreadRow): string {
 
 function rowType(row: ThreadRow): string {
   return row.kind === "leaf" ? row.leaf.content.kind : row.kind;
+}
+
+function isPageRow(row: ThreadRow | undefined): row is ThreadRow {
+  return row?.kind === "leaf" && row.leaf.content.kind === "media" && row.leaf.content.mediaKind === "html";
 }
 
 function measureLastRow(list: FlashListRef<ThreadRow> | null, index: number): void {
@@ -52,6 +58,7 @@ export function Thread({
   const { threadScroller, listeners, settle, isAtLatest } = scroll;
   const [firstShown] = useState(rows.length - 1);
   const [isPlaced, setIsPlaced] = useState(false);
+  const [livePreviews] = useState(() => new LivePreviews());
 
   useLayoutEffect(() => settle(), [settle, isLoadingLatest, isLoadingOlder]);
 
@@ -68,36 +75,42 @@ export function Thread({
 
   return (
     <ThreadScrollerContext value={threadScroller}>
-      <FlashList
-        ref={ref}
-        style={!isPlaced && styles.unplaced}
-        data={rows}
-        renderItem={renderRow}
-        keyExtractor={rowKey}
-        getItemType={rowType}
-        initialScrollIndex={firstShown}
-        initialScrollIndexParams={PAST_THE_END}
-        onLoad={() => void setTimeout(() => setIsPlaced(true), ROWS_ABOVE_MS)}
-        renderScrollComponent={ThreadScrollView}
-        drawDistance={DRAW_AHEAD}
-        scrollEventThrottle={SCROLL_EVENT_MS}
-        keyboardShouldPersistTaps="always"
-        onScrollEndDrag={listeners.onScrollEndDrag}
-        onMomentumScrollBegin={listeners.onMomentumScrollBegin}
-        onMomentumScrollEnd={listeners.onMomentumScrollEnd}
-        onStartReached={onLoadOlder}
-        onStartReachedThreshold={OLDER_PAGE_SCREENS}
-        ListHeaderComponent={
-          <View style={styles.top}>
-            {isLoadingOlder && (
-              <View style={styles.older}>
-                <ActivityIndicator color={colors.soft} accessibilityLabel="Loading earlier messages" />
-              </View>
-            )}
-          </View>
-        }
-        ListFooterComponent={footer}
-      />
+      <LivePreviewsContext value={livePreviews}>
+        <FlashList
+          ref={ref}
+          style={!isPlaced && styles.unplaced}
+          data={rows}
+          renderItem={renderRow}
+          keyExtractor={rowKey}
+          getItemType={rowType}
+          initialScrollIndex={firstShown}
+          initialScrollIndexParams={PAST_THE_END}
+          onLoad={() => void setTimeout(() => setIsPlaced(true), ROWS_ABOVE_MS)}
+          renderScrollComponent={ThreadScrollView}
+          drawDistance={DRAW_AHEAD}
+          scrollEventThrottle={SCROLL_EVENT_MS}
+          keyboardShouldPersistTaps="always"
+          onScrollEndDrag={listeners.onScrollEndDrag}
+          onMomentumScrollBegin={listeners.onMomentumScrollBegin}
+          onMomentumScrollEnd={listeners.onMomentumScrollEnd}
+          viewabilityConfig={VIEWABILITY}
+          onViewableItemsChanged={({ viewableItems }) =>
+            livePreviews.showing(viewableItems.map(({ item }) => item).filter(isPageRow).map(rowKey))
+          }
+          onStartReached={onLoadOlder}
+          onStartReachedThreshold={OLDER_PAGE_SCREENS}
+          ListHeaderComponent={
+            <View style={styles.top}>
+              {isLoadingOlder && (
+                <View style={styles.older}>
+                  <ActivityIndicator color={colors.soft} accessibilityLabel="Loading earlier messages" />
+                </View>
+              )}
+            </View>
+          }
+          ListFooterComponent={footer}
+        />
+      </LivePreviewsContext>
     </ThreadScrollerContext>
   );
 }
