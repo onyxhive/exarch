@@ -578,6 +578,7 @@ export default function App() {
               current={workspace}
               tags={workspaceState.tags}
               tasks={tasks}
+              unreadTaskIds={unreadTaskIds}
               actions={{
                 ...workspaceActions,
                 onSelect: (workspaceId) => {

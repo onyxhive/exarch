@@ -6,6 +6,7 @@ import { activeMachine } from "../machines";
 import { isWaiting } from "../status";
 import { MachinesAndWorkspaces } from "./MachinePicker";
 import { NameField } from "./NameField";
+import { LiveMark } from "./SidebarMarks";
 import { cn, FOCUS_RING, ICON_BUTTON } from "./ui";
 import { useDismiss } from "./useDismiss";
 import { useWorkspaceDrag } from "./useWorkspaceDrag";
@@ -24,6 +25,7 @@ interface WorkspaceSwitcherProps {
   current: Workspace;
   tags: Tag[];
   tasks: Task[];
+  unreadTaskIds: ReadonlySet<string>;
   actions: WorkspaceActions;
 }
 
@@ -41,9 +43,15 @@ const TREE_BRANCH = cn(
   "not-last:after:border-ghost",
 );
 
-function waitingIn(workspace: Workspace, tasks: Task[]): number {
+const UNREAD_DOT = cn(
+  "absolute -top-0.5 -right-0.5 size-1.5 rounded-full bg-call shadow-[0_0_0_2px_var(--pop)]",
+  "group-hover/row:shadow-[0_0_0_2px_var(--pop-on)] group-focus-visible/row:shadow-[0_0_0_2px_var(--pop-on)]",
+  "group-aria-[current=true]/row:shadow-[0_0_0_2px_var(--pop-on)]",
+);
+
+function tasksIn(workspace: Workspace, tasks: Task[]): Task[] {
   const projectIds = new Set(workspace.projects.map((project) => project.id));
-  return tasks.filter((task) => projectIds.has(task.projectId) && isWaiting(task.status)).length;
+  return tasks.filter((task) => projectIds.has(task.projectId));
 }
 
 function WorkspaceTile({ workspace }: { workspace: Workspace }) {
@@ -71,7 +79,8 @@ function WorkspaceTile({ workspace }: { workspace: Workspace }) {
   );
 }
 
-export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }: WorkspaceSwitcherProps) {
+export function WorkspaceSwitcher(props: WorkspaceSwitcherProps) {
+  const { workspaces, current, tags, tasks, unreadTaskIds, actions } = props;
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<Editing>(NOT_EDITING);
   const [settingsWorkspaceId, setSettingsWorkspaceId] = useState<string | null>(null);
@@ -153,7 +162,10 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
         </div>
       );
     }
-    const waiting = waitingIn(workspace, tasks);
+    const workspaceTasks = tasksIn(workspace, tasks);
+    const waitingTasks = workspaceTasks.filter((task) => isWaiting(task.status));
+    const isRunning = workspaceTasks.some((task) => task.status === "running");
+    const isUnread = waitingTasks.some((task) => unreadTaskIds.has(task.id));
     return (
       <div
         {...drag.sourceProps(workspace.id)}
@@ -167,15 +179,21 @@ export function WorkspaceSwitcher({ workspaces, current, tags, tasks, actions }:
           onClick={() => choose(workspace.id)}
           onDoubleClick={() => setEditing({ kind: "rename", workspaceId: workspace.id })}
         >
-          <WorkspaceTile workspace={workspace} />
+          <span className="relative shrink-0">
+            <WorkspaceTile workspace={workspace} />
+            {isUnread && <span aria-hidden="true" className={UNREAD_DOT} />}
+          </span>
           <span className="truncate">{workspace.name}</span>
+          {isUnread && <span className="sr-only">Unread</span>}
+          {isRunning && <span className="sr-only">Running</span>}
           <span
             className={cn(
-              "ms-auto shrink-0 text-[13px] font-normal text-soft",
+              "ms-auto flex shrink-0 items-center gap-2 text-[13px] font-normal text-soft",
               "group-hover/workspace:invisible group-has-[[data-workspace-settings]:focus-visible]/workspace:invisible",
             )}
           >
-            {waiting > 0 && `${waiting} waiting`}
+            {isRunning && <LiveMark />}
+            {waitingTasks.length > 0 && `${waitingTasks.length} waiting`}
           </span>
         </button>
         <span className="absolute inset-y-0 end-1 flex items-center">
