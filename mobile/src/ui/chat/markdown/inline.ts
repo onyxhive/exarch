@@ -20,7 +20,7 @@ const TICKS = /`+/y;
 const PLAIN_RUN = /(?:[^\\`![<h*_~\n]|h(?!ttps?:\/\/))+/y;
 const WRAPPED_SRC = /<((?:\\.|[^<>\\\n])+)>/.source;
 const BARE_SRC = /((?:\\[()]|\\(?![()])|[^\s()\\]|\([^\s()]*\))+)/.source;
-const IMAGE = new RegExp(String.raw`!\[([^\]]*)\]\(\s*(?:${WRAPPED_SRC}|${BARE_SRC})(?:\s+"[^"]*")?\s*\)`, "y");
+const IMAGE_TARGET = new RegExp(String.raw`\(\s*(?:${WRAPPED_SRC}|${BARE_SRC})(?:\s+"[^"]*")?\s*\)`, "y");
 const ESCAPED_PUNCTUATION = /\\([!-/:-@[-`{-~])/g;
 const LINK_TARGET = /\(\s*<?([^\s<>()]*(?:\([^\s()]*\)[^\s<>()]*)*)>?(?:\s+"[^"]*")?\s*\)/y;
 const ANGLE_LINK = /<((?:https?:\/\/|mailto:)[^\s<>]+)>/iy;
@@ -91,6 +91,10 @@ function closingBracket(text: string, from: number): number {
   return -1;
 }
 
+function withoutEscapes(text: string): string {
+  return text.replace(ESCAPED_PUNCTUATION, "$1");
+}
+
 function linkTo(url: string, children: readonly Inline[]): readonly Inline[] {
   const safe = safeUrl(url);
   return safe ? [{ kind: "link", url: safe, children }] : children;
@@ -106,10 +110,14 @@ function codeMatch(text: string, at: number): Match {
 }
 
 function imageMatch(text: string, at: number): Match | null {
-  const found = matchAt(IMAGE, text, at);
-  if (!found) return null;
-  const src = (found[2] ?? found[3]).replace(ESCAPED_PUNCTUATION, "$1");
-  return { nodes: [{ kind: "image", src, alt: found[1] }], end: at + found[0].length };
+  const captionStart = at + 2;
+  if (text[captionStart - 1] !== "[") return null;
+  const captionEnd = closingBracket(text, captionStart - 1);
+  const target = captionEnd > 0 ? matchAt(IMAGE_TARGET, text, captionEnd + 1) : null;
+  if (!target) return null;
+  const src = withoutEscapes(target[1] ?? target[2]);
+  const alt = withoutEscapes(text.slice(captionStart, captionEnd));
+  return { nodes: [{ kind: "image", src, alt }], end: captionEnd + 1 + target[0].length };
 }
 
 function linkMatch(text: string, at: number): Match | null {

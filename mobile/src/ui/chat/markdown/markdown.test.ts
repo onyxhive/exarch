@@ -74,6 +74,27 @@ test("reads an image path with spaces, brackets or escapes", () => {
   assert.equal(plainText(parseInline("![a](/x/b c.png)")), "![a](/x/b c.png)");
 });
 
+test("reads an image caption with nested or escaped brackets", () => {
+  const image = (alt: string, src = "/x/b.png") => ({ kind: "image", src, alt });
+  assert.deepEqual(parseInline("![a [1]](/x/b.png)"), [image("a [1]")]);
+  assert.deepEqual(parseInline("![a [b [c]] d](/x/b.png)"), [image("a [b [c]] d")]);
+  assert.deepEqual(parseInline(String.raw`![a \] b](/x/b.png)`), [image("a ] b")]);
+  assert.deepEqual(parseInline(String.raw`![a \[ b](/x/b.png)`), [image("a [ b")]);
+  assert.deepEqual(parseInline("![](/x/b.png)"), [image("")]);
+  assert.deepEqual(parseInline(String.raw`![a [1]](/x/1.png) ![b](/x/2.png)![c \]](/x/3.png)`), [
+    image("a [1]", "/x/1.png"),
+    { kind: "text", text: " " },
+    image("b", "/x/2.png"),
+    image("c ]", "/x/3.png"),
+  ]);
+});
+
+test("keeps the text of brackets that hold no image", () => {
+  assert.equal(plainText(parseInline("wow! [a] ![b] (c)")), "wow! [a] ![b] (c)");
+  assert.equal(plainText(parseInline("Hi! see [1](https://example.com/a)")), "Hi! see 1");
+  assert.equal(plainText(parseInline("![a [b(/x/b.png)")), "![a [b(/x/b.png)");
+});
+
 function shown(source: string): string[] {
   return markdownLeaves(source).map((leaf) =>
     leaf.content.kind === "media" ? `${leaf.content.mediaKind} ${leaf.content.path}` : textOf(leaf),
@@ -84,6 +105,7 @@ test("shows a file on this machine as media, alone or right under a line of text
   assert.deepEqual(shown("Here:\n\n![a](</x/b c.png>)\n\nDone"), ["Here:", "image /x/b c.png", "Done"]);
   assert.deepEqual(shown("Here it is:\n![a](/x/b.png)\nTell me"), ["Here it is:", "image /x/b.png", "Tell me"]);
   assert.deepEqual(shown("![a](/x/1.png)\n![b](/x/2.MP4)"), ["image /x/1.png", "video /x/2.MP4"]);
+  assert.deepEqual(shown("![a [1]](/x/1.png) ![b](/x/2.png)"), ["image /x/1.png", "image /x/2.png"]);
   assert.deepEqual(shown("**See ![a](/x/b.html) now**"), ["See", "html /x/b.html", "now"]);
   assert.deepEqual(shown("- one ![a](/x/b.png)\n- two"), ["one", "image /x/b.png", "two"]);
   assert.deepEqual(shown("| a |\n|---|\n| ![b](/x/b.png) |").slice(1), ["image /x/b.png"]);
@@ -192,6 +214,7 @@ test("starts over when the text is replaced", () => {
 test("reads a very long line of marks quickly", () => {
   const startedAt = performance.now();
   markdownLeaves("*a _b ".repeat(2000));
+  markdownLeaves(`${"![a [b ".repeat(2000)}${"]".repeat(2000)}`);
   assert.ok(performance.now() - startedAt < 2000);
 });
 
