@@ -1,9 +1,9 @@
 import { useContext, type ComponentProps } from "react";
 import ReactMarkdown, { type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { mediaKindOf, mediaPathOf, type MediaKind } from "../chatMedia";
+import { mediaKindOf, mediaPathOf } from "../chatMedia";
 import { ChatMediaContext } from "../useChatMedia";
-import { ChatMedia } from "./ChatMedia";
+import { ChatMedia, UnsupportedMedia } from "./ChatMedia";
 import { MarkdownCodeBlock, StreamingMarkdownContext } from "./MarkdownCodeBlock";
 import { cn } from "./ui";
 
@@ -18,21 +18,19 @@ function MarkdownTable({ children }: ComponentProps<"table">) {
 
 type MarkdownNode = NonNullable<ExtraProps["node"]>;
 
-interface LocalMedia {
-  path: string;
-  kind: MediaKind;
+function localPathOf(src: unknown): string | null {
+  return typeof src === "string" ? mediaPathOf(src) : null;
 }
 
-function localMediaOf(src: unknown): LocalMedia | null {
-  const path = typeof src === "string" ? mediaPathOf(src) : null;
-  const kind = path && mediaKindOf(path);
-  return path && kind ? { path, kind } : null;
+function isShowableFile(src: unknown): boolean {
+  const path = localPathOf(src);
+  return path !== null && mediaKindOf(path) !== null;
 }
 
 function containsLocalMedia(node: MarkdownNode): boolean {
   return node.children.some((child) => {
     if (child.type !== "element") return false;
-    return (child.tagName === "img" && localMediaOf(child.properties.src) !== null) || containsLocalMedia(child);
+    return (child.tagName === "img" && localPathOf(child.properties.src) !== null) || containsLocalMedia(child);
   });
 }
 
@@ -43,9 +41,12 @@ function useShowsMedia(node: MarkdownNode | undefined): boolean {
 
 function MarkdownImage({ node: _node, ...props }: ComponentProps<"img"> & ExtraProps) {
   const isMediaShown = useContext(ChatMediaContext) !== null;
-  const media = isMediaShown ? localMediaOf(props.src) : null;
-  if (!media) return <img {...props} />;
-  return <ChatMedia key={media.path} path={media.path} kind={media.kind} caption={props.alt ?? ""} />;
+  const path = isMediaShown ? localPathOf(props.src) : null;
+  if (path === null) return <img {...props} />;
+  const kind = mediaKindOf(path);
+  const caption = props.alt ?? "";
+  if (kind === null) return <UnsupportedMedia path={path} caption={caption} />;
+  return <ChatMedia key={path} path={path} kind={kind} caption={caption} />;
 }
 
 function MarkdownParagraph({ node, ...props }: ComponentProps<"p"> & ExtraProps) {
@@ -55,7 +56,7 @@ function MarkdownParagraph({ node, ...props }: ComponentProps<"p"> & ExtraProps)
 
 function MarkdownLink({ node, children, ...props }: ComponentProps<"a"> & ExtraProps) {
   if (!useShowsMedia(node)) return <a {...props}>{children}</a>;
-  const leadsElsewhere = localMediaOf(props.href) === null;
+  const leadsElsewhere = !isShowableFile(props.href);
   return (
     <>
       {children}

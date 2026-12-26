@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { FileX, ImageOff, Maximize2, Play, VideoOff, type LucideIcon } from "lucide-react";
-import type { MediaKind } from "../chatMedia";
+import { UNSUPPORTED_FILE_TEXT, type MediaKind } from "../chatMedia";
 import { useChatMedia, useHasComeNear, useHeldScrollPlace } from "../useChatMedia";
 import { Dialog } from "./Dialog";
 import { StreamingMarkdownContext } from "./MarkdownCodeBlock";
@@ -16,6 +16,7 @@ const FRAME_SIZES: Record<MediaKind, string> = {
 };
 const FAILURE_ICONS: Record<MediaKind, LucideIcon> = { image: ImageOff, video: VideoOff, html: FileX };
 
+const MEDIA_ROOT = "my-[13px] block";
 const FRAME = "relative overflow-hidden rounded-(--pop-radius)";
 const EMPTY_FRAME = cn(FRAME, "flex items-center justify-center bg-fill");
 const FOCUS_OUTLINE = "outline-none focus-visible:outline-2 focus-visible:outline-ring";
@@ -42,6 +43,10 @@ const PLAY_MARK = cn(
 
 function fileNameOf(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
+}
+
+function labelOf(caption: string, path: string): string {
+  return caption.trim() || fileNameOf(path);
 }
 
 function LoadingMark({ percent }: { percent: number | null }) {
@@ -253,15 +258,13 @@ function ShownPage({ blob, label }: { blob: Blob; label: string }) {
 }
 
 interface FailedMediaProps {
-  kind: MediaKind;
+  icon: LucideIcon;
   label: string;
   message: string;
-  isRetrying: boolean;
-  onRetry: () => void;
+  children?: ReactNode;
 }
 
-function FailedMedia({ kind, label, message, isRetrying, onRetry }: FailedMediaProps) {
-  const Icon = FAILURE_ICONS[kind];
+function FailedMedia({ icon: Icon, label, message, children }: FailedMediaProps) {
   return (
     <span className="flex max-w-142 items-center gap-3 rounded-(--pop-radius) bg-fill py-3 ps-4 pe-3">
       <Icon aria-hidden className="size-5 shrink-0 text-soft" />
@@ -273,14 +276,28 @@ function FailedMedia({ kind, label, message, isRetrying, onRetry }: FailedMediaP
           {message}
         </span>
       </span>
-      <button
-        type="button"
-        aria-disabled={isRetrying}
-        className={cn(OUTLINE_BUTTON, "aria-disabled:cursor-default aria-disabled:opacity-45")}
-        onClick={isRetrying ? undefined : onRetry}
-      >
-        Try again
-      </button>
+      {children}
+    </span>
+  );
+}
+
+function RetryButton({ isRetrying, onRetry }: { isRetrying: boolean; onRetry: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-disabled={isRetrying}
+      className={cn(OUTLINE_BUTTON, "aria-disabled:cursor-default aria-disabled:opacity-45")}
+      onClick={isRetrying ? undefined : onRetry}
+    >
+      Try again
+    </button>
+  );
+}
+
+export function UnsupportedMedia({ path, caption }: { path: string; caption: string }) {
+  return (
+    <span className={MEDIA_ROOT}>
+      <FailedMedia icon={FileX} label={labelOf(caption, path)} message={UNSUPPORTED_FILE_TEXT} />
     </span>
   );
 }
@@ -299,14 +316,18 @@ export function ChatMedia({ path, kind, caption }: ChatMediaProps) {
   const isRequested = kind === "video" ? isPlayRequested : hasComeNear;
   const { media, retry, markBroken } = useChatMedia(path, isRequested && !isStreaming);
   useHeldScrollPlace(rootRef);
-  const label = caption.trim() || fileNameOf(path);
+  const label = labelOf(caption, path);
   const isRetrying = media.status === "loading" && media.isRetry;
   const percent = media.status === "loading" ? media.percent : null;
 
   function content() {
     if (media.status === "failed" || isRetrying) {
       const message = media.status === "failed" ? media.message : "Loading";
-      return <FailedMedia kind={kind} label={label} message={message} isRetrying={isRetrying} onRetry={retry} />;
+      return (
+        <FailedMedia icon={FAILURE_ICONS[kind]} label={label} message={message}>
+          <RetryButton isRetrying={isRetrying} onRetry={retry} />
+        </FailedMedia>
+      );
     }
     if (media.status !== "ready") {
       if (kind !== "video") return <LoadingFrame kind={kind} percent={percent} />;
@@ -326,7 +347,7 @@ export function ChatMedia({ path, kind, caption }: ChatMediaProps) {
 
   const showsCaption = media.status !== "failed" && !isRetrying;
   return (
-    <span ref={rootRef} data-chat-media={kind} className="my-[13px] block">
+    <span ref={rootRef} data-chat-media={kind} className={MEDIA_ROOT}>
       {content()}
       {showsCaption && <span className={CAPTION}>{label}</span>}
     </span>

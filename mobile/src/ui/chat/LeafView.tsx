@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { StyleSheet, Text, View, type TextStyle } from "react-native";
 import { Image } from "expo-image";
+import { mediaPathOf, UNSUPPORTED_FILE_TEXT } from "@desktop/chatMedia";
 import { Icon } from "../Icon";
 import { PressableScale } from "../PressableScale";
 import { colors, radii, sizes, space, type } from "../theme";
@@ -19,8 +20,29 @@ const TICK_SIZE = 14;
 const TICK_STROKE = 3;
 const PHOTO_PRESSED_SCALE = 0.985;
 
+function UnsupportedFile({ path, caption }: { path: string; caption: string }) {
+  const name = caption.trim() || path.slice(path.lastIndexOf("/") + 1);
+  return (
+    <View
+      style={[styles.imageLink, styles.unsupportedFile]}
+      accessible
+      accessibilityLabel={`${name}. ${UNSUPPORTED_FILE_TEXT}`}
+    >
+      <Icon name="file" color={colors.soft} />
+      <View style={styles.unsupportedText}>
+        <Text style={styles.unsupportedName} numberOfLines={2}>
+          {name}
+        </Text>
+        <Text style={styles.unsupportedNote}>{UNSUPPORTED_FILE_TEXT}</Text>
+      </View>
+    </View>
+  );
+}
+
 function ImageBlock({ src, alt }: { src: string; alt: string }) {
   const [ratio, setRatio] = useState(FIRST_RATIO);
+  const localPath = mediaPathOf(src);
+  if (localPath !== null) return <UnsupportedFile path={localPath} caption={alt} />;
   if (!src.startsWith("data:image/")) {
     return (
       <PressableScale
@@ -151,5 +173,9 @@ const styles = StyleSheet.create({
     borderRadius: radii.card,
   },
   imageLabel: { flex: 1, ...type.body, color: colors.bright, fontWeight: "500" },
+  unsupportedFile: { backgroundColor: colors.raised },
+  unsupportedText: { flex: 1 },
+  unsupportedName: { ...type.body, color: colors.bright, fontWeight: "500" },
+  unsupportedNote: { ...type.label, color: colors.soft },
   imageFrame: { overflow: "hidden", borderRadius: radii.card },
 });

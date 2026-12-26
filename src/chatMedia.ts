@@ -24,12 +24,13 @@ const KINDS_BY_EXTENSION: ReadonlyMap<string, MediaKind> = new Map([
 const EXTENSION = /[^/]\.([a-z0-9]+)$/i;
 const PERCENT_ENCODED_RUN = /(?:%[0-9a-f]{2})+/gi;
 const UPDATE_NEEDED = "Update Exarch on this machine to see this";
+export const UNSUPPORTED_FILE_TEXT = "This file can't be shown";
 const LOAD_FAILED = "Couldn't load this file";
 const FAILURE_TEXTS: readonly (readonly [prefix: string, text: string])[] = [
   ["media-missing:", "This file is gone"],
   ["media-too-big:", "This file is too big to show"],
-  ["media-unsupported:", "This file can't be shown"],
-  ["media-not-shown:", "This file can't be shown"],
+  ["media-unsupported:", UNSUPPORTED_FILE_TEXT],
+  ["media-not-shown:", UNSUPPORTED_FILE_TEXT],
   ["not allowed remotely", UPDATE_NEEDED],
   ["unknown command", UPDATE_NEEDED],
 ];
